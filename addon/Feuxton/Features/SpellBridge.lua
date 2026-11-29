@@ -22,6 +22,7 @@ end
 function B.renderPowerCost(widget,id,learned,powerType,allowResolvedFree)
     local S=ns.state
     if learned~=true or type(id)~="number" or id<=0 then manaStatus(widget,0);return end
+    powerType=powerType or 0
     local zero=false
     local ok=pcall(function()
         local api=S.spellAPI.GetSpellPowerCost or GetSpellPowerCost
@@ -39,7 +40,7 @@ function B.renderPowerCost(widget,id,learned,powerType,allowResolvedFree)
             if S.isSecret(entry) or type(entry)~="table" then error("Cost entry unavailable") end
             local kind=S.safeField(entry,"type")
             if type(kind)~="number" or kind<0 or kind>255 or kind~=math.floor(kind) then error("Cost type unavailable") end
-            if kind==(powerType or 0) then
+            if kind==powerType then
                 if found then error("Multiple mana costs") end
                 found=true
                 for _,key in ipairs({"costPerSec","costPerSecond"}) do
@@ -52,11 +53,23 @@ function B.renderPowerCost(widget,id,learned,powerType,allowResolvedFree)
                 if S.isSecret(minimum) or minimum~=nil and (type(minimum)~="number" or minimum<0 or minimum~=minimum or minimum>0 and (S.isSecret(cost) or minimum>cost)) then error("Variable cost") end
             end
         end
-        local maximum=UnitPowerMax("player",powerType or 0)
-        if not S.isSecret(maximum) and (type(maximum)~="number" or maximum<=0 or maximum~=maximum or maximum==math.huge) then error("Mana maximum unavailable") end
-        widget.bar:SetMinMaxValues(0,maximum);widget.bar:SetValue(cost)
+        local maximum=UnitPowerMax("player",powerType)
+        if S.isSecret(maximum) then
+            widget.feuxtonPowerMaximum=nil
+            widget.bar:SetMinMaxValues(0,maximum)
+        else
+            if type(maximum)~="number" or maximum<=0 or maximum~=maximum or maximum==math.huge then error("Mana maximum unavailable") end
+            -- Remember the applied public range, while re-reading maximum and cost.
+            if widget.feuxtonPowerMaximum~=maximum or widget.feuxtonPowerType~=powerType then
+                widget.bar:SetMinMaxValues(0,maximum)
+                widget.feuxtonPowerMaximum=maximum
+                widget.feuxtonPowerType=powerType
+            end
+        end
+        widget.bar:SetValue(cost)
         zero=not S.isSecret(cost) and cost==0
     end)
+    if not ok then widget.feuxtonPowerMaximum=nil end
     manaStatus(widget,ok and (zero and 2 or 1) or 0)
 end
 function B.renderManaCost(widget,id,learned,allowResolvedFree) return B.renderPowerCost(widget,id,learned,0,allowResolvedFree) end

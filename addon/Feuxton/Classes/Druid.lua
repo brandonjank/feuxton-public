@@ -101,10 +101,13 @@ function H.initializePreview()
   if not S.executionBytes then return end
   local F=ns.features.Healing;tick=(tick+1)%4294967296
   local level=integer(S,G.player("level").value,1,100);if not level then error("Level unavailable")end
-  local readings={};for i,spec in ipairs(H.specs)do
+  local readings,castTimes={},{};for i,spec in ipairs(H.specs)do
    local r,rangeOK,rangeRaw,usableOK,usableRaw,manaRaw,rangeSource,usableSource=F.spell(spec,spec.unit or"target");readings[i]=r
    local known=r.learned.status=="observed"and r.learned.value
-   B.render(bridge,i,r.id,known,spec,rangeOK,rangeRaw,usableOK,usableRaw,manaRaw,rangeSource,usableSource)
+   local _,info=B.render(bridge,i,r.id,known,spec,rangeOK,rangeRaw,usableOK,usableRaw,manaRaw,rangeSource,usableSource)
+   -- The tile just queried this exact resolved rank. Reuse only its public
+   -- cast time for this update; native values and metadata failures stay fresh.
+   castTimes[i]=integer(S,S.safeField(info,"castTime"),0,10000)
    B.renderPowerCost(bridge.tiles[i].manaCost,r.id,known==true,spec.powerType or 0)
   end
   local auraReads={};for i,spec in ipairs(H.specs)do auraReads[i]=readings[i]end
@@ -132,7 +135,9 @@ function H.initializePreview()
   for i,spec in ipairs(H.specs)do
    local r=readings[i];local key=S.managedSpells and S.managedSpells.deliveryCode("DRUID",spec.managedName or spec.name) or 0
    local flags=0;for j,value in ipairs({r.learned,r.usable,r.mana,r.range,r.ready,r.aura or{}})do flags=flags+G.code(value)*4^(j-1)end
-   local info=S.readableCall(S.spellAPI.GetSpellInfo,r.id);local ms=integer(S,S.safeField(info,"castTime"),0,10000)or 65535
+   local ms=castTimes[i]
+   if ms==nil then local info=S.readableCall(S.spellAPI.GetSpellInfo,r.id);ms=integer(S,S.safeField(info,"castTime"),0,10000)end
+   ms=ms or 65535
    local usage=S.spellUseCode(spec.key)+(settled and bridge.absence and bridge.absence[i]and 4 or 0)+(settled and bridge.configured and bridge.configured[i]and 8 or 0)
    packet=packet..S.bytes(r.id,4)..S.bytes(key,2)..S.bytes(flags,2)..S.bytes(usage,1)..S.bytes(ms,2)
   end

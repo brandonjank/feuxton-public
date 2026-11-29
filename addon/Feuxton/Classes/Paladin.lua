@@ -8,7 +8,9 @@ local buildOK,_,buildID,_,interface=pcall(GetBuildInfo)
 local clientBuild=buildOK and interface==16001 and tonumber(buildID)
 -- The launch rules replaced the self reset with a targeted Seal attack.
 local swiftUnleashesSeal=type(clientBuild)=="number" and clientBuild>=70938
-local holyShieldRanks={[20925]=true,[20927]=true,[20928]=true}
+-- Forever can bind/cast 1239570 while the ranked Holy Shield aura uses a
+-- classic ID. A verified member needs a filter for the whole family.
+local holyShieldRanks={[20925]=true,[20927]=true,[20928]=true,[1239570]=true}
 local wisdomRanks={[20166]=true,[20356]=true,[20357]=true}
 local utilitySpellIDs={sealWisdom=wisdomRanks,templarsBulwark={[1311015]=true}}
 local targetClassifications={normal=1,elite=2,rareelite=3,rare=4,worldboss=5,trivial=6,minus=7}
@@ -414,14 +416,18 @@ local function refreshNativeAuras(readings,wisdomID,bulwarkID,S)
             if (auraSlots[i] or i==19 or i==20) and reading.learned==true then
                 local ids={[reading.bound]=true}
                 for _,spell in ipairs(S.setupKnownSpells or {}) do if spell.name==reading.name then ids[spell.id]=true end end
+                local knownHolyShield=i==20 and holyShieldRanks[reading.bound]
+                if knownHolyShield then for id in pairs(holyShieldRanks) do ids[id]=true end end
                 -- A public player aura identifies this server's actual aura ID,
-                -- which can differ from the cast ID. Include it in the native
-                -- filter before certifying its blue background as absence.
-                if reading.auraID then ids[reading.auraID]=true;absence=absence+2^(i-1) end
+                -- which can differ from the cast ID. Only a verified identity
+                -- or the complete known Holy Shield family qualifies absence.
+                if reading.auraID then ids[reading.auraID]=true end
+                local confirmsAbsence=reading.auraID or knownHolyShield
+                if confirmsAbsence then absence=absence+2^(i-1) end
                 local slotX=i==20 and 578 or i==19 and 330 or i==17 and 214 or 12+(i-1)*46+36
                 local auraKey=i==20 and "paladin.holyShield" or i==19 and "paladin.divineShield" or "paladin."..paladin.packetKeys[i]
                 local signalIndex
-                if ns.declareNativeSignalAura and i~=19 then local declared,index=pcall(ns.declareNativeSignalAura,paladin,auraKey,"player",paladin.signalAuraRevision,"HELPFUL",reading.auraID and 2 or 1);if declared then signalIndex=index end end
+                if ns.declareNativeSignalAura and i~=19 then local declared,index=pcall(ns.declareNativeSignalAura,paladin,auraKey,"player",paladin.signalAuraRevision,"HELPFUL",confirmsAbsence and 2 or 1);if declared then signalIndex=index end end
                 container:AddAuraSlot(auraKey,"HELPFUL",{candidateFilters={includeSpellIDs=ids},initializeFrame=function(button)
                     button:SetSize(8,8);button:SetPoint("TOPLEFT",container,"TOPLEFT",slotX,(i==17 or i>=19) and -23 or -6);button:EnableMouse(false)
                     local icon=button:CreateTexture(nil,"ARTWORK");icon:SetAllPoints(button);button:SetIcon(icon)
@@ -683,13 +689,7 @@ function paladin.initializePreview()
             paladin.verifiedAuraIDs=paladin.verifiedAuraIDs or {}
             local family=spec.key..":"..bound
             if learned.status=="observed" and learned.value==true and auraIDs[spec.name] and S.readableCall(InCombatLockdown)==false then paladin.verifiedAuraIDs[family]=auraIDs[spec.name] end
-            local auraID=paladin.verifiedAuraIDs[family]
-            if extension==1 and isLearned and not auraID and holyShieldRanks[bound] and bound==id and S.safeField(info,"name")==spec.name then
-                -- These exact ranks self-apply their own spell ID. The native
-                -- slot must still demonstrate presence or absence each frame.
-                auraID=bound
-            end
-            local reading={name=spec.name,bound=bound,learned=isLearned,auraID=auraID}
+            local reading={name=spec.name,bound=bound,learned=isLearned,auraID=paladin.verifiedAuraIDs[family]}
             if divineShield then nativeReadings[19]=reading
             elseif not utilityIndex then
                 if extension<=0 then nativeReadings[index]=reading

@@ -113,7 +113,7 @@ function S.resolveSpells()
     S.refreshMeleeRanges()
 end
 
--- Only the public icon identity and final dial backing color are retained.
+-- Retain only public presentation state.
 -- Native cooldown values are still forwarded on every render.
 function S.renderSpellIcon(tile,info)
     local icon=S.safeField(info,"iconID") or "Interface\\Icons\\INV_Misc_QuestionMark"
@@ -136,11 +136,17 @@ function S.renderCooldown(tile,skipObservation)
     -- objects continue through this renderer without being retained or decoded.
     if skipObservation~=true and ns.observeNativeCooldown then pcall(ns.observeNativeCooldown,tile) end
     if type(tile.spellID) ~= "number" or tile.known == false then
-        tile.cooldown:Clear()
+        if not tile.feuxtonCooldownCleared then
+            tile.cooldown:Clear()
+            tile.feuxtonCooldownCleared = true
+        end
         cooldownColor(tile,false)
         tile.renderStatus = tile.known == false and "not learned" or "spell data unavailable"
         return
     end
+    -- A native setter may mutate the widget before failing. Invalidate the
+    -- public clear before either duration path attempts a write.
+    tile.feuxtonCooldownCleared = nil
     if type(S.spellAPI.GetSpellCooldownDuration) == "function" and type(tile.cooldown.SetCooldownFromDurationObject) == "function" then
         -- Only explicitly off-GCD abilities exclude it. Their actual cooldown
         -- remains native, including when its duration is restricted.
