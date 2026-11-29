@@ -1,9 +1,9 @@
 {
     "schemaVersion":  1,
-    "addonVersion":  "0.81.130",
+    "addonVersion":  "1.133.0",
     "interfaceVersion":  16001,
     "contract":  "feuxton-dense-v74",
-    "sourceRevision":  "2b1e9eecb59011d13ca89ceb102b3fe4e10149e1",
+    "sourceRevision":  "708bcca8edd88b6a2a5c83d44b49e12ba1d80789",
     "files":  [
                   {
                       "path":  "Activity.lua",
@@ -17,8 +17,8 @@
                   },
                   {
                       "path":  "Classes/Druid.lua",
-                      "sha256":  "568E07C88B6C355FF0AAEBF8C318DCD8AE479E22185CE095E4AE477A805AEB76",
-                      "size":  14705
+                      "sha256":  "7D45CF05313A7D1B961FBE18A2E9057E8DD0761D49AA31278AC717275510D262",
+                      "size":  15005
                   },
                   {
                       "path":  "Classes/Hunter.lua",
@@ -32,8 +32,8 @@
                   },
                   {
                       "path":  "Classes/Paladin.lua",
-                      "sha256":  "E7DC94D32383C1068FCCD2E4DE8092FDEFDDFBD269AAAF357CDEA381A945415D",
-                      "size":  58974
+                      "sha256":  "D1DAD9387CDAD5BBB0F98B06CC991971375EC3A66E40409D712B60CD931B4E86",
+                      "size":  59051
                   },
                   {
                       "path":  "Classes/Priest.lua",
@@ -177,8 +177,8 @@
                   },
                   {
                       "path":  "Features/SpellBridge.lua",
-                      "sha256":  "46E6814397A7EC90CDDF1371DC59F06836653569680BB1A5F33A73F8D101047C",
-                      "size":  15188
+                      "sha256":  "47BB89D75D6CC8661BA62BA3955A4BD544FE11FCFFFA6580A25D5C0EF5A62A5E",
+                      "size":  15712
                   },
                   {
                       "path":  "Features/Threat.lua",
@@ -192,13 +192,13 @@
                   },
                   {
                       "path":  "Feuxton.lua",
-                      "sha256":  "35718CF0BBB3AE6D846F3FA21EA5143577EFD9F49585AB9498E2931587ADAFE5",
-                      "size":  5716
+                      "sha256":  "1131F08D3EF154C95B03923CE045C8137B9E462D9E64EC654C6560B2A38513D0",
+                      "size":  5715
                   },
                   {
                       "path":  "Feuxton.toc",
-                      "sha256":  "27DBACF01B3E20AFE087932D2E5325CDA9DA7C3606FE8756A03F3BCB8729EF44",
-                      "size":  1298
+                      "sha256":  "33A9F4C8A6ACE2D671D0FDFA091ECCF99D8C03C738E79BE232F4C33B403D2C54",
+                      "size":  1297
                   },
                   {
                       "path":  "GuideTransport.lua",
@@ -257,8 +257,8 @@
                   },
                   {
                       "path":  "SpellWidgets.lua",
-                      "sha256":  "31DD7B4F5778FBCD5628FD4A59B5B9F6A8328C9A387D1C268551A7D65705586B",
-                      "size":  9149
+                      "sha256":  "099F47D7408209CCD4B529D52E170CD8436D0DDC611BC88A0F8D31D5F30414E4",
+                      "size":  9412
                   },
                   {
                       "path":  "TargetAuras.lua",
