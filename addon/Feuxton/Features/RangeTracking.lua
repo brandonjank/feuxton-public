@@ -89,6 +89,21 @@ function R.movement(dot)
     end
     return true
 end
+local WHITE,OUT_OF_RANGE,NOT_USABLE={1,1,1,1},{1,0,0,1},{.4,.4,.4,1}
+local function paintUsability(S,signals,usable,mana)
+    if S.isSecret(mana) then
+        if type(C_CurveUtil)~="table" or type(C_CurveUtil.EvaluateColorFromBoolean)~="function" or type(CreateColor)~="function" then return false end
+        local blocked
+        if S.isSecret(usable) then blocked=C_CurveUtil.EvaluateColorFromBoolean(usable,publicColor(1,1,1,1),publicColor(.4,.4,.4,1))
+        elseif type(usable)=="boolean" then blocked=usable and publicColor(1,1,1,1) or publicColor(.4,.4,.4,1)
+        else return false end
+        local result=C_CurveUtil.EvaluateColorFromBoolean(mana,publicColor(.5,.5,1,1),blocked)
+        signals[3]:SetVertexColor(result:GetRGBA());return true
+    end
+    if mana==true then signals[3]:SetVertexColor(.5,.5,1,1);return true end
+    if mana~=false then return false end
+    return color(signals[3],usable,WHITE,NOT_USABLE)
+end
 function R.render(signals,id,unit,observedRange,range,observedUsability,usable,mana,rangeSource,usableSource)
     local S=ns.state
     if type(id)~="number" or id<=0 then
@@ -104,27 +119,14 @@ function R.render(signals,id,unit,observedRange,range,observedUsability,usable,m
     local ok=observedRange==true and rangeSource~=nil and rangeSource==api.IsSpellInRange
     if not ok then ok,range=R.range(api.IsSpellInRange or function() end,id,unit) end
     if ok then
-        local painted,result=pcall(color,signals[1],range,{1,1,1,1},{1,0,0,1})
+        local painted,result=pcall(color,signals[1],range,WHITE,OUT_OF_RANGE)
         rangeOK=painted and result==true
     end
     if not rangeOK then R.paintColor(signals[1],1,.65,0,1) end
     local ok=observedUsability==true and usableSource~=nil and usableSource==api.IsSpellUsable
     if not ok then ok,usable,mana=R.usability(api.IsSpellUsable or function() end,id) end
     if ok then
-        local painted,result=pcall(function()
-            if S.isSecret(mana) then
-                if type(C_CurveUtil)~="table" or type(C_CurveUtil.EvaluateColorFromBoolean)~="function" or type(CreateColor)~="function" then return false end
-                local blocked
-                if S.isSecret(usable) then blocked=C_CurveUtil.EvaluateColorFromBoolean(usable,publicColor(1,1,1,1),publicColor(.4,.4,.4,1))
-                elseif type(usable)=="boolean" then blocked=usable and publicColor(1,1,1,1) or publicColor(.4,.4,.4,1)
-                else return false end
-                local result=C_CurveUtil.EvaluateColorFromBoolean(mana,publicColor(.5,.5,1,1),blocked)
-                signals[3]:SetVertexColor(result:GetRGBA());return true
-            end
-            if mana==true then signals[3]:SetVertexColor(.5,.5,1,1);return true end
-            if mana~=false then return false end
-            return color(signals[3],usable,{1,1,1,1},{.4,.4,.4,1})
-        end)
+        local painted,result=pcall(paintUsability,S,signals,usable,mana)
         usableOK=painted and result==true
     end
     if not usableOK then R.paintColor(signals[3],1,.65,0,1) end
