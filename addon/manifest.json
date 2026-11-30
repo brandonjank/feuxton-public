@@ -1,9 +1,9 @@
 {
     "schemaVersion":  1,
-    "addonVersion":  "1.133.0",
+    "addonVersion":  "1.135.0",
     "interfaceVersion":  16001,
     "contract":  "feuxton-dense-v74",
-    "sourceRevision":  "708bcca8edd88b6a2a5c83d44b49e12ba1d80789",
+    "sourceRevision":  "5398a377558139788ee54d40a4c434a59b2fe2fb",
     "files":  [
                   {
                       "path":  "Activity.lua",
@@ -162,8 +162,8 @@
                   },
                   {
                       "path":  "Features/RangeTracking.lua",
-                      "sha256":  "F1173D9944444471B05985E057CD7F8A3C94D1CFA3BE673EC2F23CBD47C91DF0",
-                      "size":  29954
+                      "sha256":  "5524C2AF0DDABA74FE0D527128FECFE1E17FE87ED41D2DDDEADE71BF68C6E9CF",
+                      "size":  29993
                   },
                   {
                       "path":  "Features/RecipientTargeting.lua",
@@ -192,12 +192,12 @@
                   },
                   {
                       "path":  "Feuxton.lua",
-                      "sha256":  "1131F08D3EF154C95B03923CE045C8137B9E462D9E64EC654C6560B2A38513D0",
+                      "sha256":  "650DE80FC7B384FF4D555264F9A5745F7C6B8D832770B0FEA0C6CB58F9175AA1",
                       "size":  5715
                   },
                   {
                       "path":  "Feuxton.toc",
-                      "sha256":  "33A9F4C8A6ACE2D671D0FDFA091ECCF99D8C03C738E79BE232F4C33B403D2C54",
+                      "sha256":  "33C180C78C1874DCF798D130C8207F8D38F0016643C88CBA273339F1ECFFA64C",
                       "size":  1297
                   },
                   {
@@ -252,8 +252,8 @@
                   },
                   {
                       "path":  "SpellCatalog.lua",
-                      "sha256":  "4D87F66A5DF05DB053CB8B68EE4487D289B5BCD08D2A203609805BD9317FE72D",
-                      "size":  117024
+                      "sha256":  "BE66C14D4E970906DF5508FD4AF2937F6BD7B0092A2A3AC45972F1E3F10D7C09",
+                      "size":  116997
                   },
                   {
                       "path":  "SpellWidgets.lua",
