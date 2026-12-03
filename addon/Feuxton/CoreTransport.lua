@@ -1,7 +1,28 @@
--- HHF4 single-frame core pixel transport.
+-- Single-frame core pixel transport.
 local _, ns = ...
 local S = ns.state
 local group = ns.features.GroupContext
+local aspects = ns.spellCatalog.HUNTER.aspects
+local emptyBinding = string.rep("\0",8)
+
+local function bindingBytes(id,slot,kind,key)
+    return S.bytes(id,4)..S.bytes(slot,2)..S.bytes(kind,1)..S.bytes(#key,1)..key
+end
+
+local function aspectBindingBytes(spec)
+    local chosen=S.bindingsValid and S.preferredMapping(spec.mappings)
+    if not chosen then return emptyBinding end
+    local id=S.setupNumber(S.boundSpellIDForMapping(spec,chosen))
+    local slot=S.setupNumber(chosen.slot)
+    local key=S.setupString(chosen.key)
+    local kind=chosen.kind=="spell" and 1 or chosen.kind=="macro candidate" and 2
+    if not id or not slot or slot<1 or slot>1000 or slot~=math.floor(slot) or not kind or
+       not key or #key==0 or #key>20 or key:find("[^!-~]") then return emptyBinding end
+    for _,rank in ipairs(spec.ids) do
+        if id==rank then return bindingBytes(id,slot,kind,key) end
+    end
+    return emptyBinding
+end
 
 -- One-frame core link: never waits for the spellbook/talent page cycle.
 S.fastFrame=CreateFrame("Frame",nil,S.hud)
@@ -27,10 +48,13 @@ function S.renderFastSetup()
         local key=chosen and S.setupString(chosen.key) or ""
         if not key or #key>20 then key="" end
         local id=S.setupNumber(S.boundSpellIDForMapping(tile,chosen)) or 0
-        packet=packet..S.bytes(id,4)..S.bytes(slot,2)..S.bytes(chosen and (chosen.kind=="spell" and 1 or 2) or 0,1)..S.bytes(#key,1)..key..S.bytes(S.directSpellFlags(S.hunterSpecs[tileIndex].name,id,tile.known),1)..S.bytes(S.spellUseCode(S.hunterSpecs[tileIndex].key),1)
+        packet=packet..bindingBytes(id,slot,chosen and (chosen.kind=="spell" and 1 or 2) or 0,key)..S.bytes(S.directSpellFlags(S.hunterSpecs[tileIndex].name,id,tile.known),1)..S.bytes(S.spellUseCode(S.hunterSpecs[tileIndex].key),1)
     end
     end
     packet=packet..S.bytes(classID==1 and (S.spellUseCode("hunter.aspectHawk")+S.spellUseCode("hunter.aspectCheetah")*4+S.spellUseCode("hunter.aspectMonkey")*16) or 0,1)
+    if classID==1 then
+        for _,spec in ipairs(aspects) do packet=packet..aspectBindingBytes(spec) end
+    end
     packet=packet..S.bytes(S.adler32(packet),4)
     S.publishTransportPacket(ns.wire.ids.core,packet)
 end
