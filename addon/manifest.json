@@ -1,9 +1,9 @@
 {
     "schemaVersion":  1,
-    "addonVersion":  "1.144.0",
+    "addonVersion":  "1.145.0",
     "interfaceVersion":  16001,
     "contract":  "feuxton-dense-v82",
-    "sourceRevision":  "2156178bdb4e8d83209c5fa85fc4b9c8e545a1d4",
+    "sourceRevision":  "5fb4f9d8e7b1a7cae3ce4d7cb6d0acc40852907f",
     "files":  [
                   {
                       "path":  "Activity.lua",
@@ -207,12 +207,12 @@
                   },
                   {
                       "path":  "Feuxton.lua",
-                      "sha256":  "BAF3A0C8AFAE48A5008669A807D1FE2B6FF584D48C0AB08DCFCB3672A061D632",
+                      "sha256":  "461A25AA78136CAAC935CD26AF91D462E9BD7D9AA464CB34BE9C632D9AF953F2",
                       "size":  6298
                   },
                   {
                       "path":  "Feuxton.toc",
-                      "sha256":  "CA6682B495233866E1F273365000701B42F3B65003AD6B2D34D1AFF4550788C3",
+                      "sha256":  "970C9AC1DAF720F49BCCF019A96D6F592C968CFEB5DD141EABDE1CD0D699A8D0",
                       "size":  1383
                   },
                   {
@@ -242,8 +242,8 @@
                   },
                   {
                       "path":  "PlayerAuras.lua",
-                      "sha256":  "BCB7B9CFDA652B3770FFB72CF4D78996E45B7599846379DB32DDC5012A9B5BD7",
-                      "size":  9451
+                      "sha256":  "63E0CD9BF4860473AA3EED7E81DA433419C986B7BBE20FE902A91F8DB41D1CF9",
+                      "size":  9811
                   },
                   {
                       "path":  "ProbeWindow.lua",
