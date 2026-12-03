@@ -1,9 +1,9 @@
 {
     "schemaVersion":  1,
-    "addonVersion":  "1.146.0",
+    "addonVersion":  "1.147.0",
     "interfaceVersion":  16001,
-    "contract":  "feuxton-dense-v82",
-    "sourceRevision":  "d2a8dab6315233661e7f8d3b9d16413e432a81e0",
+    "contract":  "feuxton-dense-v83",
+    "sourceRevision":  "c6faddae8df573e496a30877307fa2cc8d2be805",
     "files":  [
                   {
                       "path":  "Activity.lua",
@@ -62,8 +62,8 @@
                   },
                   {
                       "path":  "CoreTransport.lua",
-                      "sha256":  "4A94030CEF30F1D9C7B44DF26D1902265747534BCAE0E6603289D42962A7570B",
-                      "size":  2949
+                      "sha256":  "56D409D1155463EB28FED8521F4730731B36B0468E2096BDBAEB0C28FFD20CD0",
+                      "size":  3948
                   },
                   {
                       "path":  "Diagnostics.lua",
@@ -207,12 +207,12 @@
                   },
                   {
                       "path":  "Feuxton.lua",
-                      "sha256":  "32DCBDCF02208512BA5F4CF90EBEFBBB8BDEA648D87E03703DDEE9CC92646592",
+                      "sha256":  "F56CB9F1A9842309E43EDC0E0CCBD2D0F7917D1F273A183E9047BEB520BF9E00",
                       "size":  6298
                   },
                   {
                       "path":  "Feuxton.toc",
-                      "sha256":  "EEABDFB1137ABFFF0E6F8B7696F41C51471E7CC52BD5B86D77531E2A0110A924",
+                      "sha256":  "E3540060738ED7905D9575554A0CAED36CF8E015329C9C8FB75C5168B08AE994",
                       "size":  1383
                   },
                   {
@@ -287,7 +287,7 @@
                   },
                   {
                       "path":  "WireMetadata.lua",
-                      "sha256":  "90AA0C0CB049280BCEF49B71F430596241B4312C173713FBFB406DC6D945AFA4",
+                      "sha256":  "85E70DEC3F44CEBD3031569EFAD66AD9AFEF9A775E83279FB9E1031669D4A0FD",
                       "size":  6259
                   }
               ]
