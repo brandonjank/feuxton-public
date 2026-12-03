@@ -3,6 +3,27 @@
 local _,ns=...
 local D={rows={},count=0,nextScan=0,nextWho=0,whoStatus=0}
 ns.features.GuildDiscovery=D
+local classByToken={WARRIOR=1,PALADIN=2,HUNTER=3,ROGUE=4,PRIEST=5,SHAMAN=7,MAGE=8,WARLOCK=9,DRUID=11}
+local classIDs={1,2,3,4,5,7,8,9,11};local classBits={}
+D.allClasses=1503;D.minimumLevel=1;D.maximumLevel=60
+D.minLevel,D.maxLevel,D.classMask=D.minimumLevel,D.maximumLevel,D.allClasses
+for _,id in ipairs(classIDs)do classBits[id]=2^(id-1)end
+local function selectedClass(mask,id)
+    local bit=classBits[id];return bit~=nil and math.floor(mask/bit)%2==1
+end
+function D.validClassMask(mask)
+    if type(mask)~="number"or mask<0 or mask>D.allClasses or mask~=math.floor(mask)then return false end
+    local covered=0
+    for _,id in ipairs(classIDs)do if selectedClass(mask,id)then covered=covered+classBits[id]end end
+    return covered==mask
+end
+local function acceptsLevel(level)
+    if level then return level>=D.minLevel and level<=D.maxLevel end
+    return D.minLevel==D.minimumLevel and D.maxLevel==D.maximumLevel
+end
+local function accepts(row)
+    return D.classMask~=0 and acceptsLevel(row.level)and(D.classMask==D.allClasses or selectedClass(D.classMask,row.classID))
+end
 local statKeys={"attempts","confirmed","joins","declines","welcomes","whoQueries","whoReplies"}
 D.statisticsKeys=statKeys
 function D.statistics(context,key)
@@ -24,6 +45,18 @@ end
 local function read(fn,...)
     if type(fn)~="function"then return nil end
     local ok,v=pcall(fn,...);if ok and public(v)then return v end
+end
+local function tokenClass(token)
+    if public(token)and type(token)=="string"then return classByToken[token] end
+end
+local function unitClass(unit)
+    if type(UnitClass)~="function"then return nil end
+    local ok,_,token,id=pcall(UnitClass,unit)
+    if not ok then return nil end
+    local tokenID=tokenClass(token)
+    local nativeID=public(id)and type(id)=="number"and classBits[id]and id or nil
+    if tokenID and nativeID and tokenID~=nativeID then return nil end
+    return nativeID or tokenID
 end
 local function shown(frame)return frame and read(frame.IsShown,frame)==true end
 local function whoOpen()
@@ -88,18 +121,42 @@ end
 function D.remove(name)
     if D.rows[name]then D.rows[name]=nil;D.count=D.count-1 end
 end
+function D.configure(cfg)
+    local minLevel=cfg and cfg.minLevel or D.minimumLevel
+    local maxLevel=cfg and cfg.maxLevel or D.maximumLevel
+    local classMask=cfg and cfg.classMask or D.allClasses
+    local scope=cfg and cfg.whoScope or 0
+    local recruiting=cfg and cfg.recruiting or false
+    local changed=D.minLevel~=minLevel or D.maxLevel~=maxLevel or D.classMask~=classMask
+    if changed or D.whoScope~=scope or D.recruiting~=recruiting then
+        D.cancelWho();D.whoStatus=0
+        D.minLevel,D.maxLevel,D.classMask,D.whoScope,D.recruiting=minLevel,maxLevel,classMask,scope,recruiting
+        D.scan=nil;D.nextScan=0
+    end
+    if changed then
+        for name,row in pairs(D.rows)do if not accepts(row)then D.remove(name)end end
+        D.filterRevision=(D.filterRevision or 0)+1
+    end
+end
 local function prune(context)
     for name,c in pairs(D.rows)do if context.at<c.seenAt or context.at-c.seenAt>300 then D.remove(name)end end
 end
 function D.remember(c,context)
     if not c or not c.name or not c.guid then return end
     local old=D.rows[c.name]
+    if not accepts(c)then
+        -- An unreadable separate Who row cannot revoke a stronger nearby read.
+        local mismatch=c.level and not acceptsLevel(c.level)or c.classID and not selectedClass(D.classMask,c.classID)
+        if mismatch or not c.who or not(old and old.unit)then D.remove(c.name)end
+        return
+    end
     if not old and D.count>=256 then
         local oldest;for _,row in pairs(D.rows)do if not oldest or row.seenAt<oldest.seenAt then oldest=row end end
         if oldest then D.remove(oldest.name)end
     end
-    -- An observed unit replaces a name-only Who identity, never its inverse.
-    if old and old.guid~=c.guid and c.who then c.guid=old.guid end
+    -- Keep a qualified nearby unit as a recheck hint after a Who reply. It
+    -- is trusted only if the unit still has the exact native GUID.
+    if old and c.who then c.guid=old.guid;if old.qualified then c.unit=old.unit end end
     c.seenAt=context.at
     if c.qualified then c.guildAt=context.at end
     if old and not c.qualified then c.guildAt=nil end
@@ -118,8 +175,16 @@ function D.installWhoObserver()
     end)
     D.hooked=ok;if ok and not D.blocked and D.whoStatus==5 then D.whoStatus=0 end;return ok
 end
+local function observe(context,unit,probe,level)
+    local c=probe(unit,context)
+    if c then
+        c.level=level(c.unit)
+        if D.classMask~=D.allClasses and acceptsLevel(c.level)then c.classID=unitClass(c.unit)end
+        if(D.classMask~=D.allClasses or D.minLevel~=D.minimumLevel or D.maxLevel~=D.maximumLevel)and read(UnitGUID,c.unit)~=c.guid then return nil end
+    end
+    return c
+end
 function D.collect(context,plates,probe,level)
-    D.installWhoObserver()
     if not D.scan then
         if context.at<D.nextScan then return end
         prune(context)
@@ -128,8 +193,7 @@ function D.collect(context,plates,probe,level)
     end
     local scan=D.scan
     for _=1,math.min(8,#scan.units-scan.index)do
-        scan.index=scan.index+1;local c=probe(scan.units[scan.index],context)
-        if c then c.level=level(c.unit);D.remember(c,context)end
+        scan.index=scan.index+1;D.remember(observe(context,scan.units[scan.index],probe,level),context)
     end
     if scan.index>=#scan.units then D.scan=nil end
 end
@@ -140,23 +204,30 @@ function D.current(c,context,probe,level)
         local exists=read(UnitExists,row.unit);local guid=read(UnitGUID,row.unit)
         if exists~=false and not guid then row.qualified=false;row.guildAt=nil;return nil end
         if guid==row.guid then
-            local current=probe(row.unit,context)
+            local current=observe(context,row.unit,probe,level)
             if not current or current.name~=row.name or current.guid~=row.guid then row.qualified=false;row.guildAt=nil;return nil end
-            current.level=level(current.unit);D.remember(current,context);row=current
+            D.remember(current,context);row=current
         end
     end
-    if D.rows[c.name]~=row or not row.qualified or not row.guildAt or context.at<row.guildAt or context.at-row.guildAt>60 then return nil end
+    if D.rows[c.name]~=row or not accepts(row)or not row.qualified or not row.guildAt or context.at<row.guildAt or context.at-row.guildAt>60 then return nil end
     return row
 end
 function D.best(context,probe,level,suppressed,before)
-    local best
-    for _,row in pairs(D.rows)do
-        if row.qualified and row.guildAt and context.at>=row.guildAt and context.at-row.guildAt<=60 and not suppressed(context,row)and(not best or before(row,best))then best=row end
+    -- A failed live recheck should not immediately starve the next row or
+    -- start Who. Bound native rechecks per update and resume on the next one.
+    for _=1,4 do
+        local best
+        for _,row in pairs(D.rows)do
+            if row.qualified and row.guildAt and context.at>=row.guildAt and context.at-row.guildAt<=60 and (not best or before(row,best))and not suppressed(context,row)then best=row end
+        end
+        if not best then return nil,false end
+        local current=D.current(best,context,probe,level)
+        if current then return current,false end
     end
-    return D.current(best,context,probe,level)
+    return nil,true
 end
 function D.whoRequest(context,scope,validText)
-    if scope==0 then D.whoStatus=0;return nil end
+    if scope==0 or D.classMask==0 then D.whoStatus=0;return nil end
     if D.blocked or not D.installWhoObserver()then D.whoStatus=5;return nil end
     if D.pending or context.at<D.nextWho or D.externalUntil and context.at<D.externalUntil then return nil end
     local last=context.ledger and context.ledger.lastWhoAt
@@ -170,11 +241,11 @@ function D.whoRequest(context,scope,validText)
     if scope==1 and(not currentZone or currentZone:find('["{}]'))then D.whoStatus=5;return nil end
     local plan=D.plan
     if not plan or plan.scope~=scope or plan.zone~=currentZone or #plan.tasks==0 then
-        plan={scope=scope,zone=currentZone,tasks={{low=1,high=60,root=true}}};D.plan=plan
+        plan={scope=scope,zone=currentZone,tasks={{low=D.minLevel,high=D.maxLevel,root=true}}};D.plan=plan
     end
     local task=plan.tasks[1]
     local query=scope==1 and 'z-"'..currentZone..'"'or ''
-    if scope~=1 or not task.root then query=query..(query~=''and' 'or'')..task.low..'-'..task.high end
+    if scope~=1 or not task.root or task.low~=D.minimumLevel or task.high~=D.maximumLevel then query=query..(query~=''and' 'or'')..task.low..'-'..task.high end
     if task.class then query=query..' c-"'..task.class..'"'end
     return {query=query,zone=currentZone,scope=scope,low=task.low,high=task.high,class=task.class}
 end
@@ -191,6 +262,21 @@ function D.sendWho(context,request,validText)
     return ok and not D.blocked
 end
 local function field(row,key)return read(function()return row[key]end)end
+local function localizedClasses()
+    local names={}
+    local function add(source)
+        if type(source)~="table"then return end
+        for token,id in pairs(classByToken)do
+            local name=field(source,token)
+            if type(name)=="string"and name~=""then
+                if names[name]==nil then names[name]=id
+                elseif names[name]~=id then names[name]=false end
+            end
+        end
+    end
+    add(LOCALIZED_CLASS_NAMES_MALE);add(LOCALIZED_CLASS_NAMES_FEMALE)
+    return names
+end
 function D.whoResults(context,validText)
     local pending=D.pending
     if not pending then return end
@@ -211,16 +297,17 @@ function D.whoResults(context,validText)
             table.insert(plan.tasks,1,{low=mid+1,high=task.high}) -- highest levels first
         elseif not task.class then
             local names={};local seen={}
-            -- Class IDs can have holes; the number of classes is not the
-            -- largest ID. This is a bounded native enumeration, not a catalog.
-            for id=1,32 do
-                local name=validText(read(GetClassInfo,id),64)
-                if name and not name:find('["{}\\/]')and not seen[name]then seen[name]=true;names[#names+1]=name end
+            for _,id in ipairs(classIDs)do
+                if selectedClass(D.classMask,id)then
+                    local name=validText(read(GetClassInfo,id),64)
+                    if name and not name:find('["{}\\/]')and not seen[name]then seen[name]=true;names[#names+1]=name end
+                end
             end
             for index=#names,1,-1 do table.insert(plan.tasks,1,{low=task.low,high=task.high,class=names[index]})end
         end
     end
     D.whoStatus=2
+    local classNames
     for index=1,count do
         local info=read(C_FriendList.GetWhoInfo,index)
         if type(info)=="table"then
@@ -239,7 +326,19 @@ function D.whoResults(context,validText)
                 elseif name~=context.name and(pending.scope~=1 or area==pending.zone)then
                     local level=field(info,"level")
                     if type(level)~="number"or level<=0 or level>255 or level~=math.floor(level)then level=nil end
-                    D.remember({guid="name:"..name,name=name,level=level,qualified=true,who=true},context)
+                    local classID
+                    if D.classMask~=D.allClasses and acceptsLevel(level)then
+                        local token=field(info,"filename")
+                        if type(token)=="string"and token~=""then classID=tokenClass(token)
+                        else
+                            local className=field(info,"classStr")
+                            if type(className)=="string"and className~=""then
+                                classNames=classNames or localizedClasses()
+                                classID=classNames[className] or nil
+                            end
+                        end
+                    end
+                    D.remember({guid="name:"..name,name=name,level=level,classID=classID,qualified=true,who=true},context)
                 end
             end
         end

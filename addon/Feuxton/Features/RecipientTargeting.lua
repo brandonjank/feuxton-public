@@ -7,7 +7,9 @@ T.units={"player","party1","party2","party3","party4","focus","mouseover","lastt
 T.commands={"TARGETSELF","TARGETPARTYMEMBER1","TARGETPARTYMEMBER2","TARGETPARTYMEMBER3","TARGETPARTYMEMBER4","TARGETFOCUS","TARGETMOUSEOVER","TARGETLASTTARGET"}
 local function action(key,override) return ns.state.readableCall(GetBindingAction,key,override) end
 function T.current(e)
- return e and e.key and not ns.keyPolicy.reason(e.key) and ns.state.compactBindingCode(e.key)>0
+ if not e or not e.key then return false end
+ local reason=e.existing and ns.keyPolicy.reason or ns.keyPolicy.managedReason
+ return not reason(e.key) and ns.state.compactBindingCode(e.key)>0
   and action(e.key,true)==e.action and (e.existing or action(e.key,false)=="")
 end
 function T.refresh()
@@ -48,8 +50,8 @@ function T.refresh()
     if i<=7 then e.button:SetAttribute("type","target");e.button:SetAttribute("unit",unit)
     else e.button:SetAttribute("type","macro");e.button:SetAttribute("macrotext",i==8 and "/targetlasttarget" or "/cleartarget") end
    end
-   for n=0,19 do local key=n<10 and "CTRL-SHIFT-NUMPAD"..n or "ALT-CTRL-"..(n-10)
-    if not T.reserved[key] and not ns.keyPolicy.reason(key) and action(key,false)=="" and action(key,true)=="" then
+   for _,key in ipairs(ns.wire.managedKeys.recipient) do
+    if not T.reserved[key] and not ns.keyPolicy.managedReason(key) and action(key,false)=="" and action(key,true)=="" then
      local ok=pcall(SetOverrideBindingClick,e.owner,false,key,e.name,"LeftButton")
      T.reserved[key]=true
      if ok and action(key,true)==e.action then e.key=key;break end
@@ -75,10 +77,15 @@ function T.packet(now,tick)
   packet=packet..S.bytes(valid and S.compactBindingCode(e.key) or 0,2)
   if valid and e.existing then existing=existing+2^(i-1) end
  end
- packet=packet..S.bytes(existing,2)
- packet=packet..S.bytes(#F.targetingSpecs(),1)
- for _,spec in ipairs(F.targetingSpecs()) do
-  local e=F.delivery(spec);packet=packet..S.bytes(e and e.id or 0,4)..S.bytes(e and S.compactBindingCode(e.key) or 0,2)
+ local spells=F.targetingSpecs()
+ local delivery={}
+ for i,spec in ipairs(spells) do
+  local e=F.delivery(spec)
+  if e and e.playerFriendly then existing=existing+2^(i+8) end
+  delivery[i]=S.bytes(e and e.id or 0,4)..S.bytes(e and S.compactBindingCode(e.key) or 0,2)
  end
+ -- Bits 0–8 identify native selectors. Bits 9–13 identify player-owned
+ -- bindings for the five regular Paladin recipient spells.
+ packet=packet..S.bytes(existing,2)..S.bytes(#spells,1)..table.concat(delivery)
  return packet..S.bytes(S.adler32(packet),4)
 end

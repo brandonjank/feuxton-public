@@ -1,6 +1,6 @@
 -- Generated from shared/wire-metadata.json.
 local _, ns = ...
-ns.contractRevision = 74
+ns.contractRevision = 82
 local ids = { rosterFirst = 16, rosterLast = 21,
     core = 1,
     guide = 2,
@@ -26,6 +26,9 @@ local ids = { rosterFirst = 16, rosterLast = 21,
     magePreview = 28,
     equipment = 29,
     fishing = 30,
+    bindingInspection = 31,
+    paladinTankSwap = 32,
+    tankAggro = 33,
 }
 local schemas = {
     dense = "HHD3",
@@ -59,6 +62,9 @@ local schemas = {
     magePreview = "MGS1",
     equipment = "HFE2",
     fishing = "HFF2",
+    bindingInspection = "HBI1",
+    paladinTankSwap = "PTK1",
+    tankAggro = "TAG1",
 }
 local shared = {
     [ids.core] = schemas.core,
@@ -74,6 +80,8 @@ local shared = {
     [ids.guildQueue] = schemas.guildQueue,
     [ids.equipment] = schemas.equipment,
     [ids.fishing] = schemas.fishing,
+    [ids.bindingInspection] = schemas.bindingInspection,
+    [ids.tankAggro] = schemas.tankAggro,
 }
 local restricted = {
     [ids.guide] = { [1] = schemas.guide },
@@ -87,6 +95,7 @@ local restricted = {
     [ids.buffCoverage] = { [5] = schemas.buffCoverage, [7] = schemas.buffCoverage },
     [ids.interruptTargets] = { [7] = schemas.interruptTargets },
     [ids.magePreview] = { [9] = schemas.magePreview },
+    [ids.paladinTankSwap] = { [7] = schemas.paladinTankSwap },
 }
 local roster = {
     [7] = schemas.roster,
@@ -98,7 +107,16 @@ local function sourceSchema(classID, id)
     local classes = restricted[id]
     return classes and classes[classID] or shared[id]
 end
-ns.wire = { ids = ids, schemas = schemas, sourceSchema = sourceSchema, previewByClass = {
+local managedKeys = {
+    spell = { "CTRL-SHIFT-1", "CTRL-SHIFT-2", "CTRL-SHIFT-3", "CTRL-SHIFT-4", "CTRL-SHIFT-5", "CTRL-SHIFT-6", "CTRL-SHIFT-7", "CTRL-SHIFT-8", "CTRL-SHIFT-9", "CTRL-SHIFT-0", "CTRL-SHIFT--", "CTRL-SHIFT-=", "CTRL-SHIFT-[", "CTRL-SHIFT-]", "CTRL-SHIFT-;", "CTRL-SHIFT-'", "CTRL-SHIFT-,", "CTRL-SHIFT-.", "CTRL-SHIFT-/", "CTRL-NUMPAD0", "CTRL-NUMPAD1", "CTRL-NUMPAD2", "CTRL-NUMPAD3", "CTRL-NUMPAD4", "CTRL-NUMPAD5", "CTRL-NUMPAD6", "CTRL-NUMPAD7", "CTRL-NUMPAD8", "CTRL-NUMPAD9", "CTRL-SHIFT-F13", "CTRL-SHIFT-F14", "CTRL-SHIFT-F15", "CTRL-SHIFT-F16", "CTRL-SHIFT-F17", "CTRL-SHIFT-F18", "CTRL-SHIFT-F19", "CTRL-SHIFT-F20", "CTRL-SHIFT-F21", "CTRL-SHIFT-F22", "CTRL-SHIFT-F23", "CTRL-SHIFT-F24", "SHIFT-F13", "SHIFT-F14", "SHIFT-F15", "SHIFT-F16", "SHIFT-F17", "SHIFT-F18", "SHIFT-F19", "SHIFT-F20", "SHIFT-F21", "SHIFT-F22", "SHIFT-F23", "SHIFT-F24" },
+    spellOverflow = { "CTRL--", "CTRL-=", "CTRL-[", "CTRL-]", "CTRL-;", "CTRL-'", "CTRL-,", "CTRL-.", "CTRL-/", "SHIFT--", "SHIFT-=", "SHIFT-[", "SHIFT-]", "SHIFT-;", "SHIFT-'", "SHIFT-,", "SHIFT-.", "SHIFT-/" },
+    recovery = { "CTRL-SHIFT-F1", "CTRL-SHIFT-F2", "CTRL-SHIFT-F3", "CTRL-SHIFT-F5", "CTRL-SHIFT-F6", "CTRL-SHIFT-F7", "CTRL-SHIFT-F8", "CTRL-SHIFT-F9", "CTRL-SHIFT-F11" },
+    auxiliary = { "CTRL-F23", "CTRL-F24", "SHIFT-NUMPADPLUS", "SHIFT-NUMPADMINUS", "SHIFT-NUMPADDECIMAL", "SHIFT-NUMPADDIVIDE", "SHIFT-NUMPADMULTIPLY", "CTRL-NUMPADPLUS", "CTRL-NUMPADMINUS", "CTRL-NUMPADDECIMAL", "CTRL-NUMPADDIVIDE", "CTRL-NUMPADMULTIPLY" },
+    profiler = { "CTRL-F13", "CTRL-F14", "CTRL-F15", "CTRL-F16", "CTRL-F17", "CTRL-F18", "CTRL-F19", "CTRL-F20", "CTRL-F21", "CTRL-F22" },
+    recipient = { "CTRL-SHIFT-NUMPAD0", "CTRL-SHIFT-NUMPAD1", "CTRL-SHIFT-NUMPAD2", "CTRL-SHIFT-NUMPAD3", "CTRL-SHIFT-NUMPAD4", "CTRL-SHIFT-NUMPAD5", "CTRL-SHIFT-NUMPAD6", "CTRL-SHIFT-NUMPAD7", "CTRL-SHIFT-NUMPAD8", "CTRL-SHIFT-NUMPAD9", "SHIFT-NUMPAD0", "SHIFT-NUMPAD1", "SHIFT-NUMPAD2", "SHIFT-NUMPAD3", "SHIFT-NUMPAD4", "SHIFT-NUMPAD5", "SHIFT-NUMPAD6", "SHIFT-NUMPAD7", "SHIFT-NUMPAD8", "SHIFT-NUMPAD9" },
+    rest = { "SHIFT-F1", "SHIFT-F2", "SHIFT-F3", "SHIFT-F4", "SHIFT-F5", "SHIFT-F6", "SHIFT-F7", "SHIFT-F8", "SHIFT-F9", "SHIFT-F11", "SHIFT-F12", "CTRL-F1", "CTRL-F2", "CTRL-F3", "CTRL-F5", "CTRL-F6", "CTRL-F7", "CTRL-F8", "CTRL-F9", "CTRL-F10", "CTRL-F11" },
+}
+ns.wire = { ids = ids, schemas = schemas, managedKeys = managedKeys, sourceSchema = sourceSchema, previewByClass = {
     [1] = ids.guide,
     [7] = ids.paladinPreview,
     [2] = ids.shamanPreview,

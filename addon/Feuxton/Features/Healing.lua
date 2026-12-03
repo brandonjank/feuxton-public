@@ -7,6 +7,7 @@ F.actions={{key="paladin.blessingMight",name="Blessing of Might",buff=true},{key
 if ns.classes.PALADIN then ns.classes.PALADIN.buffAbilityKeys={};for i,spec in ipairs(F.actions)do ns.classes.PALADIN.buffAbilityKeys[i]=spec.key end end
 F.heal={key="paladin.holyLight",name="Holy Light",healing=true}
 F.flashHeal={key="paladin.flashLight",name="Flash of Light",healing=true}
+F.layHands={key="paladin.layHands",name="Lay on Hands",healing=true,directSelf=true}
 -- Binding publication can include optional routine benefits without changing
 -- the fixed native/healing roster slots.
 function F.targetingSpecs()
@@ -23,8 +24,44 @@ function F.deliverySpecs()
     if not F.shaman then specs[4]=F.actions[3];specs[5]=F.flashHeal end
     return specs
 end
-F.layHands={key="paladin.layHands",name="Lay on Hands",healing=true}
+local paladinPlayerBindings={F.actions[1],F.actions[2],F.actions[3],F.heal,F.flashHeal}
+local playerBindingByName={}
+for _,spec in ipairs(paladinPlayerBindings) do playerBindingByName[spec.name]=spec end
+local function playerBindingSpec(name)
+    local control=ns.features.ControlEffects
+    local freedom=control and control.freedom
+    return playerBindingByName[name] or (freedom and freedom.name==name and freedom)
+end
+local function cvarBool(name)
+    local S=ns.state;local api=type(C_CVar)=="table" and C_CVar or {}
+    local setting=S.readableCall(api.GetCVarBool or GetCVarBool,name)
+    if type(setting)=="boolean" then return setting end
+    local raw=S.readableCall(api.GetCVar or GetCVar,name)
+    if raw=="1" then return true end
+    if raw=="0" then return false end
+end
+function F.playerHelpfulButtonEligible(mapping)
+    if not mapping or not mapping.playerOwned or mapping.actionType~="spell" or mapping.kind~="spell" then return false end
+    local key=mapping.key
+    if type(key)~="string" or key:find("ALT-",1,true) or key:find("CTRL-",1,true) or key:find("SHIFT-",1,true) then return false end
+    -- Native action-bar bindings may redirect before the client resolves the
+    -- selected unit. Use only the same target/default-self behavior as our
+    -- secure button; a plain key cannot trigger a configured modifier.
+    local button=mapping.button
+    if not button or type(button.GetAttribute)~="function" then return false end
+    local ok,unit=pcall(button.GetAttribute,button,"unit")
+    if not ok or ns.state.isSecret(unit) or (unit~=nil and unit~="target") or cvarBool("autoSelfCast")~=true then return false end
+    local mouseover=cvarBool("enableMouseoverCast")
+    if mouseover==false then return true end
+    if mouseover~=true then return false end
+    local modifier=ns.state.readableCall(GetModifiedClick,"MOUSEOVERCAST")
+    return modifier=="ALT" or modifier=="CTRL" or modifier=="SHIFT"
+end
+function F.playerBindingEligible(candidate,mapping)
+    return candidate and playerBindingSpec(candidate.name) and candidate.friendly and candidate.unit=="target" and mapping and mapping.id==candidate.id and F.playerHelpfulButtonEligible(mapping)
+end
 F.cancelFury={key="paladin.cancelRighteousFury",name="Righteous Fury",cancel=true}
+-- Historical roster codes. Live recipient delivery comes from HHT5 bindings.
 function F.key(code)
  local bank=code>=33 and 2 or 1;local i=code-(bank==2 and 32 or 0)
  if i<1 or i>31 then return nil end
@@ -109,11 +146,10 @@ function F.recipientUnit(button,spec)
     end
     return "target"
 end
-local function canAnnounceBuff(button,spec,key,unit)
+local function canAnnounceBuff(entry,key,unit)
     local G=ns.features.GroupContext;local S=ns.state
     if type(S.buffCoordinationEnabled)~="function" or not S.buffCoordinationEnabled() or S.readableCall(InCombatLockdown)~=false then return false end
-    local entry=F.delivery(spec)
-    if not entry or entry.button~=button or entry.id~=button.hhSpellID then return false end
+    if not entry then return false end
     local book=type(C_SpellBook)=="table" and C_SpellBook or {}
     if G.read(book.IsSpellKnown or IsSpellKnown,1,entry.id).value~=true then return false end
     if G.read(UnitIsUnit,1,unit,"player").value==true then return true end
@@ -154,7 +190,10 @@ function F.track(button,spec,down)
                 if spec.buff and not abilityKey then for _,benefit in ipairs(F.buffSpecs())do if benefit.name==spec.name then abilityKey=benefit.key;break end end end
                 local attempt={sequence=F.sequence,revision=F.revision,index=member,unit=unit,identity=guid,name=name,id=button.hhSpellID,at=now,kind=0,buff=spec.buff==true,abilityKey=abilityKey}
                 if spec.support then F.supportAttempt=attempt else F.attempt=attempt end
-                if spec.buff and abilityKey and type(ns.state.buffPeerIntent)=="function" and canAnnounceBuff(button,spec,abilityKey,unit)then ns.state.buffPeerIntent(abilityKey,guid)end
+                if spec.buff and abilityKey and type(ns.state.buffPeerIntent)=="function" then
+                    local entry=F.delivery(spec)
+                    if entry and entry.button==button and entry.id==button.hhSpellID and canAnnounceBuff(entry,abilityKey,unit) then ns.state.buffPeerIntent(abilityKey,guid) end
+                end
                 trace("MANAGED_CLICK",unit,guid,name,button.hhSpellID)
             end
             return
@@ -163,8 +202,60 @@ function F.track(button,spec,down)
 end
 function F.delivery(spec)
     local S=ns.state;local class=ns.features.GroupContext.player("class").value
-    local e=type(class)=="string" and S.managedSpells and S.managedSpells.entries[class..":"..(spec.managedName or spec.name)]
-    return S.bindingsValid and S.managedSpells.current(e) and e.unit=="target" and e.friendly and (not (spec.healing or spec.support or spec.buff) or F.receiptsAvailable) and e or nil
+    if not S.bindingsValid or type(class)~="string" or not S.managedSpells or (spec.healing or spec.support or spec.buff) and not F.receiptsAvailable then return nil end
+    local e=S.managedSpells.delivery(class,spec.managedName or spec.name)
+    if e and e.unit=="target" and (e.playerOwned and e.playerFriendly and class=="PALADIN" and playerBindingSpec(spec.name) or not e.playerOwned and e.friendly) then return e end
+end
+local function playerLayHands(id)
+    local S=ns.state
+    if not S.bindingsValid or not F.receiptsAvailable then return nil end
+    local M=S.managedSpells
+    local e=M.deliveries["PALADIN:"..F.layHands.name]
+    if e and e.playerOwned and e.playerDirectSelf and e.unit=="player" and e.id==id then
+        local current=M.delivery("PALADIN",F.layHands.name)
+        if current==e then return current end
+    end
+end
+local function playerDelivery(spec,id)
+    local mapped=ns.state.managedSpells.deliveries["PALADIN:"..spec.name]
+    if mapped and mapped.playerFriendly and mapped.id==id and F.delivery(spec)==mapped then return mapped end
+end
+local supportReceiptUnits={"player","target"}
+local function trackPlayerHelpful(unit,name,cast,id)
+    local S=ns.state;local G=ns.features.GroupContext
+    if F.classKey~="PALADIN" or S.isSecret(unit) or unit~="player" or S.isSecret(name) or S.isSecret(cast) or S.isSecret(id) or type(name)~="string" or name=="" or type(cast)~="string" or cast=="" or type(id)~="number" then return end
+    local spec,entry
+    for _,candidate in ipairs(paladinPlayerBindings) do
+        entry=playerDelivery(candidate,id)
+        if entry then spec=candidate;break end
+    end
+    if not spec then
+        local control=ns.features.ControlEffects
+        local freedom=control and control.freedom
+        entry=freedom and playerDelivery(freedom,id)
+        if entry then spec=freedom end
+    end
+    if not spec then
+        entry=playerLayHands(id)
+        if entry then spec=F.layHands end
+    end
+    if not spec then return end
+    local selected=F.recipientUnit({hhSelfFallback=true},spec)
+    local identity=G.text(G.read(UnitGUID,1,selected),40)
+    if identity=="" or G.fullName(selected,64)~=name or G.read(UnitIsDeadOrGhost,1,selected).value~=false or G.read(UnitCanAssist,1,"player",selected).value~=true then return end
+    -- Support receipts carry an identity without a roster slot. A selected
+    -- grouped mouseover may be outside the five regular party tokens.
+    local tokens=spec.support and supportReceiptUnits or G.tokens
+    for index,token in ipairs(tokens) do
+        if G.read(UnitIsUnit,1,selected,token).value==true and G.text(G.read(UnitGUID,1,token),40)==identity then
+            local now=timeNow();if not now then return end
+            F.sequence=((F.sequence or 0)+1)%4294967296
+            local attempt={sequence=F.sequence,revision=F.revision,index=index,unit=token,identity=identity,name=name,id=id,at=now,kind=1,cast=cast,buff=spec.buff==true,abilityKey=spec.key}
+            if spec.support then F.supportAttempt=attempt else F.attempt=attempt end
+            if spec.buff and type(S.buffPeerIntent)=="function" and canAnnounceBuff(entry,spec.key,token) then S.buffPeerIntent(spec.key,identity) end
+            return
+        end
+    end
 end
 function F.initialize()
     if F.events then return end
@@ -193,6 +284,7 @@ function F.initialize()
         end
     end
     F.events:SetScript("OnEvent",function(self,event,unit,a,b,c)
+        if event=="UNIT_SPELLCAST_SENT" then trackPlayerHelpful(unit,a,b,c) end
         observe(F.attempt,event,unit,a,b,c)
         observe(F.supportAttempt,event,unit,a,b,c)
     end)
@@ -223,8 +315,12 @@ function F.refresh(now)
     if S.readableCall(InCombatLockdown)~=false then return end
     F.initialize();ns.features.RecipientTargeting.refresh()
     local signature={tostring(ns.features.RecipientTargeting.revision)}
-    for _,spec in ipairs(F.targetingSpecs()) do local e=F.delivery(spec);signature[#signature+1]=e and e.id..":"..e.key or "" end
-    if class=="PALADIN" and ns.features.ControlEffects then local e=F.delivery(ns.features.ControlEffects.freedom);signature[#signature+1]=e and e.id..":"..e.key or "" end
+    for _,spec in ipairs(F.targetingSpecs()) do local e=F.delivery(spec);signature[#signature+1]=e and e.id..":"..e.key..(e.playerFriendly and ":player" or "") or "" end
+    if class=="PALADIN" then
+        local control=ns.features.ControlEffects
+        local freedom=control and F.delivery(control.freedom)
+        signature[#signature+1]=freedom and freedom.id..":"..freedom.key..(freedom.playerFriendly and ":player" or "") or ""
+    end
     local value=table.concat(signature,"|")
     if value~=F.signature then F.signature=value;F.revision=(F.revision+1)%4294967296 end
 end
@@ -328,6 +424,8 @@ end
 do
     local C={units={"target","mouseover"}}
     F.courtesy=C
+    -- Legacy courtesy codes remain stable for historical packet decoding.
+    -- Current courtesy packets use shared HHT5 spell and selector bindings.
     function C.key(code)
         if code<1 or code>32 then return nil end
         if code<=10 then return "CTRL-NUMPAD"..(code-1) end

@@ -2,7 +2,7 @@
 ## Title: Feuxton
 ## Notes: Modular HUD and pixel data bridge for Feuxton.
 ## Author: Feuxton
-## Version: 1.135.0
+## Version: 1.144.0
 ## SavedVariables: FeuxtonDB
 
 Feuxton.lua
@@ -29,6 +29,8 @@ Features\RecipientTargeting.lua
 Features\Interrupts.lua
 Features\PetSupport.lua
 Features\Threat.lua
+Features\TankAggro.lua
+Features\PaladinTankSwap.lua
 Features\RangeTracking.lua
 Features\Totems.lua
 Features\SpellBridge.lua
@@ -47,6 +49,7 @@ HunterSpells.lua
 Hud.lua
 SpellWidgets.lua
 Bindings.lua
+Features\BindingInspection.lua
 HudUpdates.lua
 Settings.lua
 TargetHud.lua

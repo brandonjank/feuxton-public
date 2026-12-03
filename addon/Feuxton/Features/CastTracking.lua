@@ -31,6 +31,58 @@ local function fraction(id,known)
 end
 P.manaFraction=fraction
 
+-- UNIT_COMBAT exposes the victim, action and school. Ignore the secret amount.
+-- Physical spells and ranged hits can also count as pressure. Missing or
+-- restricted event coverage cannot establish a quiet melee window.
+local meleeQuietSeconds=4
+local avoidance={MISS=true,DODGE=true,PARRY=true,BLOCK=true,DEFLECT=true,EVADE=true,IMMUNE=true,ABSORB=true}
+local incomingWatch,incomingChecked,observedAt,quietSince,pressureAt
+local function resetIncomingMelee()
+    observedAt,quietSince,pressureAt=nil,nil,nil
+end
+local function incomingMeleeEvent(_frame,event,unit,action,_flags,_amount,school)
+    if event~="UNIT_COMBAT" then resetIncomingMelee();return end
+    local S=ns.state
+    if S.isSecret(unit) then observedAt,quietSince=nil,nil;return end
+    if unit~="player" then return end
+    if S.readableCall(UnitAffectingCombat,"player")~=true then resetIncomingMelee();return end
+    local now=S.readableCall(GetTime)
+    if type(now)~="number" then resetIncomingMelee();return end
+    if S.isSecret(action) or type(action)~="string" or action=="" then observedAt=nil;quietSince=nil;return end
+    if action=="WOUND" or avoidance[action] then
+        if S.isSecret(school) or type(school)~="number" or school<0 or school~=math.floor(school) or action=="WOUND" and school==0 then
+            observedAt=nil;quietSince=nil;return
+        end
+        if school%2==1 or school==0 and avoidance[action] then pressureAt=now end
+    end
+    observedAt=now
+    quietSince=quietSince or now
+end
+function P.incomingMelee()
+    local S=ns.state
+    if not incomingChecked then
+        incomingChecked=true
+        local frame=CreateFrame("Frame")
+        local ok=pcall(frame.RegisterUnitEvent,frame,"UNIT_COMBAT","player")
+        if ok and S.readableCall(frame.IsEventRegistered,frame,"UNIT_COMBAT")==true then
+            frame:RegisterEvent("PLAYER_ENTERING_WORLD")
+            frame:RegisterEvent("PLAYER_REGEN_ENABLED")
+            frame:RegisterEvent("PLAYER_DEAD")
+            frame:SetScript("OnEvent",incomingMeleeEvent)
+            incomingWatch=frame
+        end
+    end
+    if not incomingWatch then return nil end
+    local now=S.readableCall(GetTime)
+    if type(now)~="number" or S.readableCall(UnitAffectingCombat,"player")~=true or
+       observedAt and now<observedAt or pressureAt and now<pressureAt then
+        resetIncomingMelee();return nil
+    end
+    if pressureAt and now-pressureAt<meleeQuietSeconds then return true end
+    if observedAt and quietSince and now-quietSince>=meleeQuietSeconds then return false end
+    return nil
+end
+
 -- Public cast events can include failed attempts at OTHER spells while a cast
 -- is still active. Keep identity so those failures cannot erase its activity.
 function P.newActivityState() return {serial=0} end

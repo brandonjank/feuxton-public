@@ -1,9 +1,14 @@
 -- Shared addon namespace. Keep this file first in the TOC.
 local addonName, ns = ...
 ns.addonName = addonName
-ns.version = "1.135.0"
+ns.version = "1.144.0"
 ns.state = {bridgeLabels={}}
 function ns.state.bridgeLabel(label) ns.state.bridgeLabels[#ns.state.bridgeLabels+1]=label end
+function ns.state.spellRankMatches(spec,id)
+    if not spec or not spec.rankIDs then return true end
+    for _,rank in ipairs(spec.rankIDs) do if rank==id then return true end end
+    return false
+end
 ns.classes = {}
 ns.features = {}
 
@@ -20,7 +25,7 @@ local K={defaults={
     ["CTRL-SHIFT-E"]="Graphics screenshot shortcut",["CTRL-SHIFT-G"]="Graphics streaming shortcut",
     ["CTRL-SHIFT-O"]="Graphics metrics shortcut",["CTRL-SHIFT-R"]="Graphics recording shortcut",["CTRL-SHIFT-S"]="Graphics replay shortcut",
     ["ALT-CTRL-G"]="Google Drive search",
-    ["ALT-F4"]="Close application",["CTRL-F4"]="Close document",
+    ["ALT-F4"]="Close application",["CTRL-SHIFT-F4"]="Close document variant",
     ["ALT-SHIFT-F4"]="Close application variant",
     ["ALT-CTRL-F12"]="Graphics control shortcut",
     ["CTRL-SHIFT-F12"]="Common print shortcut",
@@ -82,8 +87,7 @@ local function builtinReason(base,mask)
     if base:match("^[A-Z]$") and (mask==3 or mask==5 or mask==6) then return "Two-modifier letter shortcuts reserved for other apps" end
 end
 function K.builtinReason(key) return builtinReason(K.parts(key)) end
-function K.reason(key)
-    local base,mask=K.parts(key)
+local function bindingReason(base,mask)
     local reason=builtinReason(base,mask);if reason then return reason end
     if type(FeuxtonDB)=="table" and type(FeuxtonDB.keyBlacklist)=="table" then
         for shortcut,blocked in pairs(FeuxtonDB.keyBlacklist) do
@@ -94,7 +98,17 @@ function K.reason(key)
         end
     end
 end
+function K.reason(key) return bindingReason(K.parts(key)) end
+function K.managedReason(key)
+    local base,mask=K.parts(key)
+    if mask and mask%2==1 then return "Feuxton-assigned shortcuts do not use Alt" end
+    return bindingReason(base,mask)
+end
 
+local compactSpecialKeys={
+    SPACE=32,NUMPADMULTIPLY=106,NUMPADPLUS=107,NUMPADMINUS=109,NUMPADDECIMAL=110,NUMPADDIVIDE=111,
+    ["-"]=189,["="]=187,["["]=219,["]"]=221,[";"]=186,["'"]=222,[","]=188,["."]=190,["/"]=191,
+}
 function ns.state.compactBindingCode(key)
     if type(key)~="string" then return 0 end
     key=string.upper(key);local flags=0
@@ -106,9 +120,9 @@ function ns.state.compactBindingCode(key)
     end
     local code=#key==1 and key:byte() or 0
     if not (code>=65 and code<=90 or code>=48 and code<=57) then
-        local fn=tonumber(key:match("^F(%d+)$"));local special={SPACE=32,["-"]=189,["="]=187,["["]=219,["]"]=221,[";"]=186,["'"]=222,[","]=188,["."]=190,["/"]=191}
+        local fn=tonumber(key:match("^F(%d+)$"))
         local pad=tonumber(key:match("^NUMPAD(%d)$"))
-        code=pad and 96+pad or fn and fn>=1 and fn<=24 and 111+fn or special[key] or 0
+        code=pad and 96+pad or fn and fn>=1 and fn<=24 and 111+fn or compactSpecialKeys[key] or 0
     end
     return code>0 and flags*256+code or 0
 end

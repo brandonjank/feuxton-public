@@ -291,7 +291,7 @@ local function initializeNative(S)
         useButton.useDot:ClearAllPoints()
         useButton.useDot:SetPoint("TOPRIGHT",tile.icon,"TOPRIGHT",0,0)
     end
-    local function extensionTile(key,x,compactSelf)
+    local function extensionTile(key,x,compact,manaX)
         local function cell(layer,size,dx,y)
             local region=panel:CreateTexture(nil,layer);region:SetSize(size,size);region:SetPoint("TOPLEFT",x+dx,-y);return region
         end
@@ -300,16 +300,19 @@ local function initializeNative(S)
         tile.cooldown=CreateFrame("Cooldown",nil,panel,"CooldownFrameTemplate");tile.cooldown:SetAllPoints(tile.dial)
         tile.cooldown:SetDrawEdge(false);tile.cooldown:SetDrawSwipe(true);tile.cooldown:SetSwipeColor(0,0,0,1);tile.cooldown:SetHideCountdownNumbers(true)
         for j=1,4 do
-            local dx=compactSelf and j==4 and 38 or 22+(j-1)*6
+            local dx=compact and j==4 and 38 or 22+(j-1)*6
             local dot=cell("OVERLAY",4,dx,25);ns.features.RangeTracking.initialize(dot,1,.65,0,1);tile.visualSignals[j]=dot
         end
-        tile.manaCost=ns.features.SpellBridge.createManaCost(panel,x,36,28)
+        tile.manaCost=ns.features.SpellBridge.createManaCost(panel,manaX or x,36,28)
         local use=S.attachSpellUse(panel,tile.icon,key);use.useDot:ClearAllPoints();use.useDot:SetPoint("TOPRIGHT",tile.icon,"TOPRIGHT",0,0)
         return tile
     end
     paladin.protectionTiles={}
+    local protectionX={350,422,494,536}
     for i,key in ipairs(ns.spellCatalog.PALADIN.protectionKeys) do
-        paladin.protectionTiles[i]=extensionTile(key,350+(i-1)*72)
+        -- The second compact tile keeps its mana bar between Shield and Hammer,
+        -- clear of the six existing Divine Shield metadata cells.
+        paladin.protectionTiles[i]=extensionTile(key,protectionX[i],i>=3,i==4 and 386 or nil)
     end
     paladin.utilityTiles={}
     for i,key in ipairs(ns.spellCatalog.PALADIN.utilityKeys) do
@@ -331,7 +334,10 @@ local function renderNative(tile,bound,learned,chosen,info,S,rangeRead,rangeRaw,
     S.renderSpellIcon(tile,info)
     S.renderCooldown(tile)
     local rangeOK,usableOK=false,false
-    if chosen and chosen.managed then
+    -- Exact special-bar auras, Hammer of Wrath and verified macros use direct
+    -- spell evidence. The special bar has no normal action-slot button.
+    local direct=chosen and (chosen.managed or chosen.specialIndex or chosen.abilityKey=="paladin.hammerWrath" or chosen.hostileMacroSpell~=nil or chosen.selfMacroSpell~=nil)
+    if direct then
         -- The public packet checks target range. Self/pet native indicators
         -- still need their own direct range query; usability has no unit.
         rangeOK,usableOK=ns.features.RangeTracking.render(tile.visualSignals,bound,chosen.unit,chosen.unit=="target" and rangeRead or nil,rangeRaw,usableRead,usableRaw,manaRaw,rangeSource,usableSource)
@@ -350,7 +356,7 @@ local function renderNative(tile,bound,learned,chosen,info,S,rangeRead,rangeRaw,
     R.paintFlag(tile.visualSignals[2],rangeOK);R.paintFlag(tile.visualSignals[4],usableOK)
     -- Cyan certifies a direct spell-range result; legacy non-red bar text
     -- alone cannot prove that a spell has a meaningful range check.
-    if chosen and chosen.managed and rangeOK then R.paintColor(tile.visualSignals[2],0,1,1,1) end
+    if direct and rangeOK then R.paintColor(tile.visualSignals[2],0,1,1,1) end
     if not rangeOK then R.paintColor(tile.visualSignals[1],1,.65,0,1) end
     if not usableOK then R.paintColor(tile.visualSignals[3],1,.65,0,1) end
 end
@@ -487,6 +493,18 @@ function paladin.initializePreview()
     local tick,total,weaponRetry=0,0,0
     local mappingSource,mappingCandidates
     local function previewBinding(spec,id)
+        if S.bindingsValid and (spec.key=="paladin.blessingProtection" or spec.key=="paladin.layHands") then
+            local family="PALADIN:"..spec.name
+            local chosen=S.managedSpells.deliveries[family]
+            if chosen and chosen.playerContextSelf then
+                -- Both keys can be current. Choose which can deliver self
+                -- from this update without sending a target-selection key.
+                if chosen.id==id then return S.managedSpells.delivery("PALADIN",spec.name) end
+                local fallback=S.managedSpells.entries[family]
+                if currentManaged(fallback) then return fallback end
+                return
+            end
+        end
         local mappings=S.bindingsValid and S.setupMappings or nil
         if mappings~=mappingSource then
             mappingSource,mappingCandidates=mappings,mappings and {} or nil
@@ -497,7 +515,8 @@ function paladin.initializePreview()
             -- Discovery publishes a new mapping array after refreshing delivery identities.
             candidates={id=id}
             for _,mapping in ipairs(mappings) do
-                if (id>0 and mapping.id==id) or (not mapping.playerOwned and mapping.name==spec.name) then
+                local correctTarget=not spec.harmfulOnly or mapping.harmfulOnly==true or mapping.hostileMacroSpell==spec.name
+                if correctTarget and S.spellRankMatches(spec,mapping.id) and ((id>0 and mapping.id==id) or (not mapping.playerOwned and mapping.name==spec.name)) then
                     candidates[#candidates+1]=mapping
                 end
             end
@@ -643,6 +662,7 @@ function paladin.initializePreview()
             local spec=previewSpecs[shortKey]
             local ok,info=pcall(readInfo or function() end,spec.name)
             local id=ok and group.field(info,"spellID") or {};id=id.status=="observed" and type(id.value)=="number" and id.value>0 and math.floor(id.value)==id.value and id.value or 0
+            if not S.spellRankMatches(spec,id) then id=0 end
             local chosen,visualChosen,keyCode=chooseBinding(spec,id)
             local bound=chosen and chosen.id or id;bound=type(bound)=="number" and bound>0 and bound==math.floor(bound) and bound or 0
             if divineShield and bound>=2147483648 then bound=0;chosen=nil;visualChosen=nil;keyCode=0 end
@@ -653,7 +673,7 @@ function paladin.initializePreview()
             local usable,mana,usableRead,usableRaw,manaRaw,usableSource
             if bound>0 then usable,mana,usableRead,usableRaw,manaRaw,usableSource=readUsability(api.IsSpellUsable or IsUsableSpell,bound) end
             local range,rangeRead,rangeRaw;local rangeSource=api.IsSpellInRange
-            if bound>0 and not divineShield then range,rangeRead,rangeRaw=readRange(rangeSource or IsSpellInRange,rangeSource and bound or spec.name,"target") end
+            if bound>0 and not divineShield and shortKey~="holyWrath" then range,rangeRead,rangeRaw=readRange(rangeSource or IsSpellInRange,rangeSource and bound or spec.name,"target") end
             local readyCode=0
             -- The readable API includes the global cooldown. Off-GCD abilities
             -- leave this field unknown and use the native ignore-GCD widget,
@@ -759,7 +779,9 @@ function paladin.initializePreview()
             if not shield or not shield.learned then count=255;proof=0 end
             local protectionUsage=0
             for index,key in ipairs(ns.spellCatalog.PALADIN.protectionKeys) do protectionUsage=protectionUsage+S.spellUseCode(key)*4^(index-1) end
-            packet=packet..table.concat(protectionRecords)..S.bytes(count,1)..S.bytes(proof,1)..S.bytes(protectionUsage,1)
+            local takingMelee=ns.features.CastTracking.incomingMelee and ns.features.CastTracking.incomingMelee()
+            local incomingCode=takingMelee==true and 2 or takingMelee==false and 1 or 0
+            packet=packet..table.concat(protectionRecords)..S.bytes(count,1)..S.bytes(proof,1)..S.bytes(protectionUsage,1)..S.bytes(incomingCode,1)
         elseif S.paladinProtectionPending then
             -- The former active tree was invalidated. Hold dispatch until
             -- the locally refreshed tree settles, even as setup pages lag.
@@ -796,7 +818,7 @@ function paladin.initializePreview()
         end
         paladin.divineShieldPainted=divineShieldRecord~=nil
         for i,dot in ipairs(paladin.nativeStamp) do local value=math.floor(checksum/256^(i-1))%256/255;dot:SetColorTexture(value,value,value,1) end
-        packet=packet..S.bytes(checksum,4);assert(#packet<=357)
+        packet=packet..S.bytes(checksum,4);assert(#packet<=367)
         S.publishTransportPacket(ns.wire.ids.paladinPreview,packet)
         if (retClocks or paladin.combatAuraPage) and ns.setPaladinCombatSignalPage then ns.setPaladinCombatSignalPage(paladin.combatAuraPage,retClocks) end
     end

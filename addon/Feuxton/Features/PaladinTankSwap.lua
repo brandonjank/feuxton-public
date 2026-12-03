@@ -1,0 +1,227 @@
+-- Read-only tank ownership for the selected enemy. The bar macro queues an
+-- intent; the desktop dispatcher owns seal changes and actual spell input.
+local _,ns=...
+local S=ns.state
+local T={packedSize=31}
+ns.features.PaladinTankSwap=T
+
+local request,requestSequence
+local episodes,episodeCount,episodeSequence={},0,0
+local requestLifetime=8
+local maxUInt32=4294967295
+
+local function read(fn,...)
+    return S.readableCall(fn,...)
+end
+
+local function integer(value,min,max)
+    return type(value)=="number" and value>=min and value<=max and value==math.floor(value)
+end
+
+local function nextSequence(sequence)
+    return (sequence or 0)%maxUInt32+1
+end
+
+local function unitGUID(unit)
+    local value=read(UnitGUID,unit)
+    if type(value)=="string" and value~="" then return value end
+end
+
+local function hostileTarget()
+    local exists=read(UnitExists,"target")
+    local hostile=read(UnitCanAttack,"player","target")
+    local dead=read(UnitIsDeadOrGhost,"target")
+    if exists==false or hostile==false or dead==true then return false end
+    if exists==true and hostile==true and dead==false then return true end
+end
+
+local function publicCreatureId(guid)
+    if not guid then return end
+    local kind,id=guid:match("^([A-Za-z]+)%-%d+%-%d+%-%d+%-%d+%-(%d+)%-[0-9A-Fa-f]+$")
+    id=tonumber(id)
+    if (kind=="Creature" or kind=="Vehicle") and integer(id,1,2147483647) then return id end
+end
+
+local function selectedRule(guid)
+    local rules=type(FeuxtonDB)=="table" and FeuxtonDB.paladinSwapRules
+    local rule=type(rules)=="table" and rules[publicCreatureId(guid)]
+    if type(rule)=="table" and integer(rule.spellId,1,2147483647) and integer(rule.stacks,1,255) then return rule end
+end
+
+local function currentRequest(now,targetState)
+    if not request then return 0 end
+    local guid=request.guid and unitGUID("target")
+    if type(now)~="number" or now<request.created or now-request.created>=requestLifetime
+            or request.session~=S.setupSession or request.generation~=S.auraGeneration
+            or targetState==false or read(UnitIsDeadOrGhost,"player")==true
+            or guid and guid~=request.guid then
+        request=nil
+        return 0
+    end
+    return request.sequence
+end
+
+local function queueRequest()
+    local now=read(GetTime)
+    local targetState=hostileTarget()
+    if type(now)~="number" or now<0 or now>=math.huge or now~=now
+            or not integer(S.auraGeneration,0,255) or targetState==false
+            or read(UnitIsDeadOrGhost,"player")==true then
+        print("Feuxton: select a living enemy before requesting a taunt.")
+        return
+    end
+    if currentRequest(now,targetState)~=0 then return end
+    requestSequence=nextSequence(requestSequence)
+    request={sequence=requestSequence,created=now,generation=S.auraGeneration,
+        session=S.setupSession,guid=unitGUID("target")}
+end
+
+function T.command(message)
+    local command,argument=message:lower():match("^%s*(%a+)%s*(.-)%s*$")
+    if command~="taunt" and command~="swaprule" then return false end
+    local class=read(function() local _,classToken=UnitClass("player");return classToken end)
+    if class~="PALADIN" then
+        print("Feuxton: tank-swap commands are available on Paladins.")
+    elseif command=="taunt" and argument=="" then
+        queueRequest()
+    elseif command=="swaprule" then
+        local spellId,stacks=argument:match("^(%d+)%s+(%d+)$")
+        spellId,stacks=tonumber(spellId),tonumber(stacks)
+        local disable=argument=="off"
+        if not disable and (not integer(spellId,1,2147483647) or not integer(stacks,1,255)) then
+            print("Feuxton: use /feuxton swaprule <debuff spell ID> <stacks> or /feuxton swaprule off.")
+            return true
+        end
+        local creature=hostileTarget()==true and publicCreatureId(unitGUID("target"))
+        if not creature then
+            print("Feuxton: select the encounter enemy with a visible creature ID to set its swap rule.")
+            return true
+        end
+        if type(FeuxtonDB)~="table" then FeuxtonDB={} end
+        if type(FeuxtonDB.paladinSwapRules)~="table" then FeuxtonDB.paladinSwapRules={} end
+        if disable then
+            FeuxtonDB.paladinSwapRules[creature]=nil
+            print("Feuxton: removed the automatic tank-swap rule for creature "..creature..".")
+        else
+            FeuxtonDB.paladinSwapRules[creature]={spellId=spellId,stacks=stacks}
+            print("Feuxton: creature "..creature.." tank-swap rule set to spell "..spellId.." at "..stacks.." stacks.")
+        end
+    else
+        print("Feuxton: use /feuxton taunt.")
+    end
+    return true
+end
+
+local events=CreateFrame("Frame")
+events:RegisterEvent("PLAYER_TARGET_CHANGED")
+events:RegisterEvent("PLAYER_ENTERING_WORLD")
+events:RegisterEvent("PLAYER_LEAVING_WORLD")
+events:RegisterEvent("PLAYER_DEAD")
+events:SetScript("OnEvent",function(_,event)
+    request=nil
+    if event=="PLAYER_ENTERING_WORLD" or event=="PLAYER_LEAVING_WORLD" then
+        episodes,episodeCount={},0
+    end
+end)
+
+local function victim()
+    local present=read(UnitExists,"targettarget")
+    if present==false then return 4 end
+    if present~=true then return 0 end
+    local self=read(UnitIsUnit,"targettarget","player")
+    if self==true then return 1 end
+    if self~=false then return 0 end
+    local player=read(UnitIsPlayer,"targettarget")
+    if player==false then return 3 end
+    if player~=true then return 0 end
+    local index=read(UnitInRaid,"targettarget")
+    if not integer(index,1,40) then return 0 end
+    local unit="raid"..index
+    if read(UnitIsUnit,"targettarget",unit)~=true or read(UnitIsDeadOrGhost,unit)~=false then return 0 end
+    local role=read(UnitGroupRolesAssigned,unit)
+    local mainTank=role~="TANK" and read(GetPartyAssignment,"MAINTANK",unit)
+    if role=="TANK" or mainTank==true then return 2,unit end
+    if mainTank==false and (role=="DAMAGER" or role=="HEALER" or role=="NONE") then return 3 end
+    return 0
+end
+
+local function scanDebuff(unit,spellId)
+    local api=type(C_UnitAuras)=="table" and C_UnitAuras
+    if not api or type(api.GetAuraDataByIndex)~="function" or read(UnitIsVisible,unit)~=true then return end
+    local unreadableSlot=false
+    for index=1,40 do
+        local ok,aura=pcall(api.GetAuraDataByIndex,unit,index,"HARMFUL")
+        if not ok or S.isSecret(aura) then return end
+        if aura==nil then
+            if not unreadableSlot then return false end
+            return
+        end
+        local id=S.safeField(aura,"spellId")
+        if id==spellId then
+            local count=S.safeField(aura,"applications")
+            local instance=S.safeField(aura,"auraInstanceID")
+            return true,integer(count,0,255) and math.max(1,count) or nil,
+                integer(instance,1,maxUInt32) and instance or nil
+        end
+        if not integer(id,1,2147483647) then unreadableSlot=true end
+    end
+end
+
+local function encounterEpisode(enemy,holder,spellId,instance)
+    local key=enemy.."|"..holder.."|"..spellId
+    local last=episodes[key]
+    if last and last.instance==instance then return last.sequence end
+    -- Remain bounded and retain previously seen assignments when target or
+    -- aura visibility changes. A full table fails closed until world entry.
+    if not last then
+        if episodeCount==64 then return 0 end
+        episodeCount=episodeCount+1
+    end
+    episodeSequence=nextSequence(episodeSequence)
+    episodes[key]={sequence=episodeSequence,instance=instance}
+    return episodeSequence
+end
+
+local function tri(value)
+    return value==true and 2 or value==false and 1 or 0
+end
+
+function T.packet(now,tick)
+    local raid=read(IsInRaid)
+    if raid~=true and not request then return end
+    local generation=S.auraGeneration
+    local targetState=hostileTarget()
+    local manual=currentRequest(now,targetState)
+    if raid~=true and manual==0 then return end
+
+    local owner,threat,episode,spellId,own,other=0,255,0,0,nil,nil
+    if raid==true and targetState==true then
+        local holder
+        owner,holder=victim()
+        local status=read(UnitThreatSituation,"player","target")
+        if integer(status,0,3) then threat=status end
+        local enemy=holder and unitGUID("target")
+        local rule=selectedRule(enemy)
+        local holderGUID=rule and unitGUID(holder)
+        if holderGUID then
+            spellId=rule.spellId
+            local present,stacks,instance=scanDebuff(holder,spellId)
+            own=scanDebuff("player",spellId)
+            if unitGUID("target")~=enemy or unitGUID(holder)~=holderGUID
+                    or read(UnitIsUnit,"targettarget",holder)~=true then
+                -- Ownership and both aura reads must still refer to this tank.
+                owner,own,spellId=0,nil,0
+            elseif present==false or present==true and stacks and stacks<rule.stacks then
+                other=false
+            elseif present==true and stacks and instance then
+                episode=encounterEpisode(enemy,holderGUID,spellId,instance)
+                if episode~=0 then other=true end
+            end
+        end
+    end
+    if generation~=S.auraGeneration then return end
+    local packet=ns.wire.schemas.paladinTankSwap..S.bytes(S.setupSession,4)..S.bytes(tick,4)
+        ..string.char(generation,tri(raid),owner,threat,tri(own),tri(other))
+        ..S.bytes(manual,4)..S.bytes(episode,4)..S.bytes(spellId,4)
+    return packet..S.bytes(S.adler32(packet),4)
+end

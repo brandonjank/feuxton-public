@@ -529,9 +529,7 @@ local controls={
     {family="addonperf.start",name="FeuxtonAddonProfilerStart",field="startBinding"},
     {family="addonperf.stop",name="FeuxtonAddonProfilerStop",field="stopBinding"},
 }
-local diagnosticKeys={}
-for digit=0,9 do diagnosticKeys[#diagnosticKeys+1]="ALT-CTRL-SHIFT-"..digit end
-local diagnosticBindingPools={diagnosticKeys}
+local diagnosticBindingPools={ns.wire.managedKeys.profiler}
 local function finite(value,max)
     return type(value)=="number" and value>=0 and value<=max
 end

@@ -6,32 +6,10 @@ local S = ns.state
 -- keys are never recycled for another spell: an older app reading cannot cast
 -- a different ability. This pool is disjoint from recipient keys and excludes
 -- common two-modifier letters even when WoW reports them as unassigned.
-local M={entries={},reserved={},deliveries={},playerMappings={},nextSlot=200,revision=0}
+local banks=ns.wire.managedKeys
+local M={entries={},reserved={},deliveries={},playerMappings={},nextSlot=200,revision=0,
+    keys=banks.spell,extendedKeys=banks.spellOverflow,itemKeys=banks.recovery}
 S.managedSpells=M
-M.keys={}
-for code=65,90 do
-    local key="ALT-CTRL-SHIFT-"..string.char(code)
-    if not ns.keyPolicy.builtinReason(key) then M.keys[#M.keys+1]=key end
-end
-for _,key in ipairs({"-","=","[","]",";","'",",",".","/"}) do M.keys[#M.keys+1]="ALT-CTRL-SHIFT-"..key end
-for code=0,9 do M.keys[#M.keys+1]="ALT-CTRL-NUMPAD"..code end
--- Preserve the global 36-key vocabulary and its 16-byte legacy wire limit.
--- Druid and Warlock counted compact protocols can additionally carry longer
--- numpad chords, disjoint from courtesy's plain digits and +/- quarantine banks.
-M.extendedKeys={}
-for code=0,9 do
-    local key="ALT-CTRL-SHIFT-NUMPAD"..code
-    if not ns.keyPolicy.builtinReason(key) then M.extendedKeys[#M.extendedKeys+1]=key end
-end
-local druidKeys={};for _,key in ipairs(M.keys)do druidKeys[#druidKeys+1]=key end
-for _,key in ipairs(M.extendedKeys)do druidKeys[#druidKeys+1]=key end
-function M.keysForClass(class)return (class=="DRUID" or class=="WARLOCK" or class=="MAGE")and druidKeys or M.keys end
--- Recovery items and explicit safety commands must remain available when
--- optional spellbook utilities fill the class pool. Keeping the
--- original allocation first preserves every existing spell/item family key.
--- No Alt function chords, close/print shortcuts or F10 menu activation.
-M.itemKeys={}
-for _,number in ipairs({1,2,3,5,6,7,8,9,11})do M.itemKeys[#M.itemKeys+1]="CTRL-SHIFT-F"..number end
 local function bindingAction(key,overrides)
     return S.readableCall(GetBindingAction,key,overrides)
 end
@@ -41,7 +19,7 @@ function M.available()
 end
 function M.current(entry)
     return entry and entry.managed and entry.active and not entry.invalidated and entry.key
-        and not ns.keyPolicy.reason(entry.key)
+        and not ns.keyPolicy.managedReason(entry.key)
         and bindingAction(entry.key,false)=="" and bindingAction(entry.key,true)==entry.action
         and (not entry.petAbility or ns.features.PetSupport and ns.features.PetSupport.current(entry))
 end
@@ -50,7 +28,7 @@ end
 -- a conflict pauses that control instead of lending its key to another action.
 function M.auxiliaryCurrent(family,buttonName,key)
     local entry=M.auxiliary and M.auxiliary[family]
-    return entry and entry.key==key and entry.buttonName==buttonName and M.reserved[key]==family and not ns.keyPolicy.reason(key)
+    return entry and entry.key==key and entry.buttonName==buttonName and M.reserved[key]==family and not ns.keyPolicy.managedReason(key)
         and bindingAction(key,false)=="" and bindingAction(key,true)==entry.action or false
 end
 function M.claimAuxiliaryBinding(family,buttonName,pools)
@@ -60,15 +38,15 @@ function M.claimAuxiliaryBinding(family,buttonName,pools)
         entry={owner=CreateFrame("Frame",nil,UIParent),buttonName=buttonName,action="CLICK "..buttonName..":LeftButton"};M.auxiliary[family]=entry
     end
     if not entry.key then
-        pools=pools or {M.itemKeys,M.extendedKeys,M.keys}
+        pools=pools or {banks.auxiliary}
         for _,keys in ipairs(pools)do
             for _,key in ipairs(keys)do
-                if not M.reserved[key] and not ns.keyPolicy.reason(key) and bindingAction(key,false)=="" and bindingAction(key,true)==""then entry.key=key;M.reserved[key]=family;break end
+                if not M.reserved[key] and not ns.keyPolicy.managedReason(key) and bindingAction(key,false)=="" and bindingAction(key,true)==""then entry.key=key;M.reserved[key]=family;break end
             end
             if entry.key then break end
         end
     end
-    if not entry.key or entry.buttonName~=buttonName or ns.keyPolicy.reason(entry.key) or bindingAction(entry.key,false)~=""then return nil end
+    if not entry.key or entry.buttonName~=buttonName or ns.keyPolicy.managedReason(entry.key) or bindingAction(entry.key,false)~=""then return nil end
     local observed=bindingAction(entry.key,true)
     if observed==""then pcall(SetOverrideBindingClick,entry.owner,false,entry.key,entry.buttonName,"LeftButton")end
     return M.auxiliaryCurrent(family,buttonName,entry.key)and entry.key or nil
@@ -92,10 +70,14 @@ end
 function M.deliveryCurrent(entry)
     return entry and (entry.playerOwned and playerMappingCurrent(entry) or not entry.playerOwned and M.current(entry)) and true or false
 end
+local function playerSelfTargetCurrent()
+    local exists=S.readableCall(UnitExists,"target")
+    return exists==false or exists==true and (S.readableCall(UnitIsUnit,"target","player")==true or S.readableCall(UnitCanAttack,"player","target")==true)
+end
 function M.delivery(class,family)
     local key=class..":"..family
     local chosen=M.deliveries[key]
-    if M.deliveryCurrent(chosen) then return chosen end
+    if M.deliveryCurrent(chosen) and (not chosen.playerContextSelf or playerSelfTargetCurrent()) then return chosen end
     local managed=M.entries[key]
     return M.current(managed) and managed or nil
 end
@@ -111,13 +93,16 @@ local function known(id)
 end
 function M.catalog()
     local class=S.readableCall(function() local _,key=UnitClass("player");return key end)
-    local candidates,byName={},{}
+    local candidates,byName,rankedSpecs={},{},{}
     local function add(id,name,unit,explicit,startAttack,petAttack,managedName,spec)
         if S.isSecret(id) or type(id)~="number" or id<=0 or id>=2147483648 or id~=math.floor(id) or not known(id) then return end
         local info=S.readableCall(S.spellAPI.GetSpellInfo,id)
         name=S.safeField(info,"name") or name
         if S.isSecret(name) or type(name)~="string" or name=="" then return end
         if S.readableCall(S.spellAPI.IsSpellPassive or IsPassiveSpell,id)==true then return end
+        if not spec and rankedSpecs[name] then
+            spec=rankedSpecs[name];unit=spec.unit or unit
+        end
         local family=managedName or name
         local existing=byName[family]
         -- Name resolution chooses the client's current learned rank, never a
@@ -125,13 +110,22 @@ function M.catalog()
         if not (spec and spec.pinnedSpellID) then
             local resolved=S.readableCall(S.spellAPI.GetSpellInfo,name)
             local current=S.safeField(resolved,"spellID")
-            if type(current)=="number" and current>0 and known(current) then id=current end
+            if type(current)=="number" and current>0 and known(current) and S.spellRankMatches(spec,current) then id=current end
         end
-        if existing then if explicit then existing.unit=existing.friendly and "target" or unit;existing.id=id;existing.startAttack=startAttack;existing.petAttack=petAttack end;return end
+        if not S.spellRankMatches(spec,id) then return end
+        if existing then
+            if explicit then
+                existing.unit=existing.friendly and "target" or unit;existing.id=id;existing.startAttack=startAttack;existing.petAttack=petAttack
+                existing.explicit=true
+                if spec then existing.abilityKey=spec.key end
+            end
+            return
+        end
         local declaredHelpful=spec and (spec.healing==true or spec.support==true or spec.friendly==true) and spec.directSelf~=true and unit~="pet"
         local friendly=declaredHelpful or (class=="PALADIN" and (name=="Holy Light" or name=="Flash of Light" or name=="Blessing of Might" or name=="Blessing of Wisdom" or name=="Blessing of Kings" or name=="Blessing of Freedom")) or (class=="SHAMAN" and (name=="Healing Wave" or name=="Lesser Healing Wave" or name=="Riptide")) or (class=="DRUID" and name=="Healing Touch")
         local buff=spec and spec.buff==true or class=="PALADIN" and (name=="Blessing of Might" or name=="Blessing of Wisdom" or name=="Blessing of Kings")
-        local entry={id=id,name=name,abilityKey=spec and spec.key,managedName=managedName,pinnedSpellID=spec and spec.pinnedSpellID,unit=friendly and "target" or unit,friendly=friendly,support=name=="Blessing of Freedom" or spec and spec.support==true,buff=buff,healing=friendly and not buff and name~="Blessing of Freedom",startAttack=startAttack,petAttack=petAttack,noToggle=spec and spec.noToggle,groundAtCursor=spec and spec.groundAtCursor,stopAttack=spec and spec.stopAttack};byName[family]=entry;candidates[#candidates+1]=entry
+        local entry={id=id,name=name,abilityKey=spec and spec.key,managedName=managedName,pinnedSpellID=spec and spec.pinnedSpellID,unit=friendly and "target" or unit,friendly=friendly,support=name=="Blessing of Freedom" or spec and spec.support==true,buff=buff,healing=friendly and not buff and name~="Blessing of Freedom",startAttack=startAttack,petAttack=petAttack,noToggle=spec and spec.noToggle,groundAtCursor=spec and spec.groundAtCursor,stopAttack=spec and spec.stopAttack,harmfulOnly=spec and spec.harmfulOnly};byName[family]=entry;candidates[#candidates+1]=entry
+        entry.explicit=explicit
     end
     if class=="DRUID" then
         candidates[#candidates+1]={id=0,name="Feuxton Stop Casting",unit="player",stopCasting=true}
@@ -143,16 +137,17 @@ function M.catalog()
     -- Reserve an emergency pet key before optional spellbook utilities. Pet
     -- ranks belong to the current demon, not IsSpellKnown's player bank.
     if class=="WARLOCK" and ns.features.PetSupport and ns.features.PetSupport.abilityCandidate then
-        local candidate=ns.features.PetSupport.abilityCandidate();if candidate then candidates[#candidates+1]=candidate;byName[candidate.name]=candidate end
+        local candidate=ns.features.PetSupport.abilityCandidate();if candidate then candidate.explicit=true;candidates[#candidates+1]=candidate;byName[candidate.name]=candidate end
     end
     for _,spec in ipairs(specs) do
+        if spec.rankIDs then rankedSpecs[spec.name]=spec end
         if not spec.petAbility and not spec.passive and not spec.itemID then
             local info=S.readableCall(S.spellAPI.GetSpellInfo,spec.pinnedSpellID or spec.name)
             local unit=spec.unit or "target"
             add(spec.pinnedSpellID or S.safeField(info,"spellID"),spec.name,unit,true,spec.startAttack,spec.petAttack,spec.managedName,spec)
         end
     end
-    if catalog and catalog.extraCandidates then for _,candidate in ipairs(catalog.extraCandidates()) do candidates[#candidates+1]=candidate end end
+    if catalog and catalog.extraCandidates then for _,candidate in ipairs(catalog.extraCandidates()) do candidate.explicit=true;candidates[#candidates+1]=candidate end end
     if ns.features.PetSupport and ns.features.PetSupport.candidate then
         local candidate=ns.features.PetSupport.candidate(class);if candidate then candidates[#candidates+1]=candidate end
     end
@@ -166,7 +161,7 @@ function M.catalog()
     if ns.features.Racials then for _,spec in ipairs(ns.features.Racials.learned()) do
         -- Reserve the control break before optional spellbook utilities can
         -- exhaust the key pool. Druid already reserves all learned racials.
-        if class=="DRUID" or spec.key=="racial.forsaken" then add(spec.id,spec.name,"player",true) end
+        if class=="DRUID" or spec.key=="racial.forsaken" then add(spec.id,spec.name,"player",true,nil,nil,nil,spec) end
     end end
     if class=="PALADIN" and ns.features.ControlEffects then
         local spec=ns.features.ControlEffects.freedom;local info=S.readableCall(S.spellAPI.GetSpellInfo,spec.name)
@@ -194,7 +189,7 @@ function M.catalog()
             candidates[#candidates+1]={id=0,name="Feuxton Remove Fury",unit="player",cancelFury=true}
             candidates[#candidates+1]={id=0,name="Feuxton Skull",unit="target",skull=true}
         end end
-    if class~="DRUID" and ns.features.Racials then for _,spec in ipairs(ns.features.Racials.learned()) do add(spec.id,spec.name,"player",true) end end
+    if class~="DRUID" and ns.features.Racials then for _,spec in ipairs(ns.features.Racials.learned()) do add(spec.id,spec.name,"player",true,nil,nil,nil,spec) end end
     if class~="WARLOCK" and class~="DRUID" and ns.features.Consumables then candidates[#candidates+1]=ns.features.Consumables.candidate() end
     if ns.features.Bandages then local bandage=ns.features.Bandages.candidate();if bandage then candidates[#candidates+1]=bandage end end
     if ns.features.Potions then for _,potion in ipairs(ns.features.Potions.candidates())do candidates[#candidates+1]=potion end end
@@ -202,7 +197,7 @@ function M.catalog()
 end
 local function freeManagedKey(pool)
     for _,key in ipairs(pool)do
-        if not M.reserved[key]and not ns.keyPolicy.reason(key)and bindingAction(key,false)==""and bindingAction(key,true)==""then return key end
+        if not M.reserved[key]and not ns.keyPolicy.managedReason(key)and bindingAction(key,false)==""and bindingAction(key,true)==""then return key end
     end
 end
 local function fallbackKeys(candidate)
@@ -218,23 +213,48 @@ end
 local function isSelfBulwark(candidate)
     return candidate.unit=="player" and candidate.abilityKey=="paladin.templarsBulwark"
 end
-local function availableManagedKey(candidate,keys)
-    return freeManagedKey(keys)
-        or ((isSelfSeal(candidate) or candidate.support or isSelfBulwark(candidate)) and freeManagedKey(M.extendedKeys))
-        or (fallbackKeys(candidate) and freeManagedKey(M.itemKeys))
+local directPlayerActions={
+    ["paladin.holyShield"]=true,["paladin.holyWrath"]=true,
+    ["paladin.righteousFury"]=true,["paladin.devotionAura"]=true,["paladin.retributionAura"]=true,
+    ["paladin.divineProtection"]=true,["paladin.divineShield"]=true,
+    ["racial.forsaken"]=true,["racial.cannibalize"]=true,
+}
+local recipientSelfActions={["paladin.blessingProtection"]=true,["paladin.layHands"]=true,["paladin.cleanse"]=true}
+local function playerHelpfulButtonEligible(mapping)
+    local healing=ns.features.Healing
+    return healing and healing.playerHelpfulButtonEligible and healing.playerHelpfulButtonEligible(mapping)==true
+end
+local function availableManagedKey(candidate)
+    -- Learnable utilities can use spare spell keys, while late-learned class
+    -- actions and emergency commands keep a separate source of capacity.
+    local recovery=fallbackKeys(candidate)
+    return (recovery and freeManagedKey(M.itemKeys))
+        or freeManagedKey(M.keys)
+        or ((candidate.explicit or recovery) and freeManagedKey(M.extendedKeys))
         or nil
+end
+local function allocationOrder(candidates)
+    local ordered,ordinary={},{}
+    for _,candidate in ipairs(candidates) do
+        local key=candidate.abilityKey
+        local priority=fallbackKeys(candidate) or candidate.petAbility or isSelfSeal(candidate) or isSelfBulwark(candidate) or candidate.support
+            or key=="racial.forsaken" or key=="paladin.holyWrath" or key=="paladin.holyShock"
+        local queue=priority and ordered or ordinary
+        queue[#queue+1]=candidate
+    end
+    for _,candidate in ipairs(ordinary) do ordered[#ordered+1]=candidate end
+    return ordered
 end
 function M.refresh()
     if not M.available() or S.readableCall(InCombatLockdown)~=false or M.refreshing then return false end
     M.refreshing=true
     if not M.owner then M.owner=CreateFrame("Frame",nil,UIParent) end
     local candidates,class=M.catalog()
-    local keys=M.keysForClass(class)
     local signature={class or ""};local selected={}
     for _,candidate in ipairs(candidates) do
         local family=class..":"..(candidate.managedName or candidate.name)
-        local player=selectPlayerMapping(candidate,M.playerMappings);selected[family]=player
-        signature[#signature+1]=(candidate.managedName or candidate.name)..":"..candidate.id..":"..candidate.unit..":"..tostring(candidate.startAttack==true)..":"..tostring(candidate.petAttack==true)..":"..tostring(candidate.petCommand==true)..":"..tostring(candidate.itemID or 0)..":"..tostring(candidate.cancelForm==true)..":"..tostring(candidate.noToggle==true)..":"..tostring(candidate.groundAtCursor==true)..":"..tostring(candidate.stopAttack==true)..":"..tostring(candidate.petActionSlot or 0)..":"..(candidate.petIdentity or "")..":"..(player and (player.action..":"..player.slot..":"..player.id..":"..player.key..":"..player.kind) or "managed")
+        local player=selectPlayerMapping(candidate,M.playerMappings,class);selected[family]=player
+        signature[#signature+1]=(candidate.managedName or candidate.name)..":"..candidate.id..":"..candidate.unit..":"..tostring(candidate.startAttack==true)..":"..tostring(candidate.petAttack==true)..":"..tostring(candidate.petCommand==true)..":"..tostring(candidate.itemID or 0)..":"..tostring(candidate.cancelForm==true)..":"..tostring(candidate.noToggle==true)..":"..tostring(candidate.groundAtCursor==true)..":"..tostring(candidate.stopAttack==true)..":"..tostring(candidate.harmfulOnly==true)..":"..tostring(candidate.petActionSlot or 0)..":"..(candidate.petIdentity or "")..":"..(player and (player.action..":"..player.slot..":"..player.id..":"..player.key..":"..player.kind) or "managed")
     end
     signature=table.concat(signature,"|")
     local changed=signature~=M.signature
@@ -243,10 +263,10 @@ function M.refresh()
     if retry and not changed then
         for _,candidate in ipairs(candidates)do
             local family=class..":"..(candidate.managedName or candidate.name);local entry=M.entries[family]
-            if not selected[family]and entry and not entry.active then
+            if (not selected[family] or selected[family].playerContextSelf) and entry and not entry.active then
                 -- Keep watching for a newly free shortcut without clearing
                 -- every working binding while the bounded pool is full.
-                if entry.key or availableManagedKey(candidate,keys)then changed=true;break end
+                if entry.key or availableManagedKey(candidate)then changed=true;break end
                 M.retry=true
             end
         end
@@ -256,11 +276,11 @@ function M.refresh()
         ClearOverrideBindings(M.owner)
         for _,entry in pairs(M.entries) do entry.active=false;entry.button:SetAttribute("type",nil) end
         M.deliveries={}
-        for _,candidate in ipairs(candidates) do
+        for _,candidate in ipairs(allocationOrder(candidates)) do
             local family=class..":"..(candidate.managedName or candidate.name)
             local entry=M.entries[family]
             local player=selected[family]
-            if player then
+            if player and not player.playerContextSelf then
                 -- Keep any old secure key quarantined for this same family.
                 -- Never reserve a second key, or lend its retired key elsewhere.
                 M.deliveries[family]=player
@@ -275,13 +295,14 @@ function M.refresh()
                 M.nextSlot=M.nextSlot+1;M.entries[family]=entry
             end
             if entry then
-                if entry.key and (ns.keyPolicy.reason(entry.key) or bindingAction(entry.key,false)~="" or bindingAction(entry.key,true)~="") then entry.key=nil end
+                if entry.key and (ns.keyPolicy.managedReason(entry.key) or bindingAction(entry.key,false)~="" or bindingAction(entry.key,true)~="") then entry.key=nil end
                 if not entry.key then
-                    entry.key=availableManagedKey(candidate,keys)
+                    entry.key=availableManagedKey(candidate)
                     if entry.key then M.reserved[entry.key]=family end
                 end
                 entry.id=candidate.id;entry.spellID=candidate.id;entry.name=candidate.name;entry.unit=candidate.unit;entry.invalidated=nil;entry.stopAttack=candidate.stopAttack;entry.startAttack=candidate.startAttack;entry.stopCasting=candidate.stopCasting;entry.cancelForm=candidate.cancelForm;entry.cancelFury=candidate.cancelFury;entry.petAttack=candidate.petAttack;entry.friendly=candidate.friendly;entry.itemID=candidate.itemID;entry.skull=candidate.skull;entry.petCommand=candidate.petCommand
                 entry.petAbility=candidate.petAbility;entry.petActionSlot=candidate.petActionSlot;entry.petIdentity=candidate.petIdentity
+                entry.harmfulOnly=candidate.harmfulOnly
                 entry.button:SetAttribute("item",candidate.itemID and candidate.itemID>0 and "item:"..candidate.itemID or nil)
                 entry.button:SetAttribute("spell",candidate.cancelFury and "Righteous Fury" or candidate.id>0 and candidate.id or nil);entry.button:SetAttribute("unit",candidate.unit)
                 -- One secure click commands the pet before the attack. This
@@ -290,6 +311,7 @@ function M.refresh()
                 local macro=candidate.petCommand and "/petattack [@target,harm,nodead]" or candidate.unit=="mouseover" and
                     (class=="WARLOCK" and ("/petattack [combat,@target,harm,nodead]\n/cast [combat,@mouseover,harm,nodead] "..candidate.name) or ("/cast [@mouseover,harm,nodead] "..candidate.name))
                     or candidate.stopAttack and ("/stopattack\n/cast [@target,harm,nodead] "..candidate.name)
+                    or candidate.harmfulOnly and ("/cast [@target,harm,nodead] "..candidate.name)
                     or candidate.stopCasting and "/stopcasting" or candidate.cancelForm and "/cancelform"
                     or candidate.noToggle and not candidate.startAttack and not candidate.petAttack and ("/cast !"..candidate.name)
                     or candidate.groundAtCursor and ("/cast [@cursor] "..candidate.name)
@@ -330,7 +352,7 @@ function M.refresh()
                 end
                 if not entry.active then M.retry=true end
             end
-            M.deliveries[family]=entry
+            M.deliveries[family]=player or entry
             end
         end
         M.signature=signature;M.revision=M.revision+1
@@ -345,7 +367,10 @@ function M.refresh()
 end
 function M.export(bindingTiles)
     local result={}
-    for _,entry in pairs(M.deliveries) do if entry.id>0 and M.deliveryCurrent(entry) then result[#result+1]=entry end end
+    for family,entry in pairs(M.deliveries) do
+        if entry.playerContextSelf and not playerSelfTargetCurrent() then entry=M.entries[family] end
+        if entry and entry.id>0 and M.deliveryCurrent(entry) then result[#result+1]=entry end
+    end
     table.sort(result,function(a,b) return a.slot<b.slot end)
     S.setupMappings=result
     for _,tile in ipairs(bindingTiles) do
@@ -436,7 +461,7 @@ local function macroTargetsSelected(id)
     end
     return true
 end
-local function exactSelfMacro(id,name)
+local function exactCastMacro(id,name,target)
     local body=S.readableCall(GetMacroBody,id)
     if type(body)~="string" or #body>255 then return false end
     local matched=false
@@ -445,13 +470,34 @@ local function exactSelfMacro(id,name)
         if line~="" and line:sub(1,1)~="#" then
             local cast=line:match("^/cast%s+(.+)$")
             if not cast or matched then return false end
-            cast=cast:match("^%[%s*@player%s*%]%s*(.+)$") or cast:match("^%[%s*target%s*=%s*player%s*%]%s*(.+)$") or cast
+            if target=="hostile" then
+                local conditions,spell=cast:match("^%[([^%]]+)%]%s*(.+)$")
+                if not conditions or not spell then return false end
+                local target,harm,nodead
+                for part in (conditions..","):gmatch("([^,]*),") do
+                    part=part:match("^%s*(.-)%s*$")
+                    if not target and (part=="@target" or part:match("^target%s*=%s*target$")) then target=true
+                    elseif not harm and part=="harm" then harm=true
+                    elseif not nodead and part=="nodead" then nodead=true
+                    else return false end
+                end
+                if not (target and harm and nodead) then return false end
+                cast=spell
+            else
+                local selfCast=cast:match("^%[%s*@player%s*%]%s*(.+)$") or cast:match("^%[%s*target%s*=%s*player%s*%]%s*(.+)$")
+                if target=="explicit-self" and not selfCast then return false end
+                cast=selfCast or cast
+            end
             cast=cast:match("^(.-)%s*%(%s*rank%s+[1-9]%d*%s*%)$") or cast
             if cast~=name:lower() then return false end
             matched=true
         end
     end
     return matched
+end
+local function playerFriendlyEligible(candidate,mapping)
+    local healing=ns.features.Healing
+    return healing and healing.playerBindingEligible and healing.playerBindingEligible(candidate,mapping)
 end
 playerMappingCurrent=function(mapping)
     if not mapping or not mapping.playerOwned or mapping.invalidated or playerKey(mapping.key,mapping.action)~=mapping.key then return false end
@@ -461,7 +507,10 @@ playerMappingCurrent=function(mapping)
     local ok,kind,id=pcall(GetActionInfo or function() end,mapping.slot)
     if not ok or S.isSecret(kind) or S.isSecret(id) or kind~=mapping.actionType or id~=mapping.actionID then return false end
     local spell=actionSpell(mapping.slot,kind,id)
-    return spell~=nil and spell==mapping.id and (not mapping.selfMacroSpell or exactSelfMacro(id,mapping.selfMacroSpell))
+    return spell~=nil and spell==mapping.id and (not mapping.selfMacroSpell or exactCastMacro(id,mapping.selfMacroSpell,mapping.selfMacroTarget))
+        and (not mapping.hostileMacroSpell or exactCastMacro(id,mapping.hostileMacroSpell,"hostile"))
+        and (not mapping.playerFriendly or playerFriendlyEligible(mapping.playerFriendlyCandidate,mapping))
+        and (not mapping.playerContextSelf or playerHelpfulButtonEligible(mapping)) and true or false
 end
 scanPlayerBindings=function()
     local result={}
@@ -488,31 +537,79 @@ scanPlayerBindings=function()
         end
     end end
     local forms=S.readableCall(GetNumShapeshiftForms)
-    if type(forms)=="number" and forms>=0 and forms<=10 and forms==math.floor(forms)then for index=1,forms do
-        local id=S.specialActionSpell(index)
-        if id then
-            local action="SHAPESHIFTBUTTON"..index;local key,key2=playerKeys(action)
-            if key then local info=S.readableCall(S.spellAPI.GetSpellInfo,id);result[#result+1]={playerOwned=true,id=id,spellID=id,name=S.safeField(info,"name"),slot=900+index,key=key,key2=key2,kind="spell",action=action,specialIndex=index} end
+    if type(forms)=="number" and forms>0 and forms<=10 and forms==math.floor(forms) then
+        local byID={}
+        result.specialActionsByID=byID
+        for index=1,forms do
+            local id=S.specialActionSpell(index)
+            if id then
+                local action="SHAPESHIFTBUTTON"..index
+                local key,key2=playerKeys(action)
+                if key then
+                    local info=S.readableCall(S.spellAPI.GetSpellInfo,id)
+                    local mapping={playerOwned=true,id=id,spellID=id,name=S.safeField(info,"name"),slot=900+index,key=key,key2=key2,kind="spell",action=action,specialIndex=index}
+                    result[#result+1]=mapping
+                    byID[id]=byID[id] or mapping
+                end
+            end
         end
-    end end
+    end
     return result
 end
-selectPlayerMapping=function(candidate,mappings)
-    -- Friendly delivery needs our secure recipient routing and exact receipt
-    -- hooks. Augmented actions also retain their pet/start/stop/non-toggle
-    -- semantics; matching only a displayed spell ID would lose that behavior.
+selectPlayerMapping=function(candidate,mappings,class)
     if not candidate or candidate.id<=0 then return nil end
-    local selfAction=isSelfSeal(candidate) or isSelfBulwark(candidate)
-    local selfMacro=selfAction and (candidate.abilityKey=="paladin.sealWisdom" or isSelfBulwark(candidate))
-    if (candidate.unit~="target" and not selfAction) or candidate.friendly or candidate.healing or candidate.support or candidate.buff or candidate.pinnedSpellID or candidate.managedName or candidate.name=="Lay on Hands" or
-        candidate.itemID or candidate.startAttack or candidate.petAttack or candidate.noToggle or candidate.groundAtCursor or candidate.stopAttack or candidate.petCommand or candidate.petAbility then return nil end
+    -- The Paladin special-action bar delivers self auras. These are not
+    -- ordinary action slots, so use the verified spell identity and key
+    -- from WoW rather than the default Ctrl+function-key positions.
+    local special=class=="PALADIN" and mappings and mappings.specialActionsByID
+    local aura=special and special[candidate.id]
+    if aura and playerMappingCurrent(aura) then
+        aura.unit="player";aura.abilityKey=candidate.abilityKey
+        return aura
+    end
+    if candidate.friendly then
+        -- Only the exact native routes that publish a recipient receipt can
+        -- replace a secure helpful button.
+        for _,mapping in ipairs(mappings or {}) do
+            if mapping.id==candidate.id and mapping.actionType=="spell" then
+                local preferred=mapping
+                if not playerFriendlyEligible(candidate,mapping) and mapping.key2 then
+                    preferred={playerOwned=true,id=mapping.id,spellID=mapping.spellID,name=mapping.name,slot=mapping.slot,key=mapping.key2,kind=mapping.kind,
+                        action=mapping.action,button=mapping.button,actionType=mapping.actionType,actionID=mapping.actionID,invalidated=mapping.invalidated}
+                end
+                if playerFriendlyEligible(candidate,preferred) and playerMappingCurrent(preferred) then
+                    preferred.playerFriendly=true;preferred.playerFriendlyCandidate=candidate
+                    preferred.unit=candidate.unit;preferred.abilityKey=candidate.abilityKey
+                    return preferred
+                end
+            end
+        end
+        return nil
+    end
+    -- An ordinary binding cannot replace extra secure macro actions.
+    local selfAction=isSelfSeal(candidate) or isSelfBulwark(candidate) or candidate.unit=="player" and directPlayerActions[candidate.abilityKey]==true
+    local recipientSelf=candidate.unit=="player" and recipientSelfActions[candidate.abilityKey]==true
+    local explicitSelf=recipientSelf or candidate.unit=="player" and candidate.abilityKey=="paladin.purify"
+    local wrath=candidate.abilityKey=="paladin.hammerWrath"
+    local selfMacroTarget=explicitSelf and "explicit-self" or (isSelfSeal(candidate) or isSelfBulwark(candidate)) and "self"
+    if (candidate.unit~="target" and not selfAction and not explicitSelf) or candidate.healing or candidate.support or candidate.buff or candidate.pinnedSpellID or candidate.managedName or
+        candidate.itemID or candidate.startAttack and not wrath or candidate.petAttack or candidate.noToggle or candidate.groundAtCursor or candidate.stopAttack or candidate.petCommand or candidate.petAbility then return nil end
     local chosen
     for _,mapping in ipairs(mappings or {})do
         if mapping.id==candidate.id and not mapping.specialIndex and playerMappingCurrent(mapping) and
-            (not chosen or chosen.kind~="spell" and mapping.kind=="spell")then
-            local targetMatches=not selfAction and mapping.selectedMacro~=false or selfAction and mapping.kind=="spell"
-            local macroMatches=selfMacro and mapping.kind=="macro candidate" and exactSelfMacro(mapping.actionID,candidate.name)
-            if targetMatches or macroMatches then chosen=mapping;chosen.selfMacroSpell=macroMatches and candidate.name or nil end
+            (not chosen or not recipientSelf and chosen.kind~="spell" and mapping.kind=="spell" or recipientSelf and chosen.playerContextSelf)then
+            local targetMatches=not explicitSelf and not candidate.harmfulOnly and (not selfAction and not wrath and mapping.selectedMacro~=false or mapping.kind=="spell")
+            local selfMatches=selfMacroTarget and mapping.kind=="macro candidate" and exactCastMacro(mapping.actionID,candidate.name,selfMacroTarget)
+            local hostileMatches=candidate.harmfulOnly and mapping.kind=="macro candidate" and exactCastMacro(mapping.actionID,candidate.name,"hostile")
+            local contextSelf=recipientSelf and mapping.kind=="spell" and playerHelpfulButtonEligible(mapping)
+            if targetMatches or selfMatches or hostileMatches or contextSelf and not chosen then
+                chosen=mapping
+                chosen.selfMacroSpell=selfMatches and candidate.name or nil
+                chosen.selfMacroTarget=selfMatches and selfMacroTarget or nil
+                chosen.hostileMacroSpell=hostileMatches and candidate.name or nil
+                chosen.playerContextSelf=contextSelf and true or nil
+                chosen.playerDirectSelf=recipientSelf and (selfMatches or contextSelf) and true or nil
+            end
         end
     end
     if chosen then chosen.unit=candidate.unit;chosen.abilityKey=candidate.abilityKey end
@@ -538,7 +635,7 @@ function S.discoverBindings()
         M.invalidatePlayerMappings();M.playerMappings=scanPlayerBindings();M.deliveries={}
         for _,candidate in ipairs(M.deliveryCandidates)do
             local family=class..":"..(candidate.managedName or candidate.name)
-            M.deliveries[family]=selectPlayerMapping(candidate,M.playerMappings)or M.entries[family]
+            M.deliveries[family]=selectPlayerMapping(candidate,M.playerMappings,class)or M.entries[family]
         end
         local tiles={};for _,tile in ipairs(S.tiles)do tiles[#tiles+1]=tile end;for _,tile in ipairs(ns.playerBuffSpecs or {})do tiles[#tiles+1]=tile end
         M.export(tiles);S.bindingsValid=true
@@ -654,7 +751,7 @@ end
 -- Public spell identity of the same preferred visible mapping used by the fast link.
 -- Macro-selected ranks can differ from the name-resolved spellbook rank.
 function S.boundSpellIDForMapping(tile,chosen)
-    if chosen and chosen.managed then return S.setupNumber(chosen.id) end
+    if chosen and (chosen.managed or chosen.specialIndex) then return S.setupNumber(chosen.id) end
     local button=chosen and chosen.button
     local slot=button and S.setupNumber(button.action)
     if chosen and slot==chosen.slot and S.readableCall(button.IsVisible,button)==true then

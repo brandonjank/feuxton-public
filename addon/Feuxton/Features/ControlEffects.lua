@@ -5,9 +5,9 @@ local X={cache={}}
 ns.features.ControlEffects=X
 X.freedom={key="paladin.freedom",name="Blessing of Freedom",support=true,offGlobalCooldown=true}
 X.units={"player","party1","party2","party3","party4","target","mouseover"}
--- Stable capability indexes shared with windows/Cleansing.cs. Add learned
--- class removers here without giving unsupported classes an assumed spell.
-X.cleanseSpecs={{index=1,class="PALADIN",key="paladin.purify",name="Purify",unit="player"}}
+-- Keep the original Purify slot stable for existing HHX7 recordings.
+local purifySpec={key="paladin.purify",name="Purify",unit="player"}
+local cleanseSpec={key="paladin.cleanse",name="Cleanse",unit="player",pinnedSpellID=4987}
 -- Verified Forever aura mechanics, independent of the player's learned rank.
 -- Do not infer a mechanic from an icon, tooltip wording or a shared spell name.
 -- Sources/rank limits: docs/control-aura-catalog-0.263.md.
@@ -365,18 +365,22 @@ function X.readMeleeRange(unit,id)
  local ok,result=R.range(S.spellAPI.IsSpellInRange or IsSpellInRange,id,unit)
  return ok,result,"spell"
 end
-function X.nearby()
+function X.nearby(aggro,sample)
  local S=ns.state;local id,reach=X.nearbyProbe();local near="";local packed=0
  -- Fixed unique tokens also work after /reload without waiting for ADD events.
  -- Forty is a bounded sample; omitted/off-screen enemies are not assumed absent.
  for i,unit in ipairs(nameplateUnits) do
   local range;local exists=value(UnitExists,unit)
+  if sample and exists~=true then aggro.enemy(sample,unit,exists) end
   if exists==false then range=false
-  elseif exists==true and id>0 then
+  elseif exists==true and (id>0 or sample) then
    local dead=value(UnitIsDeadOrGhost,unit);local hostile=value(UnitCanAttack,"player",unit);local combat=value(UnitAffectingCombat,unit)
-   if dead==true or hostile==false or combat==false then range=false
-   elseif dead==false and hostile==true and combat==true and X.engaged(unit)==true then
-    local ok,result=X.readMeleeRange(unit,id);if ok then range=result end
+   if sample then aggro.enemy(sample,unit,exists,dead,hostile,combat) end
+   if id>0 then
+    if dead==true or hostile==false or combat==false then range=false
+    elseif dead==false and hostile==true and combat==true and X.engaged(unit)==true then
+     local ok,result=X.readMeleeRange(unit,id);if ok then range=result end
+    end
    end
   end
   packed=packed+(S.isSecret(range) and 0 or flag(range))*4^((i-1)%4)
@@ -459,9 +463,10 @@ function X.effects(unit)
   if dispel=="Poison" or dispel=="Disease" or dispel=="Bleed" then result.stoneform=true end
   if dispel=="Poison" then result.poison=true end
   if dispel=="Disease" then result.disease=true end
+  if dispel=="Magic" then result.magic=true end
  end
  if scanned and classified then result.curse=result.curse or false;result.stoneform=result.stoneform or false end
- if scanned and dispelClassified then result.poison=result.poison or false;result.disease=result.disease or false end
+ if scanned and dispelClassified then result.poison=result.poison or false;result.disease=result.disease or false;result.magic=result.magic or false end
  result.debuffsComplete=scanned and dispelClassified and idsComplete
  -- LoC commonly omits slows. Never certify their absence from an empty LoC list.
  if scanned and complete and not unclassified then result.movement=result.movement or false end
@@ -532,9 +537,22 @@ local function prepareNativeControl(key)
  if not ok then witness.error=S.describe(err);if native then pcall(native.Hide,native)end end
 end
 local function undead(race)return race=="Scourge" or race=="Undead" end
+local function makeCleanseTile(S,x,dotWidth)
+ local tile={};tile.dial=S.hud:CreateTexture(nil,"BACKGROUND");tile.dial:SetSize(8,8);tile.dial:SetPoint("TOPLEFT",x,-1)
+ tile.cooldown=CreateFrame("Cooldown",nil,S.hud,"CooldownFrameTemplate");tile.cooldown:SetAllPoints(tile.dial);tile.cooldown:SetDrawEdge(false);tile.cooldown:SetDrawSwipe(true);tile.cooldown:SetSwipeColor(0,0,0,1);tile.cooldown:SetHideCountdownNumbers(true)
+ tile.signals={}
+ for j=1,4 do
+  local dot=S.hud:CreateTexture(nil,"OVERLAY");dot:SetSize(dotWidth,4);dot:SetPoint("TOPLEFT",x+10+(j-1)%2*5,-1-math.floor((j-1)/2)*5)
+  ns.features.RangeTracking.initialize(dot,1,.65,0,1);tile.signals[j]=dot
+ end
+ return tile
+end
 function X.native(class,race)
  prepareNativeControl("selfMovement")
- if class=="PALADIN" then prepareNativeControl("hoverMovement") end
+ if class=="PALADIN" then
+  prepareNativeControl("hoverMovement")
+  if not X.cleanseTile and ns.state.hud then X.cleanseTile=makeCleanseTile(ns.state,332,3) end
+ end
  if undead(race) then prepareNativeControl("selfForsaken") end
  if X.tiles or not ns.state.hud then return end
  local S=ns.state;X.tiles={};X.stamp={};X.ranges={};X.nearbyDots={}
@@ -549,12 +567,22 @@ function X.native(class,race)
   X.tiles[i]=tile
  end
  for i=1,#X.units do local p=S.hud:CreateTexture(nil,"OVERLAY");p:SetSize(4,4);p:SetPoint("TOPLEFT",510+(i-1)*6,-2);ns.features.RangeTracking.initialize(p,1,.65,0,1);X.ranges[i]=p end
- -- Spare header space between the existing Freedom signals and range dots.
- local tile={};tile.dial=S.hud:CreateTexture(nil,"BACKGROUND");tile.dial:SetSize(8,8);tile.dial:SetPoint("TOPLEFT",490,-1)
- tile.cooldown=CreateFrame("Cooldown",nil,S.hud,"CooldownFrameTemplate");tile.cooldown:SetAllPoints(tile.dial);tile.cooldown:SetDrawEdge(false);tile.cooldown:SetDrawSwipe(true);tile.cooldown:SetSwipeColor(0,0,0,1);tile.cooldown:SetHideCountdownNumbers(true)
- tile.signals={};for j=1,4 do local dot=S.hud:CreateTexture(nil,"OVERLAY");dot:SetSize(4,4);dot:SetPoint("TOPLEFT",500+(j-1)%2*5,-1-math.floor((j-1)/2)*5);ns.features.RangeTracking.initialize(dot,1,.65,0,1);tile.signals[j]=dot end
- X.cleanseTile=tile
+ X.purifyTile=makeCleanseTile(S,490,4)
  for i=1,4 do local p=S.hud:CreateTexture(nil,"OVERLAY");p:SetSize(4,4);p:SetPoint("TOPLEFT",550+(i-1)*6,-2);X.stamp[i]=p end
+end
+local function selfCleanseReading(S,G,F,spec,class,tile)
+ if not spec then return {id=0},0,0,0,false end
+ local spell,rangeOK,rangeRaw,usableOK,usableRaw,manaRaw,rangeSource,usableSource=F.spell(spec,"player")
+ local delivery=S.managedSpells.delivery(class,spec.name)
+ local valid=delivery and S.bindingsValid and delivery.unit=="player" and not delivery.friendly and delivery.id==spell.id
+ local code=valid and S.compactBindingCode(delivery.key) or 0
+ local flags=G.code(spell.learned)+G.code(spell.usable)*4+G.code(spell.mana)*16+G.code(spell.ready)*64
+ if tile then
+  tile.spellID=(spell.id or 0)>0 and spell.id or nil;tile.known=learned(spell);S.renderCooldown(tile)
+  ns.features.RangeTracking.render(tile.signals,spell.id or 0,"player",rangeOK,rangeRaw,usableOK,usableRaw,manaRaw,rangeSource,usableSource)
+  if tile.spellID and tile.useKey~=spec.key then S.attachSpellUse(S.hud,tile.dial,spec.key);tile.useKey=spec.key end
+ end
+ return spell,code,S.spellUseCode(spec.key),flags,code~=0 and delivery.playerContextSelf==true
 end
 local function invalidateSupportStamp()
  if X.stamp and X.stamp[1]then X.stamp[1]:SetColorTexture(1,0,1,1)end
@@ -600,8 +628,9 @@ function X.packet(tick)
  packet=packet..S.bytes(flags,2)..S.bytes(flag(mana),1)
  local list=ns.features.Racials.learned();packet=packet..S.bytes(#list,1)
  for i,spec in ipairs(list) do
-  local spell,rangeOK,rangeRaw,usableOK,usableRaw,manaRaw,rangeSource,usableSource=F.spell(spec,"player");local entry=S.managedSpells.entries[class..":"..spec.name]
-  local code=S.managedSpells.current(entry) and entry.id==spec.id and S.compactBindingCode(entry.key) or 0
+  local spell,rangeOK,rangeRaw,usableOK,usableRaw,manaRaw,rangeSource,usableSource=F.spell(spec,"player")
+  local entry=S.managedSpells.delivery(class,spec.name)
+  local code=entry and entry.id==spec.id and S.compactBindingCode(entry.key) or 0
   local presence
   if spec.name=="Find Treasure" then presence=X.tracking() else presence=active(spec.name,nil,helpful) end
   local sf=G.code(spell.usable)+G.code(spell.mana)*4+G.code(spell.ready)*16+flag(presence)*64
@@ -655,24 +684,32 @@ function X.packet(tick)
  local identity=receipt and receipt.identity or "";local now=value(GetTime)
  local age=receipt and type(now)=="number" and math.floor(math.max(0,now-(receipt.eventAt or receipt.at))*1000) or 65535
  packet=packet..S.bytes(receipt and receipt.sequence or 0,4)..S.bytes(receipt and receipt.revision or 0,4)..S.bytes(receipt and receipt.id or 0,4)..S.bytes(receipt and receipt.kind or 0,1)..S.bytes(math.min(65535,age),2)..S.bytes(#identity,1)..identity
- local nearby,probe,reach=X.nearby();packet=packet..nearby
- local spec;for _,candidate in ipairs(X.cleanseSpecs) do if candidate.class==class then spec=candidate;break end end
- local cleanse,cleanseRangeOK,cleanseRangeRaw,cleanseUsableOK,cleanseUsableRaw,cleanseManaRaw,cleanseRangeSource,cleanseUsableSource
- if spec then cleanse,cleanseRangeOK,cleanseRangeRaw,cleanseUsableOK,cleanseUsableRaw,cleanseManaRaw,cleanseRangeSource,cleanseUsableSource=F.spell(spec,"player") else cleanse={id=0} end
- local managed=spec and S.managedSpells.entries[class..":"..spec.name] or nil
- local valid=managed and S.bindingsValid and S.managedSpells.current(managed) and managed.unit=="player" and not managed.friendly and managed.id==cleanse.id
- local pf=G.code(cleanse.learned)+G.code(cleanse.usable)*4+G.code(cleanse.mana)*16+G.code(cleanse.ready)*64
+ local aggro=ns.features.TankAggro
+ local threatSample=aggro and aggro.begin(now,tick)
+ if threatSample then aggro.selected(threatSample) end
+ local nearby,probe,reach=X.nearby(aggro,threatSample);packet=packet..nearby
+ local paladin=class=="PALADIN"
+ local purify,purifyKey,purifyUse,purifyFlags=selfCleanseReading(S,G,F,paladin and purifySpec,class,X.purifyTile)
  local effects=playerEffects
  local nativeFlags=(X.nativeControl.selfMovement.ready and 16 or 0)
   +(undead(race) and X.nativeControl.selfForsaken.ready and 32 or 0)
   +(hoverWitness(hoverIdentity,now) and 64 or 0)
- packet=packet..S.bytes(spec and spec.index or 0,1)..S.bytes(cleanse.id or 0,4)..S.bytes(valid and S.compactBindingCode(managed.key) or 0,2)..S.bytes(spec and S.spellUseCode(spec.key) or 0,1)..S.bytes(pf,1)..S.bytes(flag(effects.poison)+flag(effects.disease)*4+nativeFlags,1)
+ packet=packet..S.bytes(paladin and 1 or 0,1)..S.bytes(purify.id or 0,4)..S.bytes(purifyKey,2)..S.bytes(purifyUse,1)..S.bytes(purifyFlags,1)..S.bytes(flag(effects.poison)+flag(effects.disease)*4+nativeFlags,1)
  packet=packet..S.bytes(flag(effects.debuffsComplete),1)..S.bytes(#effects.debuffs,1)
  for _,aura in ipairs(effects.debuffs) do packet=packet..S.bytes(aura.id,4)..S.bytes(aura.types,1) end
- if X.cleanseTile then local tile=X.cleanseTile;tile.spellID=(cleanse.id or 0)>0 and cleanse.id or nil;tile.known=learned(cleanse);S.renderCooldown(tile);ns.features.RangeTracking.render(tile.signals,cleanse.id or 0,"player",cleanseRangeOK,cleanseRangeRaw,cleanseUsableOK,cleanseUsableRaw,cleanseManaRaw,cleanseRangeSource,cleanseUsableSource);if spec and (cleanse.id or 0)>0 and tile.useKey~=spec.key then S.attachSpellUse(S.hud,tile.dial,spec.key);tile.useKey=spec.key end end
+ if paladin then
+  local cleanse,key,use,flags,conditional=selfCleanseReading(S,G,F,cleanseSpec,class,X.cleanseTile)
+  if cleanse.id==cleanseSpec.pinnedSpellID and learned(cleanse) then
+   local cost=ns.features.CastTracking.manaFraction
+   packet=packet..S.bytes(flag(effects.magic)+(conditional and 4 or 0),1)
+    ..S.bytes(cost(purify.id,purify.id==1152 and learned(purify)),1)..S.bytes(cost(cleanse.id,true),1)
+    ..S.bytes(flags,1)..S.bytes(key,2)..S.bytes(use,1)..S.bytes(cleanse.id,4)
+  end
+ end
  -- Paint this final native witness beside the matching support stamp only
  -- after all packet assembly succeeds. A failed producer retains no new pair.
  X.targetMelee(probe,reach)
+ if threatSample then aggro.finish(threatSample) end
  local checksum=S.adler32(packet)
  for i,p in ipairs(X.stamp or {}) do local c=math.floor(checksum/256^(i-1))%256/255;p:SetColorTexture(c,c,c,1) end
  return packet..S.bytes(checksum,4)

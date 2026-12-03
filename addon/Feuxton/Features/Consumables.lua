@@ -247,19 +247,11 @@ function C.restMetadata()
     return '{"version":1,"revision":'..S.jsonValue(R.revision)..',"checksum":'..S.jsonValue(R.checksum or S.adler32(canonical))
         ..',"locale":'..S.jsonValue(R.locale)..',"complete":'..S.jsonValue(R.complete)..',"wellFedDescriptionKnown":'..S.jsonValue(R.wellFedDescriptionKnown)..',"wellFedDescription":'..S.jsonValue(R.wellFedDescription)..',"items":['..table.concat(rows,",")..']}'
 end
--- Keep recovery keys separate from the spell and recipient pools. Use
--- standard function keys that the game can receive from Windows input.
-local restKeys={}
-for n=1,12 do
-    if n~=10 then restKeys[#restKeys+1]="SHIFT-F"..n end -- Windows context menu
-end
-for n=1,11 do
-    if n~=4 then restKeys[#restKeys+1]="CTRL-F"..n end -- Close document
-end
+local restKeys=ns.wire.managedKeys.rest
 
 local function restBindingCurrent(entry)
     local S=ns.state
-    return entry and entry.key and not ns.keyPolicy.reason(entry.key) and S.compactBindingCode(entry.key)>0
+    return entry and entry.key and not ns.keyPolicy.managedReason(entry.key) and S.compactBindingCode(entry.key)>0
         and S.readableCall(GetBindingAction,entry.key,false)=="" and S.readableCall(GetBindingAction,entry.key,true)==entry.action
 end
 function C.refreshRestBindings()
@@ -287,7 +279,7 @@ function C.refreshRestBindings()
         end
         entry.button:SetAttribute("type",nil)
         local function bind(key)
-            if not cleared or ns.keyPolicy.reason(key) or S.compactBindingCode(key)==0
+            if not cleared or ns.keyPolicy.managedReason(key) or S.compactBindingCode(key)==0
                 or S.readableCall(GetBindingAction,key,false)~="" or S.readableCall(GetBindingAction,key,true)~=""then return false end
             R.reserved[key]=entry.itemID or "stand"
             local ok=pcall(SetOverrideBindingClick,R.owner,false,key,entry.buttonName,"LeftButton")

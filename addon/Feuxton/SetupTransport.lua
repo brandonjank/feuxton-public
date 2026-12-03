@@ -304,11 +304,45 @@ function S.denseStatePacket(now,tick)
     if potionChunk and not S.potionPageDeferred then chunks[#chunks+1]=potionChunk;count=count+1;liveBytes=liveBytes+#potionChunk end
     S.bandagePageDeferred=bandageChunk~=nil and liveBytes+courtesyBudget+setupBudget+#bandageChunk>2304
     if bandageChunk and not S.bandagePageDeferred then chunks[#chunks+1]=bandageChunk;count=count+1;liveBytes=liveBytes+#bandageChunk end
-    S.buffPageDeferred=buffChunk~=nil and liveBytes+courtesyBudget+#buffChunk+setupBudget>2304
+    -- This fresh target-scoped page can replace optional buff or social pages.
+    -- Leave space for courtesy and the regular minimum setup opportunity.
+    local tankSwap=ns.features.PaladinTankSwap
+    local limit=24-(courtesyChunk and 1 or 0)-(setupChunk and 1 or 0)
+    local optionalSlotLimit
+    if tankSwap and wire.sourceSchema(classID,source.paladinTankSwap) then
+        if count<limit and liveBytes+courtesyBudget+setupBudget+tankSwap.packedSize<=2304 then
+            local ok,packet=pcall(tankSwap.packet,now,tick)
+            if ok and packet then
+                local chunk=sourceChunk(source.paladinTankSwap,0,packedSource(source.paladinTankSwap,packet,classID))
+                chunks[#chunks+1]=chunk;count=count+1;liveBytes=liveBytes+#chunk
+                optionalSlotLimit=limit
+            end
+        end
+    end
+    local aggro=ns.features.TankAggro
+    local aggroChunk
+    -- A confirmed pickup takes priority over optional social/buff pages. The
+    -- source keeps its original sample and age across desktop capture ticks.
+    if aggro and count<limit and liveBytes+courtesyBudget+setupBudget+aggro.packedSize<=2304 then
+        local packet,age,positive=aggro.packet(now,tick)
+        if packet then
+            aggroChunk=sourceChunk(source.tankAggro,age,packedSource(source.tankAggro,packet,classID))
+            if positive then
+                chunks[#chunks+1]=aggroChunk;count=count+1;liveBytes=liveBytes+#aggroChunk
+                optionalSlotLimit=limit;aggroChunk=nil
+            end
+        end
+    end
+    S.buffPageDeferred=buffChunk~=nil and (liveBytes+courtesyBudget+#buffChunk+setupBudget>2304
+        or optionalSlotLimit~=nil and count>=optionalSlotLimit)
     if buffChunk and not S.buffPageDeferred then chunks[#chunks+1]=buffChunk;count=count+1;liveBytes=liveBytes+#buffChunk end
     -- Social observations never evict core, recovery, courtesy or setup data.
-    S.guildRecruitmentPageDeferred=guildChunk~=nil and liveBytes+courtesyBudget+setupBudget+#guildChunk>2304
+    S.guildRecruitmentPageDeferred=guildChunk~=nil and (liveBytes+courtesyBudget+setupBudget+#guildChunk>2304
+        or optionalSlotLimit~=nil and count>=optionalSlotLimit)
     if guildChunk and not S.guildRecruitmentPageDeferred then chunks[#chunks+1]=guildChunk;count=count+1;liveBytes=liveBytes+#guildChunk end
+    if aggroChunk and count<limit and liveBytes+courtesyBudget+setupBudget+#aggroChunk<=2304 then
+        chunks[#chunks+1]=aggroChunk;count=count+1;liveBytes=liveBytes+#aggroChunk
+    end
     S.courtesyDeferred=courtesyChunk~=nil and liveBytes+#courtesyChunk>2304
     if courtesyChunk and not S.courtesyDeferred then chunks[#chunks+1]=courtesyChunk;count=count+1;liveBytes=liveBytes+#courtesyChunk end
     -- Full pages retain normal throughput. When optional courtesy recipients
@@ -322,15 +356,28 @@ function S.denseStatePacket(now,tick)
         end
         selectedSetup=setupFragmentChunk(S.transportPackets[source.setup],tick,2304-liveBytes)
     end
-    if selectedSetup then chunks[#chunks+1]=selectedSetup;count=count+1 end
+    if selectedSetup then chunks[#chunks+1]=selectedSetup;count=count+1;liveBytes=liveBytes+#selectedSetup end
     -- Read-only guild monitoring uses leftovers only: never evict gameplay,
     -- social authorization, courtesy recipients or setup progress for a table.
     if guildChunk and not S.guildRecruitmentPageDeferred and recruitment and type(recruitment.monitorPacket)=="function"then
-        local remaining=2304-liveBytes-(selectedSetup and #selectedSetup or 0)
+        local remaining=2304-liveBytes
         local ok,page=pcall(recruitment.monitorPacket,tick,math.min(499,remaining+3))
         if ok and page then
             local body=packedSource(source.guildQueue,page,classID)
-            if #body+5<=remaining and count<24 then chunks[#chunks+1]=sourceChunk(source.guildQueue,0,body);count=count+1 end
+            if #body+5<=remaining and count<24 then
+                local chunk=sourceChunk(source.guildQueue,0,body)
+                chunks[#chunks+1]=chunk;count=count+1;liveBytes=liveBytes+#chunk
+            end
+        end
+    end
+    -- The read-only inventory uses spare capacity after existing sources have
+    -- chosen full pages or fragments. It never slows setup or guild progress.
+    local inspection=ns.features.BindingInspection
+    if inspection and 2304-liveBytes>=26 and count<24 then
+        local ok,page=pcall(inspection.packet,now,tick,2304-liveBytes)
+        if ok and page then
+            chunks[#chunks+1]=sourceChunk(source.bindingInspection,0,packedSource(source.bindingInspection,page,classID))
+            count=count+1
         end
     end
     S.setupPageDeferred=setupChunk~=nil and selectedSetup==nil

@@ -4,6 +4,7 @@ local _,ns=...
 local B={plates={},samples={},pending={},action=0,rosterDirty=true,configurationNonce=0}
 ns.features.GuildRecruitment=B
 local MAX=2147483647
+local configurationVersion,maximumConfigurationBytes,maximumEncodedBytes=5,11827,15772
 local D=ns.features.GuildDiscovery
 local M=ns.features.GuildMilestones
 local H=ns.features.GuildRecruitmentHistory
@@ -267,8 +268,15 @@ local function ownContext(identity)
         if ledger==nil then ledger=newActorLedger();store.scopes[key]=ledger end
     end
     if not validLedger(ledger) or #ledger.attempts>10 then return nil end
-    local attempts={}
-    for _,at in ipairs(ledger.attempts)do if not integer(at)then return nil end;if utc-at<60 then attempts[#attempts+1]=at end end
+    local attempts
+    for index,at in ipairs(ledger.attempts)do
+        if not integer(at)then return nil end
+        if utc-at>=60 then
+            if not attempts then
+                attempts={};for i=1,index-1 do attempts[i]=ledger.attempts[i]end
+            end
+        elseif attempts then attempts[#attempts+1]=at end
+    end
     local historyContext={actor=actor,name=name,guild=guild,scope=scope,realm=realm,club=club,session=session,at=stamp,utc=utc,ledger=ledger,
         legacyRealm=legacy and legacy.realm,legacyGuild=legacy and legacy.guild}
     if not H.attach(store,historyContext,utf8,B.configuration and B.configuration.reinviteHours or 72)then return nil end
@@ -289,7 +297,7 @@ local function ownContext(identity)
         end
         B.ledger=ledger;B.recordCount=count;B.ledgerMaintenance=stamp;H.count=count;H.full=count>=H.limit
     end
-    ledger.attempts=attempts
+    if attempts then ledger.attempts=attempts end
     historyContext.recordCount=B.recordCount or 0
     return historyContext
 end
@@ -474,7 +482,7 @@ local function suppressed(context,c)
     return result
 end
 local function decode64(value)
-    if type(value)~="string"or #value==0 or #value>15764 or #value%4~=0 or value:find("[^A-Za-z0-9+/=]")then return nil end
+    if type(value)~="string"or #value==0 or #value>maximumEncodedBytes or #value%4~=0 or value:find("[^A-Za-z0-9+/=]")then return nil end
     local alphabet="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";local digits={}
     for i=1,#alphabet do digits[alphabet:sub(i,i)]=i-1 end
     local out={}
@@ -486,7 +494,7 @@ local function decode64(value)
         if c~="="then out[#out+1]=string.char(y%16*16+math.floor(z/4))end
         if d~="="then out[#out+1]=string.char(z%4*64+w)end
     end
-    local decoded=table.concat(out);return #decoded<=11823 and decoded or nil
+    local decoded=table.concat(out);return #decoded<=maximumConfigurationBytes and decoded or nil
 end
 local function template(value,milestone)
     value=utf8(value,120);if not value then return nil end
@@ -494,7 +502,9 @@ local function template(value,milestone)
     return not remainder:find("[{}]")and value or nil
 end
 local function decodeConfiguration(raw)
-    if type(raw)~="string"or #raw>11823 or #raw>=1 and raw:byte(1)~=4 or #raw>=2 and raw:byte(2)>2 then return nil end
+    if type(raw)~="string"or #raw>maximumConfigurationBytes then return nil end
+    local version=raw:byte(1)
+    if version and version~=4 and version~=configurationVersion or #raw>=2 and raw:byte(2)>2 then return nil end
     if #raw<8 then return nil,"incomplete" end
     local offset=3;local lists={}
     for kind=1,2 do
@@ -540,18 +550,28 @@ local function decodeConfiguration(raw)
         messages[i]=text;offset=offset+length
     end
     if offset+1>#raw then return nil,"incomplete" end
-    if offset+1<#raw then return nil end
     local hours=raw:byte(offset)+256*raw:byte(offset+1);if hours<1 or hours>720 then return nil end
     offset=offset+2
+    local minLevel,maxLevel,classMask=D.minimumLevel,D.maximumLevel,D.allClasses
+    if version==configurationVersion then
+        if offset+3>#raw then return nil,"incomplete" end
+        minLevel,maxLevel=raw:byte(offset,offset+1);classMask=raw:byte(offset+2)+256*raw:byte(offset+3)
+        if minLevel<D.minimumLevel or maxLevel>D.maximumLevel or minLevel>maxLevel or not D.validClassMask(classMask)then return nil end
+        offset=offset+4
+    end
     if offset~=#raw+1 then return nil end
-    return {canonical=raw,checksum=ns.state.adler32(raw),invite=lists[1],welcome=lists[2],whoScope=raw:byte(2),reinviteHours=hours,recruiting=flags>=4,milestones={generation=generation,enabled=flags%2==1,congratulate=math.floor(flags/2)%2==1,ranks=ranks,messages=messages}}
+    return {version=version,canonical=raw,checksum=ns.state.adler32(raw),invite=lists[1],welcome=lists[2],whoScope=raw:byte(2),reinviteHours=hours,recruiting=flags>=4,
+        minLevel=minLevel,maxLevel=maxLevel,classMask=classMask,milestones={generation=generation,enabled=flags%2==1,congratulate=math.floor(flags/2)%2==1,ranks=ranks,messages=messages}}
 end
 local function configuration()
     local store=type(FeuxtonDB)=="table"and FeuxtonDB.guildRecruitment
     local saved=type(store)=="table"and store.configuration
     local raw=type(saved)=="table"and saved.canonical
-    if type(raw)~="string"then B.configuration=nil;B.configurationRaw=nil;return nil end
-    if B.configurationRaw~=raw then B.configuration=decodeConfiguration(raw);B.configurationRaw=raw end
+    if type(raw)~="string"then raw=nil end
+    if B.configurationRaw~=raw then
+        B.configuration=decodeConfiguration(raw);B.configurationRaw=raw
+        D.configure(B.configuration and B.configuration.version==configurationVersion and B.configuration or nil)
+    end
     return B.configuration
 end
 local function clearMacro()
@@ -633,10 +653,11 @@ end
 local function clickAction(_,_,down)
     if down==false then return end
     local context=ownContext();local t=B.ticket;local cfg=configuration()
-    if not context or not t or t.stage~=0 or t.status~=4 or B.routeRejected or not cfg or cfg.checksum~=t.configurationChecksum or t.owner~=B.owner or t.session~=context.session or context.at>=t.expires
+    if not context or not t or t.stage~=0 or t.status~=4 or B.routeRejected or not cfg or cfg.version~=configurationVersion or cfg.checksum~=t.configurationChecksum or t.owner~=B.owner or t.session~=context.session or context.at>=t.expires
         or B.quarantine and context.at<B.quarantine or not safety(context,false,t.kind)or not macroCurrent(t,context)then clearMacro();if t then t.stage=0;t.status=6 end;return end
     if t.kind==3 then
-        if not t.who or cfg.whoScope~=t.who.scope or D.best(context,candidate,candidateLevel,suppressed,function(a,b)return a.name<b.name end)then clearMacro();t.status=6;return end
+        local eligible,rechecking=D.best(context,candidate,candidateLevel,suppressed,function(a,b)return a.name<b.name end)
+        if not t.who or cfg.whoScope~=t.who.scope or eligible or rechecking then clearMacro();t.status=6;return end
         t.status=D.sendWho(context,t.who,utf8)and 5 or 6
         B.quarantine=context.at+2;return
     end
@@ -705,12 +726,15 @@ local function consumeConfiguration(context,submit)
     if length<=#prefix and prefix:sub(1,length)==text then encoded=""
     elseif text:sub(1,#prefix)==prefix then encoded=text:sub(#prefix+1)
     else closeEditor("prefix",length);return end
-    if #encoded>15764 or encoded:find("[^A-Za-z0-9+/=]")then closeEditor("encoding",length);return end
+    if #encoded>maximumEncodedBytes or encoded:find("[^A-Za-z0-9+/=]")then closeEditor("encoding",length);return end
     local raw,cfg,reason
     if #encoded==0 or #encoded%4~=0 then reason="incomplete"
     else
         raw=decode64(encoded)
         if not raw then closeEditor("encoding",length);return end
+        -- Old saved preferences may still seed retained history, but only
+        -- the current app can acknowledge a new filter-bearing submission.
+        if raw:byte(1)~=configurationVersion then closeEditor("payload",length);return end
         cfg,reason=decodeConfiguration(raw)
         if reason=="incomplete"and encoded:find("=",1,true)then reason=nil end
     end
@@ -724,7 +748,7 @@ local function consumeConfiguration(context,submit)
     if type(store)~="table"or store.schema~=1 or type(store.scopes)~="table"then closeEditor("storage",length);return end
     local previous=configuration()
     if not previous or previous.checksum~=cfg.checksum then B.routeRejected=false end
-    store.configuration={version=1,canonical=raw,checksum=cfg.checksum};B.configuration=cfg;B.configurationRaw=raw
+    store.configuration={version=1,canonical=raw,checksum=cfg.checksum};B.configuration=cfg;B.configurationRaw=raw;D.configure(cfg)
     retireTicket(context.at);B.quarantine=math.max(B.quarantine or 0,context.at+2);closeEditor("accepted",length)
 end
 local function importConfiguration(editor)
@@ -808,11 +832,13 @@ local function candidateBefore(a,b)
 end
 local function rankedCandidate(context)
     if D.scan then return nil,true end
-    return D.best(context,candidate,candidateLevel,suppressed,candidateBefore),false
+    return D.best(context,candidate,candidateLevel,suppressed,candidateBefore)
 end
 local function update(context,cfg)
-    for guid,pending in pairs(B.pending)do if context.at-pending.at>300 then B.pending[guid]=nil end end
-    if not cfg or not keyCurrent("action",B.actionKey)then retireTicket(context.at);return 3 end
+    for guid,pending in pairs(B.pending)do
+        if context.at-pending.at>300 and (not pending.joinSeen or pending.welcomeReserved)then B.pending[guid]=nil end
+    end
+    if not cfg or cfg.version~=configurationVersion or not keyCurrent("action",B.actionKey)then retireTicket(context.at);return 3 end
     if B.routeRejected then return 6 end
     if M.configure(context,cfg.milestones)then B.rosterDirty=true;B.requestRoster=true end
     if(cfg.milestones.enabled or cfg.recruiting)and(not B.rosterRequested or context.at-B.rosterRequested>=30)then B.rosterDirty=true;B.requestRoster=true end
@@ -834,9 +860,10 @@ local function update(context,cfg)
             if not safety(context,false,t.kind)or not macroCurrent(t,context)or(t.kind==1 or t.kind==5)and nativeChatState(t).opener~=true then return 2 end
             if t.kind==1 then local c=currentCandidate(t,context);if not c or not c.qualified or c.guid~=t.guid or c.name~=t.name or suppressed(context,c)or not H.ready(context)then retireTicket(context.at);return 2 end
             elseif t.kind==3 then
-                if not t.who or D.best(context,candidate,candidateLevel,suppressed,candidateBefore)then retireTicket(context.at);return 3 end
+                local eligible,rechecking=D.best(context,candidate,candidateLevel,suppressed,candidateBefore)
+                if not t.who or eligible or rechecking then retireTicket(context.at);return 3 end
             elseif t.kind==4 or t.kind==5 then if not M.current(context,t,cfg.milestones,rosterMember)then retireTicket(context.at);return 2 end
-            elseif not welcomeCurrent(t)then return 2 end
+            elseif not welcomeCurrent(t)then retireTicket(context.at);return 2 end
             return 4
         end
     end
@@ -848,13 +875,15 @@ local function update(context,cfg)
         return ticket(context,milestoneKind,milestone,cfg)and 4 or 2
     end
     if not cfg.recruiting then return 3 end
-    if not H.ready(context)then return 7 end
     for guid,pending in pairs(B.pending)do
-        if pending.joined and not pending.welcomeReserved and context.at-pending.joinedAt<=60 then
+        if pending.joined and not pending.welcomeReserved then
             if not safety(context,false,2)then return 2 end
-            return ticket(context,2,{guid=guid,name=pending.name},cfg)and 4 or 2
+            local welcome={guid=guid,name=pending.name}
+            if welcomeCurrent(welcome)then return ticket(context,2,welcome,cfg)and 4 or 2 end
         end
     end
+    if not H.ready(context)then return 7 end
+    if cfg.classMask==0 then return 3 end
     if not safety(context,false,1)or nativeChatState(nil).opener~=true then B.candidateScan=nil;return 2 end
     local c,unknown=rankedCandidate(context)
     if c then
@@ -875,10 +904,13 @@ function B.packet(tick)
     local editorContext=configurationContext(identity)
     observeConfigurationEditor(editorContext)
     local focus,empty=editorFlags();local cfg=configuration();local context=ownContext(identity);local status
-    if context then D.collect(context,B.plates,candidate,candidateLevel)end
+    if context then
+        D.installWhoObserver()
+        if cfg and cfg.version==configurationVersion and cfg.recruiting and cfg.classMask~=0 then D.collect(context,B.plates,candidate,candidateLevel)end
+    end
     if focus==true then retireTicket(editorContext and editorContext.at);status=3
     elseif context then status=update(context,cfg)
-    else retireTicket(editorContext and editorContext.at);B.pending={};H.invalidateRoster();M.clear();status=editorContext and 3 or 0 end
+    else retireTicket(editorContext and editorContext.at);H.invalidateRoster();M.clear();status=editorContext and 3 or 0 end
     B.monitorContext=context;B.monitorTick=tick
     local invite,canChat=permissions();local t=B.ticket
     local expires=t and math.max(0,math.min(10000,math.floor((t.expires-context.at)*1000)))or 0
@@ -922,10 +954,10 @@ function B.monitorPacket(tick,maximum)
     local stats=D.statistics(context)
     if not context or not stats or type(maximum)~="number"or maximum<75 then return nil end
     local view=B.monitorView
-    if not view or view.owner~=B.owner or view.session~=context.session or context.at<view.at or context.at-view.at>30
+    if not view or view.owner~=B.owner or view.session~=context.session or view.filterRevision~=D.filterRevision or context.at<view.at or context.at-view.at>30
         or view.offset>=#view.rows and context.at-view.at>=1 then
         B.monitorRevision=(B.monitorRevision or 0)%4294967295+1
-        view={owner=B.owner,session=context.session,revision=B.monitorRevision,at=context.at,offset=0,rows={},ready=0,unknown=0,suppressed=0}
+        view={owner=B.owner,session=context.session,filterRevision=D.filterRevision,revision=B.monitorRevision,at=context.at,offset=0,rows={},ready=0,unknown=0,suppressed=0}
         for _,c in pairs(D.rows)do if utf8(c.name,96)then
             local row=monitorRow(c,context);view.rows[#view.rows+1]=row
             if row.state==1 or row.state==5 then view.ready=view.ready+1 elseif row.state==2 or row.state==3 then view.unknown=view.unknown+1 elseif row.state==4 or row.state==8 then view.suppressed=view.suppressed+1 end
@@ -967,8 +999,8 @@ local function nativeText(value)
     return value:gsub("|Hplayer:[^|]-|h(.-)|h","%1"):gsub("|c%x%x%x%x%x%x%x%x",""):gsub("|r","")
 end
 local function matchName(message,format)
-    message=nativeText(message);format=nativeText(format)
-    if not message or not format then return nil end
+    format=nativeText(format)
+    if not format then return nil end
     local a,b=format:find("%%s",1);if not a then a,b=format:find("%%1%$s",1)end
     if not a then return nil end
     local before,after=format:sub(1,a-1),format:sub(b+1)
@@ -978,8 +1010,30 @@ local function matchName(message,format)
     return utf8(name,96)
 end
 local function systemMessage(message)
-    local context=ownContext();if not context then return end
+    if not next(B.pending)then return end
+    message=nativeText(message);if not message then return end
     local invited=matchName(message,_G.ERR_GUILD_INVITE_S)
+    local name,declined
+    if not invited then
+        name=matchName(message,_G.ERR_GUILD_JOIN_S)
+        if not name then name=matchName(message,_G.ERR_GUILD_DECLINE_S)or matchName(message,_G.ERR_GUILD_DECLINE_AUTO_S);declined=name~=nil end
+        if not name then return end
+    end
+    -- A named join can arrive while combat hides the current guild identity.
+    -- Retain it only for a previously granted exact session/name. It cannot
+    -- produce a welcome until a later fresh roster confirms that membership.
+    if name and not declined then
+        local at=now();if not at or B.session~=ns.state.setupSession then return end
+        for guid,pending in pairs(B.pending)do
+            if pending.name==name and pending.authorized and not pending.declined and not pending.joinSeen and at>=pending.at and at-pending.at<=120 then
+                pending.invited=true;pending.joinSeen=true;pending.joinAt=at;B.rosterDirty=true;B.rosterScan=nil;B.requestRoster=true
+                if B.ticket and B.ticket.guid==guid and B.ticket.kind==1 then B.ticket.stage=0;B.ticket.status=5 end
+                return
+            end
+        end
+        return
+    end
+    local context=ownContext();if not context then return end
     if invited then
         for guid,pending in pairs(B.pending)do
             if pending.name==invited and pending.authorized and not pending.declined then
@@ -991,26 +1045,15 @@ local function systemMessage(message)
         end
         return
     end
-    local name=matchName(message,_G.ERR_GUILD_JOIN_S);local declined=false
-    if not name then name=matchName(message,_G.ERR_GUILD_DECLINE_S)or matchName(message,_G.ERR_GUILD_DECLINE_AUTO_S);declined=name~=nil end
-    if not name then return end
     for guid,pending in pairs(B.pending)do
         if pending.name==name and pending.authorized then
-            if declined then
-                if not pending.declined and not pending.joined then
-                    pending.declined=true;context.ledger.totalDeclines=increment(context.ledger.totalDeclines)
-                    if not pending.statisticsConfirmed then pending.statisticsConfirmed=true;D.statistics(context,"confirmed")end
-                    D.statistics(context,"declines")
-                    H.declined(context,guid,B.configuration and B.configuration.reinviteHours or 72)
-                    if B.ticket and B.ticket.guid==guid then retireTicket(context.at)end
-                    B.pending[guid]=nil
-                end
-            elseif not pending.declined and context.at-pending.at<=120 then
-                -- Some clients omit the inviter's invite receipt. A named
-                -- server join plus the subsequent exact roster membership is
-                -- still required before any welcome is offered.
-                pending.invited=true;pending.joinSeen=true;pending.joinAt=context.at;B.rosterDirty=true;B.requestRoster=true
-                if B.ticket and B.ticket.guid==guid and B.ticket.kind==1 then B.ticket.stage=0;B.ticket.status=5 end
+            if not pending.declined and not pending.joined then
+                pending.declined=true;context.ledger.totalDeclines=increment(context.ledger.totalDeclines)
+                if not pending.statisticsConfirmed then pending.statisticsConfirmed=true;D.statistics(context,"confirmed")end
+                D.statistics(context,"declines")
+                H.declined(context,guid,B.configuration and B.configuration.reinviteHours or 72)
+                if B.ticket and B.ticket.guid==guid then retireTicket(context.at)end
+                B.pending[guid]=nil
             end
             return
         end

@@ -187,6 +187,11 @@ function S.bindingsChanged()
     S.discoverBindings()
 end
 S.handlers.UPDATE_BINDINGS = S.bindingsChanged
+S.handlers.CVAR_UPDATE = function(name)
+    if S.isSecret(name) or type(name)~="string" then return end
+    name=name:lower()
+    if name=="autoselfcast" or name=="enablemouseovercast" then S.bindingsChanged() end
+end
 S.handlers.UPDATE_SHAPESHIFT_FORMS = S.bindingsChanged
 function S.invalidateMappings(kind,slot)
     if S.managedSpells and S.managedSpells.invalidatePlayerMappings then S.managedSpells.invalidatePlayerMappings(kind,slot) end
@@ -254,6 +259,7 @@ ns.hudReport = function(add)
 end
 SLASH_FEUXTONPANEL1 = "/feuxton"
 SlashCmdList.FEUXTONPANEL = function(message)
+    if ns.features.PaladinTankSwap.command(message) then return end
     local shortcut=message:match("^%s*[Kk][Ee][Yy][Ss]%s+(.+)%s*$")
     if message:match("^%s*[Kk][Ee][Yy][Ss]%s*$") then shortcut="" end
     if shortcut~=nil and S.shortcutCommand then S.shortcutCommand(shortcut);return end
