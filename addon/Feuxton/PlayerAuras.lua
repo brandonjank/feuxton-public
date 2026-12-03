@@ -71,13 +71,15 @@ do
     local settledAt=GetTime()+0.6
     local ok,err=pcall(function()
         native=CreateFrame("AuraContainer",nil,panel,"CustomAuraContainerTemplate")
-        native:SetPoint("TOPLEFT",12,-2); native:SetSize(624,24)
+        -- Reserve the complete four-pixel header for the desktop reader.
+        native:SetPoint("TOPLEFT",12,-4); native:SetSize(624,24)
         local layout={elementWidth=24,elementHeight=24,elementSpacing=2,lineSpacing=2}
         native:AddAuraGroup("playerBuffs","HELPFUL",{maxFrameCount=24,candidateFilters={},layout=layout,
             initializeFrame=function(button)
                 button:SetSize(24,24); button:EnableMouse(false)
                 local icon=button:CreateTexture(nil,"ARTWORK"); icon:SetAllPoints(button); button:SetIcon(icon)
-                local dot=button:CreateTexture(nil,"OVERLAY"); dot:SetSize(4,4); dot:SetPoint("TOPRIGHT",button,"TOPRIGHT",0,5); dot:SetColorTexture(0,1,0,1)
+                -- Keep the presence marker at its existing sampling position.
+                local dot=button:CreateTexture(nil,"OVERLAY"); dot:SetSize(4,4); dot:SetPoint("TOPRIGHT",button,"TOPRIGHT",0,7); dot:SetColorTexture(0,1,0,1)
             end})
         native:SetAuraGroupLayout("playerBuffs",layout); native:SetFlowLayoutAnchorPoint("TOPLEFT")
         native:SetFlowLayoutGrowthDirection(AnchorUtil.FlowDirection.Right,AnchorUtil.FlowDirection.Down)
@@ -120,7 +122,12 @@ do
     panel:SetScript("OnUpdate",function(self,elapsed)
         elapsedTotal=elapsedTotal+elapsed; if elapsedTotal<S.updateInterval() then return end; elapsedTotal=0
         local ok,painted=pcall(paintCombat)
-        if not ok or not painted then range.paintColor(combat,1,.65,0,1) end
+        if not ok or not painted then
+            -- The same public combat signal used by the Paladin can establish
+            -- combat when the unit value cannot reach the native renderer.
+            if S.readableCall(InCombatLockdown)==true then range.paintColor(combat,0,1,0,1)
+            else range.paintColor(combat,1,.65,0,1) end
+        end
         range.movement(moving)
         S.drawFlag(readyDot,ready==true and GetTime()>=settledAt)
         for _,spec in ipairs(specs) do
