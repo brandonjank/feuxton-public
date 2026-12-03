@@ -6,6 +6,7 @@ local S = ns.state
 -- no aura contents or protected visibility are inspected by addon Lua.
 do
     local hunter=ns.classes.HUNTER
+    local group,range=ns.features.GroupContext,ns.features.RangeTracking
     local panel=CreateFrame("Frame",nil,S.hud)
     S.playerPanel=panel
     panel:SetPoint("TOPLEFT",S.hud,"TOPLEFT",0,-hunter.nativeLayout.player); panel:SetSize(668,28)
@@ -16,6 +17,11 @@ do
         dot:SetPoint("TOPLEFT",4+(i-1)*6,0); dot:SetColorTexture(color[1],color[2],color[3],1)
     end
     local combat=panel:CreateTexture(nil,"OVERLAY"); combat:SetSize(8,8); combat:SetPoint("TOPLEFT",640,-4)
+    range.initialize(combat,1,.65,0,1)
+    local combatActive,combatClear={0,1,0,1},{.2,.2,.2,1}
+    local function paintCombat()
+        return range.paintBoolean(combat,group.nativePlayerCombat(group.player("combat")),combatActive,combatClear)
+    end
     local moving=panel:CreateTexture(nil,"OVERLAY"); moving:SetSize(8,8); moving:SetPoint("TOPLEFT",652,-4)
     for i,name in ipairs({"COMBAT","MOVING"}) do
         local label=panel:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
@@ -113,8 +119,9 @@ do
     local elapsedTotal=0
     panel:SetScript("OnUpdate",function(self,elapsed)
         elapsedTotal=elapsedTotal+elapsed; if elapsedTotal<S.updateInterval() then return end; elapsedTotal=0
-        S.drawFlag(combat,ns.features.GroupContext.player("combat").value)
-        ns.features.RangeTracking.movement(moving)
+        local ok,painted=pcall(paintCombat)
+        if not ok or not painted then range.paintColor(combat,1,.65,0,1) end
+        range.movement(moving)
         S.drawFlag(readyDot,ready==true and GetTime()>=settledAt)
         for _,spec in ipairs(specs) do
             pcall(S.renderCooldown,spec)
