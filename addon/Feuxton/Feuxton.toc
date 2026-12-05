@@ -2,7 +2,7 @@
 ## Title: Feuxton
 ## Notes: Modular HUD and pixel data bridge for Feuxton.
 ## Author: Feuxton
-## Version: 1.147.0
+## Version: 1.154.0
 ## SavedVariables: FeuxtonDB
 
 Feuxton.lua
@@ -41,6 +41,7 @@ Features\Bandages.lua
 Features\Potions.lua
 Features\Racials.lua
 Features\ControlEffects.lua
+Features\AuraDiagnostics.lua
 Features\CastTracking.lua
 Features\Rendering.lua
 Diagnostics.lua

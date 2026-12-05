@@ -37,6 +37,23 @@ local function identity(unit)
     if type(guid)=="string" and #guid>0 and #guid<=80 then return guid end
 end
 
+local totemTypeID,scorchingTotemID=11,9637
+local totemTypeName
+local function isTotem(enemy)
+    if not totemTypeName then
+        local info=C_CreatureInfo and read(C_CreatureInfo.GetCreatureTypeInfo,totemTypeID)
+        totemTypeName=S.safeField(info,"name") or "Totem"
+    end
+    local ok,name,id=pcall(UnitCreatureType,enemy)
+    if ok and (not S.isSecret(id) and id==totemTypeID or not S.isSecret(name) and name==totemTypeName) then return true end
+    -- The BRD Scorching Totem is identified by its exact entry if creature
+    -- typing is restricted or the client reports an unclassified summon.
+    local entry=read(UnitCreatureID,enemy)
+    if type(entry)=="number" and entry>0 then return entry==scorchingTotemID end
+    local guid=identity(enemy)
+    return guid and guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-9637%-")~=nil or read(UnitName,enemy)=="Scorching Totem"
+end
+
 local function mark(sample,key,value)
     if value==true or value==nil and sample[key]~=true then sample[key]=value end
 end
@@ -137,13 +154,14 @@ local function tanking(unit,enemy)
     if type(detailed)=="boolean" then return detailed end
 end
 
-local function directThreat(sample,enemy)
+local function directThreat(sample,enemy,focusOnly)
     for _,member in ipairs(sample.direct) do
-        if tanking(member.unit,enemy)==true then
-            if member.healer then mark(sample,"healer",true) end
+        if (member.focus or not focusOnly) and tanking(member.unit,enemy)==true then
+            if member.healer and not focusOnly then mark(sample,"healer",true) end
             if member.focus then
                 mark(sample,"focus",true)
                 if member.healer then sample.focusIsHealer=true end
+                if focusOnly and sample.focusIsHealer~=true then sample.focusIsHealer=false end
             end
         end
     end
@@ -172,12 +190,17 @@ function T.enemy(sample,enemy,exists,dead,hostile,combat)
     local victimExists=read(UnitExists,victim)
     local friendly
     if victimExists==true then friendly=friendlyVictim(victim,true) end
+    if friendly==false and combat==true then return end
+    local focusOnly=isTotem(enemy)
+    if focusOnly and (sample.focusAvailable~=true or healerVictim(sample,"focus")~=false) then return end
     if friendly~=true then
-        if friendly==nil or combat~=true then unknown(sample);directThreat(sample,enemy) end
+        if focusOnly then mark(sample,"focus",nil) else unknown(sample) end
+        directThreat(sample,enemy,focusOnly)
         return
     end
 
-    local healer,healerUnit=healerVictim(sample,victim)
+    local healer,healerUnit=false,nil
+    if not focusOnly then healer,healerUnit=healerVictim(sample,victim) end
     local focus=sample.focusAvailable
     if focus==true then focus=sameUnit("focus",victim,sample.focusId) end
     local aggro
@@ -187,7 +210,7 @@ function T.enemy(sample,enemy,exists,dead,hostile,combat)
     if focus==true then mark(sample,"focus",aggro)
     elseif focus==nil then mark(sample,"focus",nil) end
     if focus==true and aggro==true and healer~=nil and sample.focusIsHealer~=true then sample.focusIsHealer=healer end
-    if healer==nil or focus==nil or combat~=true then directThreat(sample,enemy) end
+    if healer==nil or focus==nil or combat~=true then directThreat(sample,enemy,focusOnly) end
 end
 
 function T.selected(sample)

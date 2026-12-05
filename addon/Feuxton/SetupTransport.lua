@@ -350,13 +350,35 @@ function S.denseStatePacket(now,tick)
     -- four completed batches courtesy may yield for one fragment; its absent
     -- observation stays unavailable, never inherited as fresh.
     local selectedSetup=setupChunk
-    if setupChunk and liveBytes+#setupChunk>2304 then
+    local fragmentSetup=setupChunk and liveBytes+#setupChunk>2304
+    if fragmentSetup then
         if 2304-liveBytes<27 and courtesyChunk and not S.courtesyDeferred and tick%4==0 then
             chunks[#chunks]=nil;count=count-1;liveBytes=liveBytes-#courtesyChunk;S.courtesyDeferred=true
         end
-        selectedSetup=setupFragmentChunk(S.transportPackets[source.setup],tick,2304-liveBytes)
+    end
+    -- Reserve any fitting full setup page. When setup already needs a
+    -- fragment, its minimum budget still includes at least one payload byte.
+    local auraDiagnostics=ns.features.AuraDiagnostics
+    local auraChunk
+    if auraDiagnostics and auraDiagnostics.enabled() then
+        local setupBytes=fragmentSetup and 27 or selectedSetup and #selectedSetup or 0
+        local setupSlots=selectedSetup and 1 or 0
+        if count+setupSlots<24 and liveBytes+setupBytes+auraDiagnostics.packedSize<=2304
+            and wire.sourceSchema(classID,source.auraDiagnostics) then
+            local available=2304-liveBytes-setupBytes
+            local includeNames=preview==source.paladinPreview and available>=auraDiagnostics.namePackedSize
+            local ok,page=pcall(auraDiagnostics.packet,now,tick,includeNames)
+            if ok and page then
+                local chunk=sourceChunk(source.auraDiagnostics,0,packedSource(source.auraDiagnostics,page,classID))
+                if #chunk==auraDiagnostics.packedSize or includeNames and #chunk==auraDiagnostics.namePackedSize then auraChunk=chunk end
+            end
+        end
+    end
+    if fragmentSetup then
+        selectedSetup=setupFragmentChunk(S.transportPackets[source.setup],tick,2304-liveBytes-(auraChunk and #auraChunk or 0))
     end
     if selectedSetup then chunks[#chunks+1]=selectedSetup;count=count+1;liveBytes=liveBytes+#selectedSetup end
+    if auraChunk then chunks[#chunks+1]=auraChunk;count=count+1;liveBytes=liveBytes+#auraChunk end
     -- Read-only guild monitoring uses leftovers only: never evict gameplay,
     -- social authorization, courtesy recipients or setup progress for a table.
     if guildChunk and not S.guildRecruitmentPageDeferred and recruitment and type(recruitment.monitorPacket)=="function"then
@@ -370,14 +392,26 @@ function S.denseStatePacket(now,tick)
             end
         end
     end
+    -- A mouseover debuff is useful only in its own completed batch. Sample
+    -- it after gameplay, social and setup capacity has already been reserved.
+    local hunter=ns.classes.HUNTER
+    if hunter and hunter.mouseoverStingPacket and count<24 and source.hunterMouseoverSting
+        and wire.sourceSchema(classID,source.hunterMouseoverSting) then
+        local remaining=2304-liveBytes
+        local ok,page=pcall(hunter.mouseoverStingPacket,tick,remaining)
+        if ok and page then
+            local chunk=sourceChunk(source.hunterMouseoverSting,0,packedSource(source.hunterMouseoverSting,page,classID))
+            if #chunk<=remaining then chunks[#chunks+1]=chunk;count=count+1;liveBytes=liveBytes+#chunk end
+        end
+    end
     -- The read-only inventory uses spare capacity after existing sources have
     -- chosen full pages or fragments. It never slows setup or guild progress.
     local inspection=ns.features.BindingInspection
     if inspection and 2304-liveBytes>=26 and count<24 then
         local ok,page=pcall(inspection.packet,now,tick,2304-liveBytes)
         if ok and page then
-            chunks[#chunks+1]=sourceChunk(source.bindingInspection,0,packedSource(source.bindingInspection,page,classID))
-            count=count+1
+            local chunk=sourceChunk(source.bindingInspection,0,packedSource(source.bindingInspection,page,classID))
+            chunks[#chunks+1]=chunk;count=count+1;liveBytes=liveBytes+#chunk
         end
     end
     S.setupPageDeferred=setupChunk~=nil and selectedSetup==nil
@@ -516,8 +550,8 @@ function S.collectSetup(performance)
     for _,mapping in ipairs(S.setupMappings) do
         local id=S.setupNumber(mapping.id)
         if id then
-            local key="spell."..id
-            if class=="HUNTER" then
+            local key=mapping.combatMouseoverKey or "spell."..id
+            if class=="HUNTER" and not mapping.combatMouseoverKey then
                 for i,tile in ipairs(S.tiles) do
                     if tile.spellID==id or (mapping.name and tile.spellName==mapping.name) then key=S.setupAbilityKeys[i]; break end
                 end

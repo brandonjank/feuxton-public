@@ -8,7 +8,8 @@ local S = ns.state
 -- common two-modifier letters even when WoW reports them as unassigned.
 local banks=ns.wire.managedKeys
 local M={entries={},reserved={},deliveries={},playerMappings={},nextSlot=200,revision=0,
-    keys=banks.spell,extendedKeys=banks.spellOverflow,itemKeys=banks.recovery}
+    keys=banks.spell,extendedKeys=banks.spellOverflow,itemKeys=banks.recovery,
+    divineShieldCancelFamily="Feuxton Remove Divine Shield"}
 S.managedSpells=M
 local function bindingAction(key,overrides)
     return S.readableCall(GetBindingAction,key,overrides)
@@ -147,7 +148,7 @@ function M.catalog()
             add(spec.pinnedSpellID or S.safeField(info,"spellID"),spec.name,unit,true,spec.startAttack,spec.petAttack,spec.managedName,spec)
         end
     end
-    if catalog and catalog.extraCandidates then for _,candidate in ipairs(catalog.extraCandidates()) do candidate.explicit=true;candidates[#candidates+1]=candidate end end
+    if catalog and catalog.extraCandidates then for _,candidate in ipairs(catalog.extraCandidates(candidates)) do candidate.explicit=true;candidates[#candidates+1]=candidate end end
     if ns.features.PetSupport and ns.features.PetSupport.candidate then
         local candidate=ns.features.PetSupport.candidate(class);if candidate then candidates[#candidates+1]=candidate end
     end
@@ -188,6 +189,10 @@ function M.catalog()
         if class=="PALADIN" then
             candidates[#candidates+1]={id=0,name="Feuxton Remove Fury",unit="player",cancelFury=true}
             candidates[#candidates+1]={id=0,name="Feuxton Skull",unit="target",skull=true}
+            local shield=byName["Divine Shield"]
+            if shield and shield.abilityKey=="paladin.divineShield" then
+                candidates[#candidates+1]={id=0,name=M.divineShieldCancelFamily,unit="player",cancelAura=shield.name}
+            end
         end end
     if class~="DRUID" and ns.features.Racials then for _,spec in ipairs(ns.features.Racials.learned()) do add(spec.id,spec.name,"player",true,nil,nil,nil,spec) end end
     if class~="WARLOCK" and class~="DRUID" and ns.features.Consumables then candidates[#candidates+1]=ns.features.Consumables.candidate() end
@@ -201,7 +206,7 @@ local function freeManagedKey(pool)
     end
 end
 local function fallbackKeys(candidate)
-    return candidate.itemID~=nil or candidate.stopCasting or candidate.cancelForm or candidate.cancelFury or candidate.skull or candidate.petCommand
+    return candidate.itemID~=nil or candidate.stopCasting or candidate.cancelForm or candidate.cancelFury or candidate.cancelAura or candidate.skull or candidate.petCommand
 end
 local paladinSelfSeals={
     ["paladin.sealCommand"]=true,["paladin.sealRighteousness"]=true,
@@ -227,6 +232,9 @@ end
 local function availableManagedKey(candidate)
     -- Learnable utilities can use spare spell keys, while late-learned class
     -- actions and emergency commands keep a separate source of capacity.
+    -- Optional aura cancellation must leave the bounded recovery bank to
+    -- existing safety controls and items.
+    if candidate.cancelAura then return freeManagedKey(M.extendedKeys) or freeManagedKey(M.keys) end
     local recovery=fallbackKeys(candidate)
     return (recovery and freeManagedKey(M.itemKeys))
         or freeManagedKey(M.keys)
@@ -254,7 +262,7 @@ function M.refresh()
     for _,candidate in ipairs(candidates) do
         local family=class..":"..(candidate.managedName or candidate.name)
         local player=selectPlayerMapping(candidate,M.playerMappings,class);selected[family]=player
-        signature[#signature+1]=(candidate.managedName or candidate.name)..":"..candidate.id..":"..candidate.unit..":"..tostring(candidate.startAttack==true)..":"..tostring(candidate.petAttack==true)..":"..tostring(candidate.petCommand==true)..":"..tostring(candidate.itemID or 0)..":"..tostring(candidate.cancelForm==true)..":"..tostring(candidate.noToggle==true)..":"..tostring(candidate.groundAtCursor==true)..":"..tostring(candidate.stopAttack==true)..":"..tostring(candidate.harmfulOnly==true)..":"..tostring(candidate.petActionSlot or 0)..":"..(candidate.petIdentity or "")..":"..(player and (player.action..":"..player.slot..":"..player.id..":"..player.key..":"..player.kind) or "managed")
+        signature[#signature+1]=(candidate.managedName or candidate.name)..":"..candidate.id..":"..candidate.unit..":"..tostring(candidate.startAttack==true)..":"..tostring(candidate.petAttack==true)..":"..tostring(candidate.petCommand==true)..":"..tostring(candidate.itemID or 0)..":"..tostring(candidate.cancelForm==true)..":"..tostring(candidate.noToggle==true)..":"..tostring(candidate.groundAtCursor==true)..":"..tostring(candidate.stopAttack==true)..":"..tostring(candidate.harmfulOnly==true)..":"..tostring(candidate.petActionSlot or 0)..":"..(candidate.petIdentity or "")..":"..(candidate.cancelAura or "")..":"..(candidate.combatMouseoverSpell or "")..":"..(player and (player.action..":"..player.slot..":"..player.id..":"..player.key..":"..player.kind) or "managed")
     end
     signature=table.concat(signature,"|")
     local changed=signature~=M.signature
@@ -303,12 +311,17 @@ function M.refresh()
                 entry.id=candidate.id;entry.spellID=candidate.id;entry.name=candidate.name;entry.unit=candidate.unit;entry.invalidated=nil;entry.stopAttack=candidate.stopAttack;entry.startAttack=candidate.startAttack;entry.stopCasting=candidate.stopCasting;entry.cancelForm=candidate.cancelForm;entry.cancelFury=candidate.cancelFury;entry.petAttack=candidate.petAttack;entry.friendly=candidate.friendly;entry.itemID=candidate.itemID;entry.skull=candidate.skull;entry.petCommand=candidate.petCommand
                 entry.petAbility=candidate.petAbility;entry.petActionSlot=candidate.petActionSlot;entry.petIdentity=candidate.petIdentity
                 entry.harmfulOnly=candidate.harmfulOnly
+                entry.combatMouseoverKey=candidate.combatMouseoverSpell and candidate.abilityKey or nil
                 entry.button:SetAttribute("item",candidate.itemID and candidate.itemID>0 and "item:"..candidate.itemID or nil)
-                entry.button:SetAttribute("spell",candidate.cancelFury and "Righteous Fury" or candidate.id>0 and candidate.id or nil);entry.button:SetAttribute("unit",candidate.unit)
+                local cancelAura=candidate.cancelAura or candidate.cancelFury and "Righteous Fury"
+                entry.cancelAura=candidate.cancelAura
+                entry.button:SetAttribute("spell",cancelAura or candidate.id>0 and candidate.id or nil);entry.button:SetAttribute("unit",candidate.unit)
                 -- One secure click commands the pet before the attack. This
                 -- also covers target changes while Mark is rate-limited; the
                 -- app never waits for pet arrival or a separate pet receipt.
-                local macro=candidate.petCommand and "/petattack [@target,harm,nodead]" or candidate.unit=="mouseover" and
+                local macro=candidate.petCommand and "/petattack [@target,harm,nodead]"
+                    or candidate.combatMouseoverSpell and ("/cast [combat,@mouseover,harm,nodead] "..candidate.combatMouseoverSpell)
+                    or candidate.unit=="mouseover" and
                     (class=="WARLOCK" and ("/petattack [combat,@target,harm,nodead]\n/cast [combat,@mouseover,harm,nodead] "..candidate.name) or ("/cast [@mouseover,harm,nodead] "..candidate.name))
                     or candidate.stopAttack and ("/stopattack\n/cast [@target,harm,nodead] "..candidate.name)
                     or candidate.harmfulOnly and ("/cast [@target,harm,nodead] "..candidate.name)
@@ -325,7 +338,7 @@ function M.refresh()
                 end
                 entry.button:SetAttribute("marker",candidate.skull and 8 or nil)
                 entry.button:SetAttribute("action",candidate.skull and "set" or candidate.petAbility and candidate.petActionSlot or nil)
-                entry.button:SetAttribute("type",entry.active and (candidate.petAbility and "pet" or candidate.skull and "raidtarget" or candidate.itemID and "item" or candidate.cancelFury and "cancelaura" or macro and "macro" or "spell") or nil)
+                entry.button:SetAttribute("type",entry.active and (candidate.petAbility and "pet" or candidate.skull and "raidtarget" or candidate.itemID and "item" or cancelAura and "cancelaura" or macro and "macro" or "spell") or nil)
                 entry.button.hhSpellID=candidate.id
                 entry.button.hhSelfFallback=candidate.friendly==true
                 if candidate.skull and not entry.tankMarkHook then
@@ -376,7 +389,7 @@ function M.export(bindingTiles)
     for _,tile in ipairs(bindingTiles) do
         tile.mappings={}
         for _,entry in ipairs(result) do
-            if entry.id==tile.spellID or entry.name==(tile.spellName or tile.name) then tile.mappings[#tile.mappings+1]=entry end
+            if not entry.combatMouseoverKey and (entry.id==tile.spellID or entry.name==(tile.spellName or tile.name)) then tile.mappings[#tile.mappings+1]=entry end
         end
         local chosen=S.preferredMapping(tile.mappings)
         tile.binding:SetText(chosen and chosen.key or "--")

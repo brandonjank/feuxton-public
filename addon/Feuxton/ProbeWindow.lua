@@ -215,6 +215,10 @@ do
         state.paintedCells=R.paintRGB(state,state.cells,packet)
     end
     local function productionMouseoverGeneration(classID)
+        if classID==1 then
+            local hunter=ns.classes and ns.classes.HUNTER
+            return number(hunter and hunter.mouseoverStingGeneration,4294967295) or 0
+        end
         if classID~=4 then return 0 end
         local warlock=ns.classes and ns.classes.WARLOCK
         return number(warlock and warlock.mouseoverGeneration,4294967295)

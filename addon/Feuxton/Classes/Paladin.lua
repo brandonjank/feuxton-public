@@ -251,6 +251,11 @@ local function initializeNative(S)
         local dot=panel:CreateTexture(nil,"OVERLAY");dot:SetSize(4,4);dot:SetPoint("TOPLEFT",538+(i-1)*6,-36)
         dot:SetColorTexture(0,0,0,1);paladin.divineShieldCells[i]=dot
     end
+    paladin.divineShieldCancelCells={}
+    for i=1,2 do
+        local dot=panel:CreateTexture(nil,"OVERLAY");dot:SetSize(4,4);dot:SetPoint("TOPLEFT",574+(i-1)*6,-36)
+        dot:SetColorTexture(0,0,0,1);paladin.divineShieldCancelCells[i]=dot
+    end
     for i=1,4 do
         local dot=panel:CreateTexture(nil,"OVERLAY");dot:SetSize(4,4);dot:SetPoint("TOPLEFT",626+(i-1)*6,0);paladin.nativeStamp[i]=dot
     end
@@ -811,10 +816,17 @@ function paladin.initializePreview()
         -- An optional record in unused pixels preserves existing HHPD framing.
         -- Only the record attached to this packet's checksum can own the tile.
         if divineShieldRecord then
+            local associated=S.bytes(checksum,4)
             local shield=string.char(1)..divineShieldRecord..S.bytes(S.spellUseCode("paladin.divineShield"),1)
-            drawRGB(paladin.divineShieldCells,shield..S.bytes(encodeChecksum(shield..S.bytes(checksum,4)),4)..string.char(0))
+            drawRGB(paladin.divineShieldCells,shield..S.bytes(encodeChecksum(shield..associated),4)..string.char(0))
+            local managed=S.managedSpells
+            local cancel=managed and managed.divineShieldCancelFamily and managed.entries["PALADIN:"..managed.divineShieldCancelFamily]
+            local code=S.bindingsValid and currentManaged(cancel) and validateKey(cancel.key) or 0
+            local key=S.bytes(code,2)
+            drawRGB(paladin.divineShieldCancelCells,code>0 and key..S.bytes(encodeChecksum(key..shield..associated),4) or string.rep(string.char(0),6))
         elseif paladin.divineShieldPainted then
             drawRGB(paladin.divineShieldCells,string.rep(string.char(0),18))
+            drawRGB(paladin.divineShieldCancelCells,string.rep(string.char(0),6))
         end
         paladin.divineShieldPainted=divineShieldRecord~=nil
         for i,dot in ipairs(paladin.nativeStamp) do local value=math.floor(checksum/256^(i-1))%256/255;dot:SetColorTexture(value,value,value,1) end

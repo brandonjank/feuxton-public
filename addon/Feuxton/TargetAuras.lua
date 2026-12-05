@@ -56,9 +56,10 @@ S.filteredSessionDot:SetColorTexture(math.floor(S.filteredNonce/65536)/255,math.
 S.filteredSchema=S.auraMirror:CreateTexture(nil,"OVERLAY")
 S.filteredSchema:SetSize(4,4); S.filteredSchema:SetPoint("TOPLEFT",426,-6)
 S.filteredSchema:SetColorTexture(1,0.5,0,1)
+local _,sting=ns.classes.HUNTER.stingSpec()
 S.filteredSpecs={
     {key="mark",name="Hunter's Mark",x=300,ids={1130,14323,14324,14325}},
-    {key="sting",name="Serpent Sting",x=360,ids={1978,13549,13550,13551,13552,13553,13554,13555,25295}},
+    {key="sting",name=sting.name,x=360,ids=sting.ids},
 }
 S.filteredOK,S.filteredSetupError=pcall(function()
     S.filteredAuras=CreateFrame("AuraContainer",nil,S.auraMirror,"CustomAuraContainerTemplate")
