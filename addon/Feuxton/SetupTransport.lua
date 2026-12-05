@@ -217,7 +217,7 @@ function S.denseStatePacket(now,tick)
         ids[#ids+1]=source.guildRecruitment
     else S.transportPackets[source.guildRecruitment]=nil end
     local chunks,count={},0;local setupChunk,courtesyChunk,buffChunk,interruptChunk,bandageChunk,potionChunk,guildChunk,equipmentChunk;local liveBytes=23;local selectedInterruptActive=false
-    local restIndex,restBaseChunk,restFullChunk,restOffers
+    local coreIndex,restIndex,restBaseChunk,restFullChunk,restOffers
     for _,id in ipairs(ids) do
         local entry=S.transportPackets[id];local age=entry and now and math.floor((now-entry.at)*1000)
         local maxAge=2*S.updateRateMs+100+(id==source.setup and math.max(250,2*S.updateRateMs) or 0)
@@ -236,6 +236,7 @@ function S.denseStatePacket(now,tick)
             elseif id==source.equipment then equipmentChunk=chunk
             else
                 chunks[#chunks+1]=chunk;count=count+1;liveBytes=liveBytes+#chunk
+                if id==source.core then coreIndex=#chunks end
                 if id==source.enemyCast and age<=S.updateRateMs+50 and entry.packet:byte(13)==S.auraGeneration then
                     local nameSize=entry.packet:byte(18)
                     selectedInterruptActive=nameSize~=nil and entry.packet:byte(19+nameSize)==2
@@ -392,17 +393,30 @@ function S.denseStatePacket(now,tick)
             end
         end
     end
-    -- A mouseover debuff is useful only in its own completed batch. Sample
-    -- it after gameplay, social and setup capacity has already been reserved.
+    -- Sample the hover after gameplay, social and setup capacity has been
+    -- reserved. Record even an omitted source in the Hunter core wrapper.
     local hunter=ns.classes.HUNTER
-    if hunter and hunter.mouseoverStingPacket and count<24 and source.hunterMouseoverSting
+    if coreIndex and hunter and hunter.mouseoverStingPacket and source.hunterMouseoverSting
         and wire.sourceSchema(classID,source.hunterMouseoverSting) then
         local remaining=2304-liveBytes
-        local ok,page=pcall(hunter.mouseoverStingPacket,tick,remaining)
+        local codes=hunter.mouseoverStingStatus
+        local ok,page,status=pcall(hunter.mouseoverStingPacket,tick,remaining,count>=24)
         if ok and page then
-            local chunk=sourceChunk(source.hunterMouseoverSting,0,packedSource(source.hunterMouseoverSting,page,classID))
-            if #chunk<=remaining then chunks[#chunks+1]=chunk;count=count+1;liveBytes=liveBytes+#chunk end
+            local packed,body=pcall(packedSource,source.hunterMouseoverSting,page,classID)
+            if not packed then status=codes.producerError
+            elseif count>=24 then status=codes.slotLimit
+            elseif #body+5>remaining then status=codes.byteLimit
+            else
+                local chunk=sourceChunk(source.hunterMouseoverSting,0,body)
+                chunks[#chunks+1]=chunk;count=count+1;liveBytes=liveBytes+#chunk
+                status=codes.packed
+            end
         end
+        if not ok or not status or status==codes.packed and not page then status=codes.producerError end
+        -- Only the high age nibble changes. The checksum and native stamp of
+        -- the complete core source still describe exactly the same HHF5 bytes.
+        local chunk=chunks[coreIndex]
+        chunks[coreIndex]=chunk:sub(1,2)..char(chunk:byte(3)%16+status*16)..chunk:sub(4)
     end
     -- The read-only inventory uses spare capacity after existing sources have
     -- chosen full pages or fragments. It never slows setup or guild progress.

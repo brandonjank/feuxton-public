@@ -10,6 +10,9 @@ ns.classes.HUNTER=H
 local stingKey="hunter.serpentSting"
 local mouseoverKey="hunter.mouseoverSting"
 local mouseoverFamily="Feuxton Mouseover Serpent Sting"
+local mouseoverStatus={outOfCombat=1,bindingUnavailable=2,noMouseover=3,existenceUnavailable=4,
+    restricted=5,guidUnavailable=6,guidInvalid=7,byteLimit=8,slotLimit=9,hoverChanged=10,producerError=11,packed=12}
+H.mouseoverStingStatus=mouseoverStatus
 
 function H.stingSpec()
     for index,spec in ipairs(S.hunterSpecs or {}) do
@@ -42,9 +45,20 @@ function H.extraCandidates(candidates)
     return {}
 end
 
+local function publicMouseover(fn)
+    if type(fn)~="function" then return end
+    local ok,value=pcall(fn,"mouseover")
+    if not ok then return end
+    if S.isSecret(value) then return nil,true end
+    return value
+end
+
 local function mouseoverGUID()
-    local guid=S.readableCall(UnitGUID,"mouseover")
-    if type(guid)=="string" and #guid>0 and #guid<=40 and not guid:find("[^%w%-]") then return guid end
+    local guid,restricted=publicMouseover(UnitGUID)
+    if restricted then return nil,mouseoverStatus.restricted end
+    if type(guid)~="string" then return nil,mouseoverStatus.guidUnavailable end
+    if #guid==0 or #guid>64 or guid:find("[^%w%-]") then return nil,mouseoverStatus.guidInvalid end
+    return guid
 end
 
 local hover
@@ -90,28 +104,32 @@ local function tri(value)
     return value==true and 2 or value==false and 1 or 0
 end
 
-function H.mouseoverStingPacket(tick,budget)
-    if budget<33 or not S.bindingsValid or ns.features.GroupContext.player("combat").value==false then return end
+function H.mouseoverStingPacket(tick,budget,noFreeSlot)
+    if ns.features.GroupContext.player("combat").value==false then return nil,mouseoverStatus.outOfCombat end
     local read=S.readableCall
-    local exists=read(UnitExists,"mouseover")
-    local identity=exists==true and mouseoverGUID() or nil
+    local exists,restricted=publicMouseover(UnitExists)
+    local identity,status
+    if exists==true then identity,status=mouseoverGUID()
+    else status=restricted and mouseoverStatus.restricted or exists==false and mouseoverStatus.noMouseover or mouseoverStatus.existenceUnavailable end
     if not identity then
         if hover and hover.identity then changeHover(nil) end
-        return
+        return nil,status
     end
     -- Five dense header bytes and the packet body after schema/session.
-    if 32+#identity>budget then return end
+    if noFreeSlot then return nil,mouseoverStatus.slotLimit end
+    if 32+#identity>budget then return nil,mouseoverStatus.byteLimit end
+    if not S.bindingsValid then return nil,mouseoverStatus.bindingUnavailable end
     local generation=currentHover(identity)
     local index,spec=H.stingSpec()
     local tile=index and S.tiles[index]
     local primary=tile and S.preferredMapping(tile.mappings)
     local M=S.managedSpells
     local binding=M and M.delivery("HUNTER",mouseoverFamily)
-    if not primary or not binding or binding.combatMouseoverKey~=mouseoverKey or binding.key==primary.key then return end
+    if not primary or not binding or binding.combatMouseoverKey~=mouseoverKey or binding.key==primary.key then return nil,mouseoverStatus.bindingUnavailable end
     local rank=S.boundSpellIDForMapping(tile,primary)
-    if binding.id~=rank then return end
+    if binding.id~=rank then return nil,mouseoverStatus.bindingUnavailable end
     local key=S.compactBindingCode(binding.key)
-    if key==0 then return end
+    if key==0 then return nil,mouseoverStatus.bindingUnavailable end
 
     local targetGeneration=S.auraGeneration
     local dead,attackable=read(UnitIsDeadOrGhost,"mouseover"),read(UnitCanAttack,"player","mouseover")
@@ -135,12 +153,12 @@ function H.mouseoverStingPacket(tick,budget)
             end
         end
     end
-    if mouseoverGUID()~=identity or generation~=hover.generation or targetGeneration~=S.auraGeneration then return end
+    if mouseoverGUID()~=identity or generation~=hover.generation or targetGeneration~=S.auraGeneration then return nil,mouseoverStatus.hoverChanged end
     local flags=tri(exists)+tri(dead)*4+tri(attackable)*16+tri(visible)*64+tri(sameAsTarget)*256+tri(enemyCombat)*1024+tri(aura)*4096+tri(inRange)*16384
     local packet=ns.wire.schemas.hunterMouseoverSting..S.bytes(S.setupSession,4)..S.bytes(tick,4)..S.bytes(targetGeneration,1)
         ..S.bytes(generation,4)..S.bytes(rank,4)..S.bytes(key,2)..S.bytes(use,1)..S.bytes(flags,2)
         ..S.bytes(tri(healthEnough)+tri(self)*4,1)..S.bytes(damage or 0,3)..S.bytes(#identity,1)..identity
-    return packet..S.bytes(S.adler32(packet),4)
+    return packet..S.bytes(S.adler32(packet),4),mouseoverStatus.packed
 end
 
 function H.nativeTile(index)
