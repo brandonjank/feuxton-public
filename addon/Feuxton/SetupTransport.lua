@@ -368,10 +368,11 @@ function S.denseStatePacket(now,tick)
             and wire.sourceSchema(classID,source.auraDiagnostics) then
             local available=2304-liveBytes-setupBytes
             local includeNames=preview==source.paladinPreview and available>=auraDiagnostics.namePackedSize
-            local ok,page=pcall(auraDiagnostics.packet,now,tick,includeNames)
+            local ok,page=pcall(auraDiagnostics.packet,now,tick,includeNames,available)
             if ok and page then
                 local chunk=sourceChunk(source.auraDiagnostics,0,packedSource(source.auraDiagnostics,page,classID))
-                if #chunk==auraDiagnostics.packedSize or includeNames and #chunk==auraDiagnostics.namePackedSize then auraChunk=chunk end
+                if #chunk<=available and (#chunk==auraDiagnostics.packedSize or #chunk==auraDiagnostics.stockPackedSize or
+                    includeNames and (#chunk==auraDiagnostics.namePackedSize or #chunk==auraDiagnostics.namedStockPackedSize)) then auraChunk=chunk end
             end
         end
     end

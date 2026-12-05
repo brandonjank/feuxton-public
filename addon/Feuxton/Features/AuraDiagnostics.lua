@@ -1,8 +1,8 @@
--- Optional local stock debuff geometry and native name display. Blizzard owns
+-- Optional local stock aura geometry and native debuff name display. Blizzard owns
 -- name text and visibility; addon Lua never reads either from the aura buttons.
 local _, ns = ...
 local S = ns.state
-local diagnostics = {packedSize = 21, namePackedSize = 29}
+local diagnostics = {packedSize = 21, namePackedSize = 29, stockPackedSize = 34, namedStockPackedSize = 42}
 ns.features.AuraDiagnostics = diagnostics
 local lastSampleAt, namePanel, nameContainer, namesActive, namesFailed
 local nameWidth, nameHeight, rowWidth, rowHeight, rowCount = 360, 96, 166, 14, 6
@@ -37,9 +37,12 @@ local function rectangle(frame, isSecret, allowHidden)
     return {left = left, bottom = bottom, right = right, top = top, scale = scale}
 end
 
-local function normalized(client, box, padding, isSecret)
-    if box.left < client.left or box.bottom < client.bottom or box.right > client.right or box.top > client.top then
-        return nil, "debuff layout is offscreen"
+local function normalized(client, box, padding, isSecret, edgeTolerance)
+    edgeTolerance = edgeTolerance or 0
+    if box.right <= client.left or box.top <= client.bottom or box.left >= client.right or box.bottom >= client.top or
+        box.left < client.left - edgeTolerance or box.bottom < client.bottom - edgeTolerance or
+        box.right > client.right + edgeTolerance or box.top > client.top + edgeTolerance then
+        return nil, "aura layout is offscreen"
     end
     local width, height = client.right - client.left, client.top - client.bottom
     if not finite(padding, isSecret) or not finite(width, isSecret) or not finite(height, isSecret) then
@@ -53,16 +56,14 @@ local function normalized(client, box, padding, isSecret)
     }
 end
 
-local function read(debuffFrame, uiParent, isSecret)
-    local client, clientIssue = rectangle(uiParent, isSecret)
-    if not client then return nil, "UIParent: " .. clientIssue end
-    local box, frameIssue = rectangle(debuffFrame, isSecret)
-    if not box then return nil, "DebuffFrame: " .. frameIssue end
+local function readFrame(auraFrame, client, isSecret, name, edgeTolerance)
+    local box, frameIssue = rectangle(auraFrame, isSecret)
+    if not box then return nil, name .. ": " .. frameIssue end
 
     -- Blizzard sizes the outer frame for the icon grid and duration labels.
     -- The inner AuraContainer can be just a 1x1 anchor. Use the union so layout
     -- coverage never depends on the anchor's dimensions or an individual aura.
-    local container = debuffFrame.AuraContainer
+    local container = auraFrame.AuraContainer
     if isSecret(container) then return nil, "AuraContainer restricted" end
     local artScale = box.scale
     if container ~= nil then
@@ -79,17 +80,26 @@ local function read(debuffFrame, uiParent, isSecret)
     end
     -- Stock border art is 40x40 over a 30x30 icon. Pad five scaled units on
     -- every side for any growth direction, clipping only this extra margin.
-    local bounds, issue = normalized(client, box, 5 * artScale, isSecret)
-    return bounds, issue, client
+    local bounds, issue = normalized(client, box, 5 * artScale, isSecret, edgeTolerance)
+    if not bounds then return nil, issue end
+    local iconWidth = math.floor(65535 * 30 * artScale / (client.right - client.left) + .5)
+    return bounds, nil, iconWidth >= 1 and iconWidth <= 65535 and iconWidth or nil
+end
+
+local function readGeometrySafely(method, ...)
+    local ok, result, issue, iconWidth = pcall(method, ...)
+    if not ok then return nil, "frame geometry API failed" end
+    return result, issue, iconWidth
 end
 
 -- Returns fractions in a full-client top-left capture, or nil with a reason.
 -- A visible layout may be empty, covered or modified by another addon.
 function diagnostics.readGeometry(debuffFrame, uiParent, isSecret)
     if type(isSecret) ~= "function" then return nil, "secrecy API unavailable" end
-    local ok, edges, issue, client = pcall(read, debuffFrame, uiParent, isSecret)
-    if not ok then return nil, "frame geometry API failed" end
-    return edges, issue, client
+    local client, issue = readGeometrySafely(rectangle, uiParent, isSecret)
+    if not client then return nil, "UIParent: " .. issue end
+    local edges, frameIssue, iconWidth = readGeometrySafely(readFrame, debuffFrame, client, isSecret, "DebuffFrame")
+    return edges, frameIssue, client, iconWidth
 end
 
 function diagnostics.enabled()
@@ -170,7 +180,11 @@ local function createNamePanel()
     hideNames()
 end
 
-local function renderNameBounds(client, stock)
+local function overlaps(a, b)
+    return b and a.left<b.right and a.right>b.left and a.top<b.bottom and a.bottom>b.top
+end
+
+local function renderNameBounds(client, debuffs, buffs)
     local locale=S.readableCall(GetLocale)
     if locale~="enUS" and locale~="enGB" then return nil end
     createNamePanel()
@@ -179,8 +193,7 @@ local function renderNameBounds(client, stock)
     if S.readableCall(S.hud.IsVisible,S.hud)~=true then hideNames();return nil end
     local box = rectangle(namePanel, S.isSecret, true)
     local bounds = box and normalized(client, box, 0, S.isSecret)
-    if not bounds or (bounds.left<stock.right and bounds.right>stock.left and
-        bounds.top<stock.bottom and bounds.bottom>stock.top) then hideNames();return nil end
+    if not bounds or overlaps(bounds, debuffs) or overlaps(bounds, buffs) then hideNames();return nil end
     if not namesActive then
         namesActive=true
         nameContainer:SetEnabled(true)
@@ -191,23 +204,38 @@ local function renderNameBounds(client, stock)
 end
 
 local function boundsBytes(edges)
+    if not edges then return string.rep("\0", 8) end
     local scale = 65535
     return S.bytes(math.floor(edges.left * scale), 2) .. S.bytes(math.floor(edges.top * scale), 2)
         .. S.bytes(math.ceil(edges.right * scale), 2) .. S.bytes(math.ceil(edges.bottom * scale), 2)
 end
 
-function diagnostics.packet(now, tick, includeNameBounds)
+function diagnostics.packet(now, tick, includeNameBounds, available)
     if not diagnostics.enabled() or not finite(now, S.isSecret) then return nil end
     if lastSampleAt and now >= lastSampleAt and now < lastSampleAt + .2 then return nil end
     lastSampleAt = now
-    local edges, _, client = diagnostics.readGeometry(DebuffFrame, UIParent, S.isSecret)
-    if not edges then hideNames();return nil end
+    local client = readGeometrySafely(rectangle, UIParent, S.isSecret)
+    if not client then hideNames();return nil end
+    local debuffs, _, debuffIcon = readGeometrySafely(readFrame, DebuffFrame, client, S.isSecret, "DebuffFrame")
+    local extendStock = available and available>=diagnostics.stockPackedSize and (not debuffs or debuffIcon)
+    local buffs, buffIcon
+    if extendStock then
+        -- The 1x1 stock anchor can end a few floating-point units beyond the
+        -- screen edge. Accept rounding only; normalize still clips the crop.
+        local edges, _, icon = readGeometrySafely(readFrame, BuffFrame, client, S.isSecret, "BuffFrame", .01)
+        if edges and icon then buffs, buffIcon = edges, icon end
+    end
+    if not debuffs and not buffs then hideNames();return nil end
 
-    local packet = ns.wire.schemas.auraDiagnostics .. S.bytes(S.setupSession, 4) .. S.bytes(tick, 4) .. boundsBytes(edges)
-    if includeNameBounds then
-        local ok, names=pcall(renderNameBounds,client,edges)
-        if ok and names then packet=packet..boundsBytes(names)
+    local packet = ns.wire.schemas.auraDiagnostics .. S.bytes(S.setupSession, 4) .. S.bytes(tick, 4) .. boundsBytes(debuffs)
+    local names
+    if includeNameBounds and (debuffs or available>=diagnostics.namedStockPackedSize) then
+        local ok, bounds = pcall(renderNameBounds, client, debuffs, buffs)
+        if ok and bounds then names=bounds;packet=packet..boundsBytes(names)
         elseif not ok then hideNames() end
+    elseif not debuffs then hideNames() end
+    if extendStock and (not names or available>=diagnostics.namedStockPackedSize) then
+        packet = packet .. string.char(0x42) .. boundsBytes(buffs) .. S.bytes(debuffIcon or 0, 2) .. S.bytes(buffIcon or 0, 2)
     end
     return packet .. S.bytes(S.adler32(packet), 4)
 end
