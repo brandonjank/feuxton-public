@@ -1,9 +1,9 @@
 {
     "schemaVersion":  1,
-    "addonVersion":  "1.162.0",
+    "addonVersion":  "1.165.0",
     "interfaceVersion":  16001,
     "contract":  "feuxton-dense-v91",
-    "sourceRevision":  "b4639c838046eda932d77344c616f266b4b281aa",
+    "sourceRevision":  "79bcdc12e9894ee67a2f33b791ca35365ad9e8f6",
     "files":  [
                   {
                       "path":  "Activity.lua",
@@ -182,8 +182,8 @@
                   },
                   {
                       "path":  "Features/RecipientTargeting.lua",
-                      "sha256":  "46AEFD414002351015BF456CC21E1A1B94C21A12F0317D8F395E1523F0B2CFD0",
-                      "size":  5032
+                      "sha256":  "BBBEB1D88710668FB365304BEBB1F9FC279632AEFB4EE2E511C3EFAA462783A8",
+                      "size":  5440
                   },
                   {
                       "path":  "Features/Rendering.lua",
@@ -212,12 +212,12 @@
                   },
                   {
                       "path":  "Feuxton.lua",
-                      "sha256":  "31E281C15C3DE592C641F0198F3E465DCF48BAF507737134FFC57AB7D821EDBE",
+                      "sha256":  "0A6F9207CA06303B34CC5A96E2CD66900DCB239F68AEAA7E07DBFDA654C918F5",
                       "size":  6298
                   },
                   {
                       "path":  "Feuxton.toc",
-                      "sha256":  "E5372A93EE7AB0D17149653A7F752AA2E18CD70016C76719A29F5BD0614FCD9A",
+                      "sha256":  "AF8D0D532C1296281EB9280AE77427FDB99F4544BD15636AC177271E8EADC77A",
                       "size":  1413
                   },
                   {
@@ -292,8 +292,8 @@
                   },
                   {
                       "path":  "WireMetadata.lua",
-                      "sha256":  "E93A043D95316EC76736E95D549489F6C98AC45590B98DE9663A629D1170B338",
-                      "size":  6507
+                      "sha256":  "242E6F698053319B275A27585C6583543D984EA561DBCAA76EE03F86572917A7",
+                      "size":  6321
                   }
               ]
 }
