@@ -1,9 +1,9 @@
 {
     "schemaVersion":  1,
-    "addonVersion":  "1.165.0",
+    "addonVersion":  "1.166.0",
     "interfaceVersion":  16001,
     "contract":  "feuxton-dense-v91",
-    "sourceRevision":  "79bcdc12e9894ee67a2f33b791ca35365ad9e8f6",
+    "sourceRevision":  "bfb9fa1591c18afa98bf7f04d112fd45b63de4e1",
     "files":  [
                   {
                       "path":  "Activity.lua",
@@ -22,8 +22,8 @@
                   },
                   {
                       "path":  "Classes/Hunter.lua",
-                      "sha256":  "9C6BC3E0F2B00821C1F233D56E491914F21451B376DE81CD9FA25DF274131C63",
-                      "size":  8950
+                      "sha256":  "0D44CAD64B47C7B8362C3DE698F9474C64A4014037D58CC0777DEC2DF903CB32",
+                      "size":  9445
                   },
                   {
                       "path":  "Classes/Mage.lua",
@@ -212,12 +212,12 @@
                   },
                   {
                       "path":  "Feuxton.lua",
-                      "sha256":  "0A6F9207CA06303B34CC5A96E2CD66900DCB239F68AEAA7E07DBFDA654C918F5",
+                      "sha256":  "554F59B299CA4074836185BBB452347E327594819AD3C38AA91FC8B71763C206",
                       "size":  6298
                   },
                   {
                       "path":  "Feuxton.toc",
-                      "sha256":  "AF8D0D532C1296281EB9280AE77427FDB99F4544BD15636AC177271E8EADC77A",
+                      "sha256":  "D513D49017028207916664D38D322806AD967DD83AF38B9A0F53B487772BDC2E",
                       "size":  1413
                   },
                   {
@@ -267,8 +267,8 @@
                   },
                   {
                       "path":  "SetupTransport.lua",
-                      "sha256":  "F38261F4B2657B24E9A917B598B53A8FE6FA4BCE9E033903CC1DCA3FDAE021CC",
-                      "size":  55165
+                      "sha256":  "435EF293A49306A83B1DEFA4154D2414B1AEBF6BB285DCC43872B18BD62BA5F2",
+                      "size":  55475
                   },
                   {
                       "path":  "SpellCatalog.lua",
@@ -292,8 +292,8 @@
                   },
                   {
                       "path":  "WireMetadata.lua",
-                      "sha256":  "242E6F698053319B275A27585C6583543D984EA561DBCAA76EE03F86572917A7",
-                      "size":  6321
+                      "sha256":  "4FADA50FFA7A34B9C5649488C9478E4060850A1FE3D263F9FA0AADE94626B336",
+                      "size":  6413
                   }
               ]
 }
