@@ -754,7 +754,7 @@ end
 
 function S.recordNativeSignalError(state,reason,visible)
     local restricted=S.isSecret(reason)
-    if not restricted and reason==nil then if visible then ns.rendering.clearText(state.errorText) end;return end
+    if not restricted and reason==nil then return end
     local message="Native signals error unavailable"
     if not restricted and type(reason)=="string" then
         message=reason:gsub("[%z\1-\31\127]"," ")
@@ -762,7 +762,7 @@ function S.recordNativeSignalError(state,reason,visible)
         message=message:sub(1,256)
         if message=="" then message="Native signals error unavailable" end
     end
-    if visible then state.lastError=message;pcall(state.errorText.SetText,state.errorText,"Signals: "..message:sub(1,110))
+    if visible then state.lastError=message
     else state.lastAuraError=message end
     -- Only public bounded error text and a counter persist. No timing,
     -- spell/aura value, object or secret reason is stored here.

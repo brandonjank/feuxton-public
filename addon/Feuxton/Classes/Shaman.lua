@@ -1,6 +1,6 @@
 -- Adaptive Shaman catalog and SHS1 class packet. No rotation or input here.
 local _,ns=...
-local H={denseBridgeLayout={key="shaman-slim-v1",gauges=78,units=78,unitHeight=20,activity=14,headerActivity=true,resources=78,setup=98,grid=98,roster=98,coreStamp=108,targetStamp=122,marker={.25,.5,1}}}
+local H={denseBridgeLayout={key="shaman-slim-v1",gridPitch=1,gauges=78,units=78,unitHeight=20,activity=14,headerActivity=true,resources=78,setup=98,grid=98,roster=98,coreStamp=108,targetStamp=122,marker={64/255,60/255,1}}}
 ns.classes.SHAMAN=H
 H.specs=ns.spellCatalog.SHAMAN.specs
 function H.initializePreview()

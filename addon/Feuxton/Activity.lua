@@ -13,10 +13,11 @@ do
         local packed=profile and profile.headerActivity
         if packed then bg:Hide();panel:SetHeight(12) else bg:Show();panel:SetHeight(40) end
         local function point(widget,x,y) widget:ClearAllPoints();widget:SetPoint("TOPLEFT",panel,"TOPLEFT",x,-y) end
-        for i,dot in ipairs(S.activityDots or {}) do if packed then point(dot,340+(i-1)*12,4) end end
+        local narrow=profile and profile.width==500
+        for i,dot in ipairs(S.activityDots or {}) do if packed then point(dot,narrow and 316+(i-1)*10 or 340+(i-1)*12,4) end end
         if packed then
-            for i,dot in ipairs(S.activityMovementMarkers) do point(dot,540+(i-1)*6,4) end
-            point(S.activityMovement,552,4)
+            for i,dot in ipairs(S.activityMovementMarkers) do point(dot,(narrow and 468 or 540)+(i-1)*6,4) end
+            point(S.activityMovement,narrow and 480 or 552,4)
         end
     end
     for i,color in ipairs({{1,1,0},{0,1,1},{1,0,1}}) do

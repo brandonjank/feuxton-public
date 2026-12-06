@@ -39,6 +39,7 @@ end
 -- independently stamped; it cannot invalidate the selected-target HHE2 lane.
 -- Restricted range, cooldown and cast flags only reach native color APIs.
 local extra
+local extraAnchorY=52
 local function extraState()
     if extra then return extra end
     local S=ns.state;local panel=S.paladinNativePanel
@@ -46,12 +47,12 @@ local function extraState()
     local R=ns.features.RangeTracking
     extra={identity=nil,generation=0,sequence=0,active=nil,channel=nil,cells={},stamp={}}
     for i=1,11 do
-        local p=panel:CreateTexture(nil,"OVERLAY");p:SetSize(4,4);p:SetPoint("TOPLEFT",20+(i-1)*6,-24);R.initialize(p,1,.65,0,1);extra.cells[i]=p
+        local p=panel:CreateTexture(nil,"OVERLAY");p:SetSize(4,4);p:SetPoint("TOPLEFT",20+(i-1)*6,-extraAnchorY);R.initialize(p,1,.65,0,1);extra.cells[i]=p
     end
-    for i=1,4 do local p=panel:CreateTexture(nil,"OVERLAY");p:SetSize(4,4);p:SetPoint("TOPLEFT",92+(i-1)*6,-24);R.initialize(p,1,.65,0,1);extra.stamp[i]=p end
+    for i=1,4 do local p=panel:CreateTexture(nil,"OVERLAY");p:SetSize(4,4);p:SetPoint("TOPLEFT",92+(i-1)*6,-extraAnchorY);R.initialize(p,1,.65,0,1);extra.stamp[i]=p end
     extra.auraSignals={}
     for i,x in ipairs({86,116}) do
-        local p=panel:CreateTexture(nil,"OVERLAY");p:SetSize(4,4);p:SetPoint("TOPLEFT",x,-24);R.initialize(p,0,.25,1,1);extra.auraSignals[i]=p
+        local p=panel:CreateTexture(nil,"OVERLAY");p:SetSize(4,4);p:SetPoint("TOPLEFT",x,-extraAnchorY);R.initialize(p,0,.25,1,1);extra.auraSignals[i]=p
     end
     local frame=CreateFrame("Frame",nil,panel)
     for _,event in ipairs({"UPDATE_MOUSEOVER_UNIT","UNIT_SPELLCAST_START","UNIT_SPELLCAST_STOP","UNIT_SPELLCAST_FAILED","UNIT_SPELLCAST_INTERRUPTED","UNIT_SPELLCAST_CHANNEL_START","UNIT_SPELLCAST_CHANNEL_STOP"}) do pcall(frame.RegisterEvent,frame,event) end
@@ -79,7 +80,7 @@ local function extraNativeAuras(state)
                 local container=CreateFrame("AuraContainer",nil,S.paladinNativePanel,"CustomAuraContainerTemplate");containers[i]=container;container:SetAllPoints(S.paladinNativePanel)
                 local ids={[spec.id]=true};if spec.id==11196 then ids[1305047]=true end
                 container:AddAuraSlot("feuxton.interrupt."..spec.id,spec.filter,{candidateFilters={includeSpellIDs=ids},initializeFrame=function(button)
-                    button:SetSize(4,4);button:SetPoint("TOPLEFT",container,"TOPLEFT",spec.x,-24);button:EnableMouse(false)
+                    button:SetSize(4,4);button:SetPoint("TOPLEFT",container,"TOPLEFT",spec.x,-extraAnchorY);button:EnableMouse(false)
                     local icon=button:CreateTexture(nil,"ARTWORK");icon:SetAllPoints(button);button:SetIcon(icon)
                     local signal=button:CreateTexture(nil,"OVERLAY");signal:SetAllPoints(button);signal:SetColorTexture(0,1,0,1)
                 end})
@@ -106,10 +107,13 @@ local function extraPublicAura(unit,id,name,filter)
     return {status="observed",value=true}
 end
 local function extraHoverClock(state,current,channel)
-    -- The FHS3 row's left gutter is unused telemetry space. Its existing
-    -- calibration font owns recognition; the separate HHK2 stamp owns unit/time.
+    -- The compact aura row has no spare lane. Keep the FHS3 calibration and
+    -- frame ownership while rendering this independently stamped HHK2 clock
+    -- alongside the native Paladin observations.
     local footer=ns.nativeSignals
-    if not state.hoverTimer and footer and footer.frame then state.hoverTimer=ns.rendering.numberFont(footer.frame,8,footer.auraRow,70,18) end
+    if not state.hoverTimer and footer and footer.frame then
+        state.hoverTimer=ns.rendering.numberFont(ns.state.paladinNativePanel,272,50,70,18)
+    end
     if not state.hoverTimer then return {status=0,value=0},false end
     local getter=channel==true and UnitChannelDuration or UnitCastingDuration
     return ns.rendering.nativeTimer(state.hoverTimer,getter,"mouseover",current==true and type(channel)=="boolean")

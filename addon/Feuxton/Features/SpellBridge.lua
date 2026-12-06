@@ -102,16 +102,19 @@ function B.stackCount(unit,name,maximum,firstIndex)
     end
     return 255
 end
-function B.tileOrigin(index)
-    return 12+(index-1)%18*36,4+math.floor((index-1)/18)*24
+function B.tileOrigin(index,columns)
+    columns=columns or 18
+    return 12+(index-1)%columns*36,4+math.floor((index-1)/columns)*24
 end
-function B.create(parent,specs,withManaCost)
+function B.create(parent,specs,withManaCost,geometry)
     local S=ns.state;local panel=CreateFrame("Frame",nil,parent)
-    panel:SetSize(668,4+math.ceil(#specs/18)*24);panel:SetPoint("TOPLEFT",0,-26)
-    local result={panel=panel,tiles={},stamp={},verifiedAuras={}}
-    for i=1,4 do local dot=panel:CreateTexture(nil,"OVERLAY");dot:SetSize(4,4);dot:SetPoint("TOPLEFT",626+(i-1)*6,0);result.stamp[i]=dot end
+    local columns=geometry and geometry.columns or 18
+    local stampX=geometry and geometry.stampX or 626
+    panel:SetSize(geometry and geometry.width or 668,4+math.ceil(#specs/columns)*24);panel:SetPoint("TOPLEFT",0,-26)
+    local result={panel=panel,columns=columns,tiles={},stamp={},verifiedAuras={}}
+    for i=1,4 do local dot=panel:CreateTexture(nil,"OVERLAY");dot:SetSize(4,4);dot:SetPoint("TOPLEFT",stampX+(i-1)*6,0);result.stamp[i]=dot end
     for i,spec in ipairs(specs) do
-        local tile={};local x,y=B.tileOrigin(i)
+        local tile={};local x,y=B.tileOrigin(i,columns)
         tile.icon=panel:CreateTexture(nil,"ARTWORK");tile.icon:SetSize(16,16);tile.icon:SetPoint("TOPLEFT",x,-y)
         tile.dial=panel:CreateTexture(nil,"BACKGROUND");tile.dial:SetSize(16,16);tile.dial:SetPoint("TOPLEFT",x+18,-y)
         tile.cooldown=CreateFrame("Cooldown",nil,panel,"CooldownFrameTemplate");tile.cooldown:SetAllPoints(tile.dial);tile.cooldown:SetDrawEdge(false);tile.cooldown:SetDrawSwipe(true);tile.cooldown:SetSwipeColor(0,0,0,1);tile.cooldown:SetHideCountdownNumbers(true)
@@ -214,7 +217,7 @@ function B.auras(bridge,specs,readings,observeAura)
                 for _,known in ipairs(S.setupKnownSpells or {}) do if known.name==(spec.auraName or spec.name) then ids[known.id]=true end end
                 if actual then ids[actual]=true;certified[i]=true end
                 for _,id in ipairs(candidates(spec)) do ids[id]=true end
-                local x,y=B.tileOrigin(i);x,y=spec.auraX or x,spec.auraY or y+16
+                local x,y=B.tileOrigin(i,bridge.columns);x,y=spec.auraX or x,spec.auraY or y+16
                 -- An unresolved alias must not create an empty filter that
                 -- the client could interpret as matching every aura.
                 local signalIndex

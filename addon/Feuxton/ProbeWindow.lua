@@ -6,14 +6,15 @@ local R = ns.rendering
 
 -- Production dense cells share the public envelope; private values remain native.
 function ns.initializeDenseBridge()
-    local bridge={enabled=false,tick=0,errors={}};S.denseBridge=bridge
+    local bridge={enabled=false,tick=0,errors={},pitch=3};S.denseBridge=bridge
     local frame=CreateFrame("Frame",nil,S.hud);bridge.frame=frame
     frame:SetSize(400,28);frame:SetPoint("TOPLEFT",S.hud,"TOPLEFT",0,-138)
     local bg=frame:CreateTexture(nil,"BACKGROUND");bg:SetAllPoints();bg:SetColorTexture(0,0,0,1)
     local function patch(parent,x,y)
         local p=parent:CreateTexture(nil,"OVERLAY");p:SetSize(3,3);p:SetPoint("TOPLEFT",x,-y);return p
     end
-    for value=0,255 do local p=patch(frame,8+value%128*3,math.floor(value/128)*3);local c=value/255;p:SetColorTexture(c,c,c,1) end
+    local palette={}
+    for value=0,255 do local p=patch(frame,8+value%128*3,math.floor(value/128)*3);local c=value/255;p:SetColorTexture(c,c,c,1);palette[value+1]=p end
     bridge.stateCells={}
     bridge.paintStates=setmetatable({}, {__mode="k"})
     local initialPaint={colors={},blocks={},extent=0}
@@ -54,10 +55,29 @@ function ns.initializeDenseBridge()
         bridge.profile=profile
         local function point(p,x,y) p:ClearAllPoints();p:SetPoint("TOPLEFT",S.hud,"TOPLEFT",x,-y) end
         point(frame,0,profile.grid)
+        local pitch=profile.gridPitch or (profile.width==500 and 2 or 3)
+        local offset=pitch==1 and 4 or pitch==2 and 6 or 10
+        if bridge.pitch~=pitch then
+            frame:SetSize(16+128*pitch,offset+6*pitch)
+            local function arrange(cells,top)
+                for i,cell in ipairs(cells) do
+                    local index=i-1
+                    cell:ClearAllPoints()
+                    cell:SetPoint("TOPLEFT",frame,"TOPLEFT",8+index%128*pitch,-top-math.floor(index/128)*pitch)
+                    cell:SetSize(pitch,pitch)
+                end
+            end
+            arrange(palette,0);arrange(bridge.stateCells,offset)
+            bridge.pitch=pitch
+        end
         for i,p in ipairs(bridge.coreStamp) do point(p,profile.coreStamp+(i-1)*6,18) end
         point(S.denseTargetStamp,profile.targetStamp,18)
         for i,p in ipairs(bridge.guideStamp) do point(p,(profile.guideStamp or 156)+(i-1)*6,18) end
-        for i,cells in ipairs(bridge.rosterStamps) do for j,p in ipairs(cells) do point(p,506+((i-1)%2)*132+(j-1)*4,profile.roster+math.floor((i-1)/2)*10) end end
+        local columns=profile.rosterColumns or 2
+        for i,cells in ipairs(bridge.rosterStamps) do
+            local x=(profile.rosterX or 408)+((i-1)%columns)*(profile.rosterPitch or 132)
+            for j,p in ipairs(cells) do point(p,x+98+(j-1)*4,profile.roster+math.floor((i-1)/columns)*10) end
+        end
     end
     local function stamp(cells,packet)
         local n=packet and #packet or 0
@@ -117,8 +137,8 @@ end
 -- Production native-number footer. Restricted numbers go only to native text,
 -- never into readable RGB metadata. Historical FHL1 lives in test support.
 do
-    -- Exact maxima of the current bounded wire schemas. Keep the 328-column
-    -- raster and reader capacity; do not allocate textures for impossible tail
+    -- Exact maxima of the current bounded wire schemas. Keep the reader
+    -- capacity; do not allocate textures for impossible tail
     -- bytes. A schema extension must deliberately update these bounds.
     local nativeVitalsMaximumBytes=24+9*(6+64+5*5)+(15+42*4)+4
     local nativeSignalsMaximumBytes=78+5*(11+80)+18+3*12+4
@@ -143,6 +163,25 @@ do
     local clearText=R.clearText
     local nativeNumber=R.nativeNumber
     local font=R.numberFont
+    local function footerWidth(profile)
+        if not profile then
+            profile=S.currentBridgeProfile
+            if not profile then
+                local group=ns.features.GroupContext
+                local class=group.text(group.read(UnitClass,2,"player"),16)
+                profile=ns.bridgeLayouts and ns.bridgeLayouts[class]
+                if not profile then
+                    local owner=ns.classes and ns.classes[class]
+                    profile=owner and owner.denseBridgeLayout
+                end
+            end
+        end
+        return profile and profile.width==500 and 500 or 668
+    end
+    local function place(region,parent,x,y,width,height)
+        region:ClearAllPoints();region:SetPoint("TOPLEFT",parent,"TOPLEFT",x,-y)
+        region:SetSize(width,height)
+    end
 
     -- Production health/power footer. Public metadata names the completed HHD3
     -- frame; native glyphs are assigned before the metadata/checksum commit.
@@ -161,30 +200,59 @@ do
         for i=at,at+count-1 do local byte=string.byte(packet,i);if byte==nil then return nil end;value=value+byte*factor;factor=factor*256 end
         return value
     end
-    local function productionState()
+    local function placeVitalsRow(frame,row,index,columns)
+        local first,last=(index-1)*5,index*5-1
+        local firstLine=math.floor(first/columns)
+        local split=math.min(last,(firstLine+1)*columns-1)
+        for col,text in ipairs(row.fields) do
+            local flat=first+col-1
+            place(text,frame,10+flat%columns*72,4+math.floor(flat/columns)*13,72,13)
+        end
+        place(row.backings[1],frame,10+first%columns*72,4+firstLine*13,(split-first+1)*72,13)
+        row.wraps=split<last
+        if row.wraps then place(row.backings[2],frame,10,4+(firstLine+1)*13,(last-split)*72,13) end
+    end
+    local function setVitalsBacking(row,visible)
+        if row.backingVisible==visible then return end
+        if visible then
+            row.backings[1]:Show()
+            if row.wraps then row.backings[2]:Show() end
+        else
+            for _,back in ipairs(row.backings) do back:Hide() end
+        end
+        row.backingVisible=visible
+    end
+    local function productionState(profile)
         if ns.productionVitals then return ns.productionVitals end
-        local state={enabled=false,rows={},cells={},colors={},blocks={},stamp={},paintedCells=0,maximumPacketBytes=nativeVitalsMaximumBytes}
+        local width=footerWidth(profile)
+        local columns=width==500 and 6 or 9
+        local metadataColumns=width==500 and 244 or 328
+        local state={enabled=false,rows={},cells={},colors={},blocks={},stamp={},paintedCells=0,maximumPacketBytes=nativeVitalsMaximumBytes,width=width}
         local frame=CreateFrame("Frame",nil,S.hud);state.frame=frame
-        frame:SetSize(668,nativeVitalsHeight);frame:EnableMouse(false)
-        local back=frame:CreateTexture(nil,"BACKGROUND");back:SetAllPoints();back:SetColorTexture(0,0,0,1)
+        frame:SetSize(width,width==500 and 110 or nativeVitalsHeight);frame:EnableMouse(false)
         local header=CreateFrame("Frame",nil,S.hud);state.header=header
-        header:SetSize(668,20);header:SetPoint("TOPLEFT",S.hud,"TOPLEFT",0,0);header:EnableMouse(false)
+        header:SetSize(width,20);header:SetPoint("TOPLEFT",S.hud,"TOPLEFT",0,0);header:EnableMouse(false)
         local function patch(parent,x,y,width,height)
             local cell=parent:CreateTexture(nil,"ARTWORK");cell:SetSize(width,height);cell:SetPoint("TOPLEFT",x,-y)
             cell:SetColorTexture(1,1,1,1);cell:SetVertexColor(0,0,0,1);return cell
         end
-        for index=0,nativeVitalsCellCount-1 do state.cells[index+1]=patch(frame,6+(index%328)*2,math.floor(index/328)*2,2,2);state.colors[index+1]=0 end
+        for index=0,nativeVitalsCellCount-1 do state.cells[index+1]=patch(frame,6+(index%metadataColumns)*2,math.floor(index/metadataColumns)*2,2,2);state.colors[index+1]=0 end
         -- Vitals and timing use these same-image digit references. Their
         -- independent commit stamps still certify only their own packets.
         for digit=0,9 do font(header,176+digit*11,1,10,18):SetFormattedText("%d",digit) end
         font(header,286,1,8,18):SetText(".")
         state.stamp[1]=patch(header,294,8,4,4);state.stamp[2]=patch(header,298,8,4,4)
         for index,unit in ipairs(productionUnits) do
-            local row={unit=unit,fields={}};state.rows[index]=row
-            for col=1,5 do
-                local flat=(index-1)*5+col-1
-                row.fields[col]=font(frame,10+flat%9*72,4+math.floor(flat/9)*13,72,13)
+            local row={unit=unit,fields={},backings={}};state.rows[index]=row
+            for part=1,2 do
+                local back=frame:CreateTexture(nil,"BACKGROUND");back:SetColorTexture(0,0,0,1)
+                row.backings[part]=back
             end
+            for col=1,5 do
+                row.fields[col]=font(frame,0,0,72,13)
+            end
+            placeVitalsRow(frame,row,index,columns)
+            setVitalsBacking(row,false)
         end
         frame:Hide();header:Hide();ns.productionVitals=state;return state
     end
@@ -194,18 +262,34 @@ do
         -- Invalidate the visible commit before attempting any other cleanup.
         for _,stamp in ipairs(state.stamp) do pcall(stamp.SetVertexColor,stamp,0,0,0,1) end
         for _,cell in ipairs(state.cells) do pcall(cell.SetVertexColor,cell,0,0,0,1) end
-        for _,row in ipairs(state.rows) do for _,text in ipairs(row.fields) do clearText(text) end end
+        for _,row in ipairs(state.rows) do
+            for _,text in ipairs(row.fields) do clearText(text) end
+            setVitalsBacking(row,false)
+        end
         -- A native setter can mutate and then fail. Force a complete repaint on
         -- recovery rather than trusting any cached successful color/block.
         state.colors={};state.blocks={};state.extent=0;state.paintedCells=0
     end
     function ns.configureProductionVitals(profile)
-        if not profile or number(profile.nativeVitalsTop,65535)==nil or profile.nativeVitalsHeight~=nativeVitalsHeight then
+        local width=footerWidth(profile)
+        local height=width==500 and 110 or nativeVitalsHeight
+        if not profile or number(profile.nativeVitalsTop,65535)==nil or profile.nativeVitalsHeight~=height then
             local state=ns.productionVitals
             if state then state.enabled=false;ns.clearProductionVitals();state.frame:Hide();state.header:Hide() end
             return
         end
-        local state=productionState();state.enabled=false;ns.clearProductionVitals()
+        local state=productionState(profile);state.enabled=false;ns.clearProductionVitals()
+        if state.width~=width then
+            local columns=width==500 and 6 or 9
+            local metadataColumns=width==500 and 244 or 328
+            for index,cell in ipairs(state.cells) do
+                local flat=index-1
+                place(cell,state.frame,6+flat%metadataColumns*2,math.floor(flat/metadataColumns)*2,2,2)
+            end
+            for index,row in ipairs(state.rows) do placeVitalsRow(state.frame,row,index,columns) end
+            state.width=width
+        end
+        state.frame:SetSize(width,height);state.header:SetSize(width,20)
         state.frame:ClearAllPoints();state.frame:SetPoint("TOPLEFT",S.hud,"TOPLEFT",0,-profile.nativeVitalsTop)
         state.enabled=true;state.frame:Show();state.header:Show()
     end
@@ -268,6 +352,9 @@ do
                 guid="";identityKind=0;powerType=nil;mask=0
                 for col,text in ipairs(row.fields) do clearText(text);values[col]={status=0,value=0} end
             end
+            -- Back only the cells carrying native numbers. Empty unit slots
+            -- leave the world visible, with the same fixed read coordinates.
+            setVitalsBacking(row,mask~=0)
             local parts={S.bytes(index,1),S.bytes(flags,1),S.bytes(powerType or 255,1),S.bytes(identityKind,1),S.bytes(#guid,1),guid,S.bytes(mask,1)}
             for _,value in ipairs(values) do parts[#parts+1]=S.bytes(value.status,1)..S.bytes(value.value,4) end
             rows[#rows+1]=table.concat(parts)
@@ -310,25 +397,28 @@ do
     local signalFilters={HELPFUL=1,HARMFUL=2,["HELPFUL|PLAYER"]=3,["HARMFUL|PLAYER"]=4}
     ns.nativeSignalsHeight=40
     local clockRow,auraRow=3,21
-    local function signalState()
+    local function signalState(profile)
         if ns.nativeSignals then return ns.nativeSignals end
-        local state={enabled=false,entries={},byKey={},revision=0,page=-1,cells={},colors={},blocks={},stamp={},fast={},paintedCells=0,cooldownIDs={},cooldownRevision=0,cooldownSignature="",cooldownTexts={},maximumPacketBytes=nativeSignalsMaximumBytes}
-        local frame=CreateFrame("Frame",nil,S.hud);state.frame=frame;state.auraRow=auraRow;frame:SetSize(668,ns.nativeSignalsHeight);frame:EnableMouse(false)
+        -- Aura descendants cannot be reanchored after native adoption. Choose
+        -- the stable class width before the first aura can attach, including
+        -- when diagnostics are initially disabled.
+        local width=footerWidth(profile)
+        local clockWidth=width==500 and 52 or 72
+        local metadataColumns=width==500 and 244 or 328
+        local state={enabled=false,entries={},byKey={},revision=0,page=-1,cells={},colors={},blocks={},stamp={},fast={},paintedCells=0,cooldownIDs={},cooldownRevision=0,cooldownSignature="",cooldownTexts={},maximumPacketBytes=nativeSignalsMaximumBytes,width=width}
+        local frame=CreateFrame("Frame",nil,S.hud);state.frame=frame;state.auraRow=auraRow;frame:SetSize(width,ns.nativeSignalsHeight);frame:EnableMouse(false)
         local back=frame:CreateTexture(nil,"BACKGROUND");back:SetAllPoints();back:SetColorTexture(0,0,0,1)
         local function patch(x,y,w,h,parent)
             local p=(parent or frame):CreateTexture(nil,"ARTWORK");p:SetSize(w,h);p:SetPoint("TOPLEFT",x,-y);p:SetColorTexture(1,1,1,1);p:SetVertexColor(0,0,0,1);return p
         end
-        for index=0,nativeSignalsCellCount-1 do state.cells[index+1]=patch(6+index%328*2,math.floor(index/328)*2,2,2);state.colors[index+1]=0 end
+        for index=0,nativeSignalsCellCount-1 do state.cells[index+1]=patch(6+index%metadataColumns*2,math.floor(index/metadataColumns)*2,2,2);state.colors[index+1]=0 end
         state.stamp[1]=patch(306,8,4,4,S.hud);state.stamp[2]=patch(310,8,4,4,S.hud)
         -- The nine clocks share one row and use the vitals digit calibration.
         -- The timing packet still publishes its own independent checksum stamp.
-        state.gcdText=font(frame,10+8*72,clockRow,72,18)
-        state.gcdEligibility=patch(660,4,4,4);state.gcdEligibility:SetVertexColor(1,.65,0,1)
-        for i=1,5 do state.fast[i]=font(frame,10+(i-1)*72,clockRow,72,18) end
-        for i=1,3 do state.cooldownTexts[i]=font(frame,10+(4+i)*72,clockRow,72,18);state.cooldownTexts[i]:Show() end
-        -- Ordinary diagnostic text only; never adopted by an aura button or
-        -- used as a native data field. It remains readable after invalidation.
-        state.errorText=font(frame,8,auraRow,652,18)
+        state.gcdText=font(frame,10+8*clockWidth,clockRow,clockWidth,18)
+        state.gcdEligibility=patch(width==500 and 486 or 660,4,4,4);state.gcdEligibility:SetVertexColor(1,.65,0,1)
+        for i=1,5 do state.fast[i]=font(frame,10+(i-1)*clockWidth,clockRow,clockWidth,18) end
+        for i=1,3 do state.cooldownTexts[i]=font(frame,10+(4+i)*clockWidth,clockRow,clockWidth,18);state.cooldownTexts[i]:Show() end
         frame:Hide();ns.nativeSignals=state;return state
     end
     local function hideSignalWrappers(state,strict)
@@ -415,7 +505,8 @@ do
         if not profile or profile.extendedSignals~=true or number(profile.nativeSignalsTop,65535)==nil then
             local state=ns.nativeSignals;if state then state.enabled=false;ns.clearNativeSignals();state.frame:Hide() end;return
         end
-        local state=signalState();state.enabled=false;ns.clearNativeSignals()
+        local state=signalState(profile);state.enabled=false;ns.clearNativeSignals()
+        assert(state.width==footerWidth(profile),"Native aura geometry cannot change after allocation")
         state.frame:ClearAllPoints();state.frame:SetPoint("TOPLEFT",S.hud,"TOPLEFT",0,-profile.nativeSignalsTop)
         state.page=-1;state.enabled=true;state.frame:Show()
     end
@@ -452,15 +543,16 @@ do
         if not entry or not entry.active or query(InCombatLockdown)~=false then return false end
         state.auraVisibilityCertified=false;state.auraVisiblePage=nil
         local ok,err=pcall(function()
-            local x=80+(entry.index-1)%5*112
+            local narrow=state.width==500
+            local slot=(entry.index-1)%5
+            local x=(narrow and 8 or 80)+slot*(narrow and 96 or 112)
             -- These ordinary wrappers/fonts must remain descendants of the
             -- AuraButton. Their anchors never change after native adoption.
             local wrapper=CreateFrame("Frame",nil,button);entry.wrapper=wrapper
-            wrapper:SetSize(112,18);wrapper:SetPoint("TOPLEFT",state.frame,"TOPLEFT",x,-auraRow);wrapper:SetAlpha(0);wrapper:EnableMouse(false)
-            local slot=(entry.index-1)%5
+            wrapper:SetSize(narrow and 96 or 112,18);wrapper:SetPoint("TOPLEFT",state.frame,"TOPLEFT",x,-auraRow);wrapper:SetAlpha(0);wrapper:EnableMouse(false)
             local presence=wrapper:CreateTexture(nil,"OVERLAY");presence:SetSize(4,4)
-            presence:SetPoint("TOPLEFT",644+slot%2*6-x,-2-math.floor(slot/2)*6);presence:SetColorTexture(0,1,0,1)
-            entry.duration=font(wrapper,0,0,80,18);entry.stacks=font(wrapper,80,0,32,18)
+            presence:SetPoint("TOPLEFT",narrow and 92 or 644+slot%2*6-x,narrow and -2 or -2-math.floor(slot/2)*6);presence:SetColorTexture(0,1,0,1)
+            entry.duration=font(wrapper,0,0,narrow and 56 or 80,18);entry.stacks=font(wrapper,narrow and 56 or 80,0,narrow and 36 or 32,18)
             local durationOK=pcall(function()button:SetDurationText(entry.duration,{textFormatter=numberFormatter("%.1f")})end)
             local countOK=pcall(function()button:SetApplicationCount(entry.stacks,{formatter=numberFormatter("%.0f")})end)
             entry.assigned=(durationOK and 1 or 0)+(countOK and 2 or 0)
@@ -635,7 +727,7 @@ do
         paintProduction(state,packet)
         local a,b,c,d=string.byte(packet,#packet-3,#packet)
         state.stamp[1]:SetVertexColor(a/255,b/255,c/255,1);state.stamp[2]:SetVertexColor(d/255,0,0,1)
-        state.packet=packet;state.tick=tick;state.lastError=nil;clearText(state.errorText)
+        state.packet=packet;state.tick=tick;state.lastError=nil
     end
 
 

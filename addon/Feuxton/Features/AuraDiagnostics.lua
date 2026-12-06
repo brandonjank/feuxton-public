@@ -4,7 +4,7 @@ local _, ns = ...
 local S = ns.state
 local diagnostics = {packedSize = 21, namePackedSize = 29, stockPackedSize = 34, namedStockPackedSize = 42}
 ns.features.AuraDiagnostics = diagnostics
-local lastSampleAt, namePanel, nameContainer, namesActive, namesFailed
+local lastSampleAt, namePanel, nameContainer, nameReferences, namesActive, namesFailed
 local nameWidth, nameHeight, rowWidth, rowHeight, rowCount = 360, 96, 166, 14, 6
 local nameLeft, referenceLeft, nameTop = 6, 186, 8
 
@@ -121,39 +121,46 @@ local function hideNames()
         pcall(nameContainer.SetEnabled,nameContainer,false)
     end
     if namePanel then pcall(namePanel.Hide, namePanel) end
+    if nameReferences then pcall(nameReferences.Hide, nameReferences) end
 end
 
 local function createNamePanel()
     if namePanel or namesFailed or not S.hud or S.readableCall(InCombatLockdown) ~= false then return end
     local ok = pcall(function()
+        local profile=S.currentBridgeProfile
+        local compact=profile and profile.narrowPaladin
+        local width,height=compact and 500 or nameWidth,compact and rowHeight or nameHeight
+        local cellWidth=compact and 82 or rowWidth
+        local cellsAcross=compact and rowCount or 1
         namePanel = CreateFrame("Frame",nil,S.hud)
-        namePanel:SetPoint("TOPLEFT",S.hud,"BOTTOMLEFT",0,-4)
-        namePanel:SetSize(nameWidth,nameHeight)
+        if compact then namePanel:SetPoint("TOPLEFT",S.hud,"TOPLEFT",0,-(profile.height-rowHeight))
+        else namePanel:SetPoint("TOPLEFT",S.hud,"BOTTOMLEFT",0,-4) end
+        namePanel:SetSize(width,height)
         namePanel:EnableMouse(false)
         local black = namePanel:CreateTexture(nil,"BACKGROUND")
         black:SetAllPoints(namePanel);black:SetColorTexture(0,0,0,1)
         local countMarker = namePanel:CreateTexture(nil,"ARTWORK")
-        countMarker:SetPoint("TOPLEFT",namePanel,"TOPLEFT",175,-46)
+        countMarker:SetPoint("TOPLEFT",namePanel,"TOPLEFT",compact and 496 or 175,compact and 0 or -46)
         countMarker:SetSize(4,4);countMarker:SetColorTexture(0,1,0,1)
 
         local native = CreateFrame("AuraContainer",nil,namePanel,"CustomAuraContainerTemplate")
         nameContainer=native
         native:SetEnabled(false)
-        native:SetPoint("TOPLEFT",namePanel,"TOPLEFT",nameLeft,-nameTop)
-        local layout={elementWidth=rowWidth,elementHeight=rowHeight,elementSpacing=0,lineSpacing=0}
-        native:SetSize(rowWidth,rowHeight*rowCount)
+        native:SetPoint("TOPLEFT",namePanel,"TOPLEFT",compact and 0 or nameLeft,compact and 0 or -nameTop)
+        local layout={elementWidth=cellWidth,elementHeight=rowHeight,elementSpacing=0,lineSpacing=0}
+        native:SetSize(cellWidth*cellsAcross,rowHeight*rowCount/cellsAcross)
         native:AddAuraGroup("playerDebuffNames","HARMFUL",{
             maxFrameCount=rowCount,candidateFilters={},layout=layout,
             initializeFrame=function(button)
                 local initialized=pcall(function()
-                    button:SetSize(rowWidth,rowHeight);button:EnableMouse(false)
+                    button:SetSize(cellWidth,rowHeight);button:EnableMouse(false)
                     local label=button:CreateFontString(nil,"OVERLAY")
-                    label:SetPoint("TOPLEFT",button,"TOPLEFT",0,0)
-                    label:SetSize(140,rowHeight);nameFont(label)
+                    label:SetPoint("TOPLEFT",button,"TOPLEFT",compact and 2 or 0,0)
+                    label:SetSize(compact and 70 or 140,rowHeight);nameFont(label)
                     button:SetSpellName(label)
                     local count=button:CreateFontString(nil,"OVERLAY")
-                    count:SetPoint("TOPLEFT",button,"TOPLEFT",150-nameLeft,0)
-                    count:SetSize(20,rowHeight);nameFont(count)
+                    count:SetPoint("TOPLEFT",button,"TOPLEFT",compact and 73 or 150-nameLeft,0)
+                    count:SetSize(compact and 9 or 20,rowHeight);nameFont(count)
                     pcall(function()button:SetApplicationCount(count,{formatter=ns.rendering.numberFormatter("%.0f")})end)
                 end)
                 if not initialized then namesFailed=true;pcall(namePanel.Hide,namePanel) end
@@ -162,18 +169,30 @@ local function createNamePanel()
         native:SetAuraGroupLayout("playerDebuffNames",layout)
         native:SetFlowLayoutAnchorPoint("TOPLEFT")
         native:SetFlowLayoutGrowthDirection(AnchorUtil.FlowDirection.Right,AnchorUtil.FlowDirection.Down)
-        native:SetFlowLayoutMaximumLineSize(rowWidth)
+        native:SetFlowLayoutMaximumLineSize(cellWidth*cellsAcross)
         native:SetUnit("player")
 
+        local referenceParent=namePanel
+        if compact then
+            -- The last health row uses only the first three of six columns.
+            -- Split references between that free space and the header.
+            nameReferences=CreateFrame("Frame",nil,S.hud)
+            nameReferences:SetAllPoints(S.hud);nameReferences:SetFrameLevel(S.hud:GetFrameLevel()+3)
+            nameReferences:EnableMouse(false);referenceParent=nameReferences
+            local backdrop=nameReferences:CreateTexture(nil,"BACKGROUND")
+            backdrop:SetPoint("TOPLEFT",230,-(profile.nativeVitalsTop+95));backdrop:SetSize(250,rowHeight)
+            backdrop:SetColorTexture(0,0,0,1)
+        end
+        local referenceX,referenceWidths={230,262,330,396},{30,66,64,84}
         for row, name in ipairs({"Net","Hooked Net","Hamstring","Sunder Armor"}) do
-            local label=namePanel:CreateFontString(nil,"OVERLAY")
-            label:SetPoint("TOPLEFT",namePanel,"TOPLEFT",referenceLeft,-nameTop-(row-1)*rowHeight)
-            label:SetSize(80,rowHeight);nameFont(label);label:SetText(name)
+            local label=referenceParent:CreateFontString(nil,"OVERLAY")
+            label:SetPoint("TOPLEFT",referenceParent,"TOPLEFT",compact and referenceX[row] or referenceLeft,compact and -(profile.nativeVitalsTop+95) or -nameTop-(row-1)*rowHeight)
+            label:SetSize(compact and referenceWidths[row] or 80,rowHeight);nameFont(label);label:SetText(name)
         end
         for digit=1,9 do
-            local label=namePanel:CreateFontString(nil,"OVERLAY")
-            label:SetPoint("TOPLEFT",namePanel,"TOPLEFT",270+(digit-1)%3*24,-nameTop-(3+math.floor((digit-1)/3))*rowHeight)
-            label:SetSize(20,rowHeight);nameFont(label);label:SetText(tostring(digit))
+            local label=referenceParent:CreateFontString(nil,"OVERLAY")
+            label:SetPoint("TOPLEFT",referenceParent,"TOPLEFT",compact and 386+(digit-1)*10 or 270+(digit-1)%3*24,compact and 0 or -nameTop-(3+math.floor((digit-1)/3))*rowHeight)
+            label:SetSize(compact and 9 or 20,rowHeight);nameFont(label);label:SetText(tostring(digit))
         end
     end)
     namesFailed=namesFailed or not ok
@@ -200,6 +219,7 @@ local function renderNameBounds(client, debuffs, buffs)
         if namesFailed then hideNames();return nil end
     end
     namePanel:Show()
+    if nameReferences then nameReferences:Show() end
     return bounds
 end
 

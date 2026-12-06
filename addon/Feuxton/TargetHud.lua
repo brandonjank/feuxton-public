@@ -9,12 +9,6 @@ S.auraMirror:SetSize(668, 46)
 S.auraMirror:SetPoint("TOPLEFT", S.hud, "BOTTOMLEFT", 0, -4)
 S.auraBackground = S.auraMirror:CreateTexture(nil, "BACKGROUND")
 S.auraBackground:SetAllPoints(); S.auraBackground:SetColorTexture(0, 0, 0, 1)
-S.auraTitle = S.auraMirror:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-S.auraTitle:SetPoint("TOPLEFT", 12, -5)
-S.auraTitle:SetText("TARGET DEBUFFS")
-S.auraStatus = S.auraMirror:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-S.auraStatus:SetPoint("BOTTOMLEFT", 12, 6)
-S.auraStatus:Hide()
 S.auraSlots = {}
 for index = 1, 24 do
     local slot = {}

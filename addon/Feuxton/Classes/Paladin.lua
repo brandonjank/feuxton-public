@@ -2,7 +2,7 @@
 local _, ns = ...
 local paladin={}
 ns.classes.PALADIN=paladin
-paladin.denseBridgeLayout={key="paladin-slim-v1",gauges=68,native=28,units=68,unitHeight=20,activity=14,headerActivity=true,resources=68,setup=88,grid=88,roster=88,coreStamp=108,targetStamp=122,marker={1,0.25,0.5}}
+paladin.denseBridgeLayout={key="paladin-500-v1",width=500,narrowPaladin=true,gridPitch=1,gauges=98,native=28,units=98,unitHeight=20,activity=14,headerActivity=true,resources=98,setup=112,grid=112,roster=112,rosterX=174,rosterPitch=108,rosterColumns=3,coreStamp=108,targetStamp=122,nativeVitalsTop=135,nativeVitalsHeight=110,nativeNameHeight=14,marker={1,64/255,192/255}}
 paladin.specs=ns.spellCatalog.PALADIN.specs
 local buildOK,_,buildID,_,interface=pcall(GetBuildInfo)
 local clientBuild=buildOK and interface==16001 and tonumber(buildID)
@@ -113,13 +113,33 @@ for index,key in ipairs(ns.spellCatalog.PALADIN.utilityKeys) do
 end
 for _,keys in ipairs({ordinaryKeys,retKeys,protectionKeys}) do keys[#keys+1]="divineShield" end
 local baseSlots=#paladin.packetKeys
+local protectionCount=#ns.spellCatalog.PALADIN.protectionKeys
+local utilityCount=#ns.spellCatalog.PALADIN.utilityKeys
+local firstUtility=baseSlots+protectionCount+1
+local function nativeTileOrigin(index)
+    if index<=14 then
+        local slot=index-1
+        return 6+slot%10*44,4+math.floor(slot/10)*24
+    end
+    local slot=index-15
+    return 186+slot%9*34,28+math.floor(slot/9)*20
+end
+local function nativeAuraOrigin(index)
+    local x,y=nativeTileOrigin(index)
+    if index<=14 then return x+36,y end
+    return x+10,y+6
+end
+local shieldX,holyShieldX,forbearanceX=446,462,474
 paladin.bindingCode=ns.state.compactBindingCode
 -- Restricted remaining time goes directly through the native color API. Lua
 -- never compares or serializes it. Orange means no supported rendering path.
 function paladin.renderHealWindows(readings,healMs,S)
     for i=1,2 do
         local tile=paladin.nativeTiles[i];local pixel=tile.healWindow
-        if not pixel then pixel=S.paladinNativePanel:CreateTexture(nil,"OVERLAY");pixel:SetSize(4,4);pixel:SetPoint("TOPLEFT",12+(i-1)*46+30,-32);tile.healWindow=pixel end
+        if not pixel then
+            local x,y=nativeTileOrigin(i)
+            pixel=S.paladinNativePanel:CreateTexture(nil,"OVERLAY");pixel:SetSize(4,4);pixel:SetPoint("TOPLEFT",x+30,-y-16);tile.healWindow=pixel
+        end
         pixel:SetColorTexture(1,.65,0,1)
         if healMs>0 then pcall(function()
             -- Fixed user policy: both damage cooldowns must have at least
@@ -231,100 +251,66 @@ end
 
 local function initializeNative(S)
     local panel=CreateFrame("Frame",nil,S.hud);S.paladinNativePanel=panel
-    panel:SetSize(668,40);panel:SetPoint("TOPLEFT",S.hud,"TOPLEFT",0,-626);panel:Hide()
+    panel:SetSize(500,68);panel:SetPoint("TOPLEFT",S.hud,"TOPLEFT",0,-626);panel:Hide()
     local bg=panel:CreateTexture(nil,"BACKGROUND");bg:SetAllPoints();bg:SetColorTexture(0,0,0,1)
+    local function cell(layer,size,x,y)
+        local region=panel:CreateTexture(nil,layer)
+        region:SetSize(size,size);region:SetPoint("TOPLEFT",x,-y)
+        return region
+    end
+    local function aura(x,y)
+        local region=cell("ARTWORK",8,x,y);region:SetColorTexture(0,0.25,1,1)
+        return region
+    end
+    local function rgbCells(count,x,y)
+        local cells={}
+        for i=1,count do
+            local dot=cell("OVERLAY",4,x+(i-1)*6,y);dot:SetColorTexture(0,0,0,1);cells[i]=dot
+        end
+        return cells
+    end
     for i,color in ipairs({{0,1,1},{1,0.5,0},{1,0,1}}) do
-        local dot=panel:CreateTexture(nil,"OVERLAY");dot:SetSize(4,4);dot:SetPoint("TOPLEFT",4+(i-1)*6,0);dot:SetColorTexture(color[1],color[2],color[3],1)
+        cell("OVERLAY",4,4+(i-1)*6,0):SetColorTexture(color[1],color[2],color[3],1)
     end
-    paladin.shieldSource=panel:CreateTexture(nil,"OVERLAY");paladin.shieldSource:SetSize(4,4);paladin.shieldSource:SetPoint("TOPLEFT",342,-25);paladin.shieldSource:SetColorTexture(0,0,0,1)
-    paladin.shieldAura=panel:CreateTexture(nil,"ARTWORK");paladin.shieldAura:SetSize(8,8);paladin.shieldAura:SetPoint("TOPLEFT",330,-23);paladin.shieldAura:SetColorTexture(0,0.25,1,1)
-    local holyShield=panel:CreateTexture(nil,"ARTWORK");holyShield:SetSize(8,8);holyShield:SetPoint("TOPLEFT",578,-23);holyShield:SetColorTexture(0,0.25,1,1)
-    paladin.forbearanceSource=panel:CreateTexture(nil,"OVERLAY");paladin.forbearanceSource:SetSize(4,4);paladin.forbearanceSource:SetPoint("TOPLEFT",640,-25);paladin.forbearanceSource:SetColorTexture(0,0,0,1)
-    paladin.nativeStamp={};paladin.nativeTiles={}
-    paladin.castIdentityCells={}
-    for i=1,3 do
-        local dot=panel:CreateTexture(nil,"OVERLAY");dot:SetSize(4,4);dot:SetPoint("TOPLEFT",610+(i-1)*6,0)
-        paladin.castIdentityCells[i]=dot
-    end
-    paladin.divineShieldCells={}
-    for i=1,6 do
-        local dot=panel:CreateTexture(nil,"OVERLAY");dot:SetSize(4,4);dot:SetPoint("TOPLEFT",538+(i-1)*6,-36)
-        dot:SetColorTexture(0,0,0,1);paladin.divineShieldCells[i]=dot
-    end
-    paladin.divineShieldCancelCells={}
-    for i=1,2 do
-        local dot=panel:CreateTexture(nil,"OVERLAY");dot:SetSize(4,4);dot:SetPoint("TOPLEFT",574+(i-1)*6,-36)
-        dot:SetColorTexture(0,0,0,1);paladin.divineShieldCancelCells[i]=dot
-    end
-    for i=1,4 do
-        local dot=panel:CreateTexture(nil,"OVERLAY");dot:SetSize(4,4);dot:SetPoint("TOPLEFT",626+(i-1)*6,0);paladin.nativeStamp[i]=dot
-    end
-    for i=1,18 do
-        local tile={};local x=12+(i-1)*46
-        -- The reset uses the remaining right-hand strip; existing tile geometry
-        -- stays intact for recorded frames and legacy readers.
-        local small=i>=15;if small then x=i==15 and 656 or 0 end
-        for _,spec in ipairs(paladin.specs) do if spec.key=="paladin."..paladin.packetKeys[i] then tile.offGlobalCooldown=spec.offGlobalCooldown==true;break end end
-        tile.icon=panel:CreateTexture(nil,"ARTWORK");tile.icon:SetSize(16,16);tile.icon:SetPoint("TOPLEFT",x,-6)
-        tile.dial=panel:CreateTexture(nil,"BACKGROUND");tile.dial:SetSize(16,16);tile.dial:SetPoint("TOPLEFT",x+18,-6)
+    paladin.shieldSource=rgbCells(1,shieldX+10,6)[1]
+    paladin.shieldAura=aura(shieldX,4)
+    aura(holyShieldX,4)
+    paladin.forbearanceSource=rgbCells(1,forbearanceX+10,6)[1]
+    paladin.castIdentityCells=rgbCells(3,24,0)
+    paladin.nativeStamp=rgbCells(4,44,0)
+    paladin.divineShieldCells=rgbCells(6,446,12)
+    paladin.divineShieldCancelCells=rgbCells(2,482,12)
+    local function spellTile(key,index)
+        local x,y=nativeTileOrigin(index)
+        local large=index<=14
+        local size=large and 16 or 8
+        local tile={icon=cell("ARTWORK",size,x,y),dial=cell("BACKGROUND",size,x+(large and 18 or 0),y+(large and 0 or 8)),visualSignals={}}
+        local spec=previewSpecs[key:sub(9)]
+        tile.offGlobalCooldown=spec and spec.offGlobalCooldown==true or false
         tile.cooldown=CreateFrame("Cooldown",nil,panel,"CooldownFrameTemplate");tile.cooldown:SetAllPoints(tile.dial)
         tile.cooldown:SetDrawEdge(false);tile.cooldown:SetDrawSwipe(true);tile.cooldown:SetSwipeColor(0,0,0,1);tile.cooldown:SetHideCountdownNumbers(true)
-        tile.aura=panel:CreateTexture(nil,"ARTWORK");tile.aura:SetSize(8,8);tile.aura:SetPoint("TOPLEFT",x+36,-6);tile.aura:SetColorTexture(0,0.25,1,1)
-        if small then
-            tile.icon:SetSize(8,8);tile.dial:SetSize(8,8)
-            tile.dial:ClearAllPoints();tile.dial:SetPoint("TOPLEFT",x,-16)
-            tile.aura:Hide()
-        end
-        if i>=17 then
-            local bx=i==18 and 230 or 160
-            tile.icon:ClearAllPoints();tile.icon:SetPoint("TOPLEFT",bx,-23)
-            tile.dial:ClearAllPoints();tile.dial:SetPoint("TOPLEFT",bx+10,-23)
-            tile.aura:ClearAllPoints();tile.aura:SetPoint("TOPLEFT",bx+54,-23);if i==17 then tile.aura:Show() end
-        end
-        tile.visualSignals={}
+        if large or index==17 or index==firstUtility then tile.aura=aura(nativeAuraOrigin(index)) end
         for j=1,4 do
-            local dot=panel:CreateTexture(nil,"OVERLAY");dot:SetSize(4,4);dot:SetPoint("TOPLEFT",x+(j-1)*6,-32);ns.features.RangeTracking.initialize(dot,1,.65,0,1);tile.visualSignals[j]=dot
-            if small then dot:ClearAllPoints();dot:SetPoint("TOPLEFT",x+((j-1)%2)*6,-26-math.floor((j-1)/2)*6) end
-            if i>=17 then dot:ClearAllPoints();dot:SetPoint("TOPLEFT",(i==18 and 252 or 182)+(j-1)*6,-25) end
+            local dot=cell("OVERLAY",4,x+(large and 0 or 10)+(j-1)*6,y+(large and 16 or 0))
+            ns.features.RangeTracking.initialize(dot,1,.65,0,1);tile.visualSignals[j]=dot
         end
-        if i<=16 then tile.manaCost=ns.features.SpellBridge.createManaCost(panel,30+(i-1)*36,0,28)
-        elseif i==18 then tile.manaCost=ns.features.SpellBridge.createManaCost(panel,284,24,28) end
-        paladin.nativeTiles[i]=tile
-        local useButton=S.attachSpellUse(panel,tile.icon,"paladin."..paladin.packetKeys[i])
-        -- Keep the switch marker inside the compact icon. The shared outside
-        -- marker would overlap two columns of this tile's cooldown renderer.
-        useButton.useDot:ClearAllPoints()
-        useButton.useDot:SetPoint("TOPRIGHT",tile.icon,"TOPRIGHT",0,0)
-    end
-    local function extensionTile(key,x,compact,manaX)
-        local function cell(layer,size,dx,y)
-            local region=panel:CreateTexture(nil,layer);region:SetSize(size,size);region:SetPoint("TOPLEFT",x+dx,-y);return region
-        end
-        local tile={icon=cell("ARTWORK",8,0,23),dial=cell("BACKGROUND",8,10,23),visualSignals={}}
-        for _,spec in ipairs(paladin.specs) do if spec.key==key then tile.offGlobalCooldown=spec.offGlobalCooldown==true;break end end
-        tile.cooldown=CreateFrame("Cooldown",nil,panel,"CooldownFrameTemplate");tile.cooldown:SetAllPoints(tile.dial)
-        tile.cooldown:SetDrawEdge(false);tile.cooldown:SetDrawSwipe(true);tile.cooldown:SetSwipeColor(0,0,0,1);tile.cooldown:SetHideCountdownNumbers(true)
-        for j=1,4 do
-            local dx=compact and j==4 and 38 or 22+(j-1)*6
-            local dot=cell("OVERLAY",4,dx,25);ns.features.RangeTracking.initialize(dot,1,.65,0,1);tile.visualSignals[j]=dot
-        end
-        tile.manaCost=ns.features.SpellBridge.createManaCost(panel,manaX or x,36,28)
+        if index~=17 then tile.manaCost=ns.features.SpellBridge.createManaCost(panel,x,y+(large and 20 or 16),28) end
         local use=S.attachSpellUse(panel,tile.icon,key);use.useDot:ClearAllPoints();use.useDot:SetPoint("TOPRIGHT",tile.icon,"TOPRIGHT",0,0)
         return tile
     end
+    paladin.nativeTiles={}
+    for i,key in ipairs(paladin.packetKeys) do
+        paladin.nativeTiles[i]=spellTile("paladin."..key,i)
+    end
     paladin.protectionTiles={}
-    local protectionX={350,422,494,536}
     for i,key in ipairs(ns.spellCatalog.PALADIN.protectionKeys) do
-        -- The second compact tile keeps its mana bar between Shield and Hammer,
-        -- clear of the six existing Divine Shield metadata cells.
-        paladin.protectionTiles[i]=extensionTile(key,protectionX[i],i>=3,i==4 and 386 or nil)
+        paladin.protectionTiles[i]=spellTile(key,baseSlots+i)
     end
     paladin.utilityTiles={}
     for i,key in ipairs(ns.spellCatalog.PALADIN.utilityKeys) do
-        paladin.utilityTiles[i]=extensionTile(key,18+(i-1)*72)
+        paladin.utilityTiles[i]=spellTile(key,firstUtility+i-1)
     end
-    paladin.divineShieldTile=extensionTile("paladin.divineShield",586,true)
-    local wisdom=panel:CreateTexture(nil,"ARTWORK");wisdom:SetSize(8,8);wisdom:SetPoint("TOPLEFT",72,-23);wisdom:SetColorTexture(0,0.25,1,1)
+    paladin.divineShieldTile=spellTile("paladin.divineShield",firstUtility+utilityCount)
 end
 
 local function paintRGB(cells,bytes)
@@ -381,20 +367,21 @@ local function sameAuraReadings(current,previous)
     return previous[nextSlot]==nil
 end
 local function refreshNativeAuras(readings,wisdomID,bulwarkID,S)
-    local bulwarkKey="paladin.templarsBulwark"
+    local protection=S.paladinProtectionActive==true
+    local bulwarkKey=protection and "paladin.protectionBulwark" or "paladin.templarsBulwark"
     local retTiming,echoes=retSignalContext(S)
     local revision,complete=S.setupKnownSpellRevision or 0,S.setupBookAvailable==true
     local previous=paladin.auraConfiguration
     -- Compare public filter configuration without serializing every slot on every update.
     retTiming,echoes=not not retTiming,not not echoes
     if previous and previous.revision==revision and previous.complete==complete and previous.echoes==echoes and
-            previous.retTiming==retTiming and previous.wisdomID==wisdomID and previous.bulwarkID==bulwarkID and
+            previous.retTiming==retTiming and previous.protection==protection and previous.wisdomID==wisdomID and previous.bulwarkID==bulwarkID and
             sameAuraReadings(readings,previous.readings) then return end
     if S.readableCall(InCombatLockdown)~=false then
         paladin.auraConfiguration=nil;paladin.auraMask=0;paladin.auraAbsenceMask=0;paladin.wisdomAuraReady=false;paladin.combatAuraPage=nil
         return
     end
-    paladin.auraConfiguration={revision=revision,complete=complete,retTiming=retTiming,echoes=echoes,
+    paladin.auraConfiguration={revision=revision,complete=complete,retTiming=retTiming,echoes=echoes,protection=protection,
         wisdomID=wisdomID,bulwarkID=bulwarkID,readings=readings}
     paladin.auraMask=0;paladin.auraAbsenceMask=0;paladin.wisdomAuraReady=false;paladin.forbearanceAuraReady=false;paladin.auraSettledAt=GetTime()+0.6
     paladin.signalAuraRevision=((paladin.signalAuraRevision or 0)+1)%4294967296
@@ -409,11 +396,12 @@ local function refreshNativeAuras(readings,wisdomID,bulwarkID,S)
         container=CreateFrame("AuraContainer",nil,S.paladinNativePanel,"CustomAuraContainerTemplate");container:SetAllPoints(S.paladinNativePanel)
         local mask,absence=0,0
         local echoFilters={{"paladin.echoFury",1311701},{"paladin.echoRighteousness",1311704}}
-        -- Reserve the same five native slots for every Paladin profile. A
-        -- placeholder has no button or identity proof.
-        local _,page=pcall(function()
+        -- Keep each native page together across spec changes. A placeholder
+        -- has no button or identity proof. Protection's Bulwark timer gets
+        -- its own slot so a Ret hybrid can keep the existing Echo page.
+        local function reserveAuraPage(keys)
             local wanted
-            for _,key in ipairs({"paladin.sealRighteousness","paladin.sealFury",echoFilters[1][1],echoFilters[2][1],bulwarkKey}) do
+            for _,key in ipairs(keys) do
                 local index=ns.declareNativeSignalAura(paladin,key,"player",paladin.signalAuraRevision,"HELPFUL",0)
                 if not index then return nil end
                 local candidate=math.floor((index-1)/5)
@@ -421,8 +409,11 @@ local function refreshNativeAuras(readings,wisdomID,bulwarkID,S)
                 wanted=candidate
             end
             return wanted
-        end)
+        end
+        local _,page=pcall(reserveAuraPage,{"paladin.sealRighteousness","paladin.sealFury",echoFilters[1][1],echoFilters[2][1],"paladin.templarsBulwark"})
+        local _,defensivePage=pcall(reserveAuraPage,{"paladin.divineProtection","paladin.blessingProtection","paladin.divineShield","paladin.holyShield","paladin.protectionBulwark"})
         if retTiming and type(page)=="number" then paladin.combatAuraPage=page end
+        if protection and type(defensivePage)=="number" then paladin.combatAuraPage=defensivePage end
         for i,reading in ipairs(readings) do
             if (auraSlots[i] or i==19 or i==20) and reading.learned==true then
                 local ids={[reading.bound]=true}
@@ -435,12 +426,18 @@ local function refreshNativeAuras(readings,wisdomID,bulwarkID,S)
                 if reading.auraID then ids[reading.auraID]=true end
                 local confirmsAbsence=reading.auraID or knownHolyShield
                 if confirmsAbsence then absence=absence+2^(i-1) end
-                local slotX=i==20 and 578 or i==19 and 330 or i==17 and 214 or 12+(i-1)*46+36
+                local slotX,slotY
+                if i>=19 then slotX,slotY=i==20 and holyShieldX or shieldX,4
+                else slotX,slotY=nativeAuraOrigin(i) end
                 local auraKey=i==20 and "paladin.holyShield" or i==19 and "paladin.divineShield" or "paladin."..paladin.packetKeys[i]
                 local signalIndex
-                if ns.declareNativeSignalAura and i~=19 then local declared,index=pcall(ns.declareNativeSignalAura,paladin,auraKey,"player",paladin.signalAuraRevision,"HELPFUL",confirmsAbsence and 2 or 1);if declared then signalIndex=index end end
+                local timedProtection=protection and (i==14 or i==17 or i==19)
+                if ns.declareNativeSignalAura and (i~=19 or timedProtection) then
+                    local declared,index=pcall(ns.declareNativeSignalAura,paladin,auraKey,"player",paladin.signalAuraRevision,"HELPFUL",(confirmsAbsence or timedProtection) and 2 or 1)
+                    if declared then signalIndex=index end
+                end
                 container:AddAuraSlot(auraKey,"HELPFUL",{candidateFilters={includeSpellIDs=ids},initializeFrame=function(button)
-                    button:SetSize(8,8);button:SetPoint("TOPLEFT",container,"TOPLEFT",slotX,(i==17 or i>=19) and -23 or -6);button:EnableMouse(false)
+                    button:SetSize(8,8);button:SetPoint("TOPLEFT",container,"TOPLEFT",slotX,-slotY);button:EnableMouse(false)
                     local icon=button:CreateTexture(nil,"ARTWORK");icon:SetAllPoints(button);button:SetIcon(icon)
                     local signal=button:CreateTexture(nil,"OVERLAY");signal:SetAllPoints(button);signal:SetColorTexture(0,1,0,1)
                     if signalIndex and ns.attachNativeSignalAura then pcall(ns.attachNativeSignalAura,signalIndex,button) end
@@ -449,10 +446,11 @@ local function refreshNativeAuras(readings,wisdomID,bulwarkID,S)
             end
         end
         if wisdomID then
+            local x,y=nativeAuraOrigin(firstUtility)
             -- All three verified self-applied Wisdom ranks share this slot so
             -- manual rank changes cannot be mistaken for absence in combat.
             container:AddAuraSlot("paladin.sealWisdom","HELPFUL",{candidateFilters={includeSpellIDs=wisdomRanks},initializeFrame=function(button)
-                button:SetSize(8,8);button:SetPoint("TOPLEFT",container,"TOPLEFT",72,-23);button:EnableMouse(false)
+                button:SetSize(8,8);button:SetPoint("TOPLEFT",container,"TOPLEFT",x,-y);button:EnableMouse(false)
                 local icon=button:CreateTexture(nil,"ARTWORK");icon:SetAllPoints(button);button:SetIcon(icon)
                 local signal=button:CreateTexture(nil,"OVERLAY");signal:SetAllPoints(button);signal:SetColorTexture(0,1,0,1)
             end})
@@ -476,11 +474,12 @@ local function refreshNativeAuras(readings,wisdomID,bulwarkID,S)
         end
         -- Aura page visibility freezes in combat. Bulwark needs this page
         -- before a pull even in Protection, without pinning cooldown pages.
-        if bulwarkID and type(page)=="number" and exactTimedAura(bulwarkKey,bulwarkID) then paladin.combatAuraPage=page end
+        local bulwarkPage=protection and defensivePage or page
+        if bulwarkID and type(bulwarkPage)=="number" and exactTimedAura(bulwarkKey,bulwarkID) then paladin.combatAuraPage=bulwarkPage end
         -- Forbearance can outlast Bulwark or come from another protection.
         -- Only a positive native match suppresses a self-protection request.
         forbearance=pcall(container.AddAuraSlot,container,"paladin.forbearance","HARMFUL",{candidateFilters={includeSpellIDs={[25771]=true}},initializeFrame=function(button)
-            button:SetSize(8,8);button:SetPoint("TOPLEFT",container,"TOPLEFT",628,-23);button:EnableMouse(false)
+            button:SetSize(8,8);button:SetPoint("TOPLEFT",container,"TOPLEFT",forbearanceX,-4);button:EnableMouse(false)
             local icon=button:CreateTexture(nil,"ARTWORK");icon:SetAllPoints(button);button:SetIcon(icon)
             local signal=button:CreateTexture(nil,"OVERLAY");signal:SetAllPoints(button);signal:SetColorTexture(0,1,0,1)
         end})
@@ -743,12 +742,14 @@ function paladin.initializePreview()
         packet=packet..S.bytes(S.auraGeneration,1)..S.bytes(usage,4)..S.executionBytes(2)
         -- Instance type is public context; unavailable/secret values stay unknown.
         local inside,kind=group.playerInstance()
-        local dungeon={}
+        local instanceCode=0
         if inside.status=="observed" and type(inside.value)=="boolean" then
-            if inside.value==false then dungeon={status="observed",value=false}
-            elseif kind.status=="observed" and type(kind.value)=="string" and kind.value~="" then dungeon={status="observed",value=kind.value=="party"} end
+            if inside.value==false then instanceCode=1
+            elseif kind.status=="observed" and type(kind.value)=="string" and kind.value~="" then
+                instanceCode=kind.value=="party" and 2 or kind.value=="raid" and 4 or 1
+            end
         end
-        packet=packet..S.bytes(group.code(dungeon),1)
+        packet=packet..S.bytes(instanceCode,1)
         local healInfo=group.read(function() return readInfo(nativeReadings[6].bound).castTime end,1)
         local healMs=healInfo.status=="observed" and type(healInfo.value)=="number" and healInfo.value>0 and healInfo.value<=10000 and math.floor(healInfo.value)==healInfo.value and healInfo.value or 0
         drawHeal(nativeReadings,healMs,S)

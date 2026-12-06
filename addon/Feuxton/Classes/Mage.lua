@@ -1,6 +1,6 @@
 -- Mage catalog, current MGS1 packet and native widgets. Rotation/input remain app-owned.
 local _,ns=...
-local H={coreSlotCount=2,denseBridgeLayout={key="mage-slim-v1",requiredSignals=true,gauges=102,units=102,unitHeight=20,activity=14,headerActivity=true,resources=102,setup=122,grid=122,roster=122,coreStamp=108,targetStamp=122,marker={140/255,191/255,1}}}
+local H={coreSlotCount=2,denseBridgeLayout={key="mage-slim-v1",gridPitch=1,requiredSignals=true,gauges=102,units=102,unitHeight=20,activity=14,headerActivity=true,resources=102,setup=122,grid=122,roster=122,coreStamp=108,targetStamp=122,marker={70/255,191/255,1}}}
 ns.classes.MAGE=H
 H.specs=ns.spellCatalog.MAGE.specs
 local function obs(value) if type(value)=="boolean" then return {status="observed",value=value} end;return {} end

@@ -1,6 +1,6 @@
 -- Druid observations. Shared app policies own decisions, forms and delivery.
 local _,ns=...
-local H={coreSlotCount=2,denseBridgeLayout={key="druid-slim-v1",gauges=106,units=106,unitHeight=20,activity=14,headerActivity=true,resources=106,setup=126,grid=126,roster=126,coreStamp=108,targetStamp=122,marker={1,.5,.25}}}
+local H={coreSlotCount=2,denseBridgeLayout={key="druid-slim-v1",gridPitch=1,gauges=106,units=106,unitHeight=20,activity=14,headerActivity=true,resources=106,setup=126,grid=126,roster=126,coreStamp=108,targetStamp=122,marker={1,200/255,64/255}}}
 ns.classes.DRUID=H
 H.specs=ns.spellCatalog.DRUID.specs
 -- Class-owned native certificates, rank choices and form/queue handling.

@@ -1,6 +1,6 @@
 -- Warlock leveling catalog and WLS6 class packet. No rotation or input here.
 local _,ns=...
-local H={denseBridgeLayout={key="warlock-slim-v1",gauges=78,units=78,unitHeight=20,activity=14,headerActivity=true,resources=78,setup=98,grid=98,roster=98,coreStamp=108,targetStamp=122,marker={.5,.25,1}}}
+local H={denseBridgeLayout={key="warlock-500-v2",narrowWarlock=true,width=500,gridPitch=1,gauges=98,units=98,unitHeight=20,activity=14,headerActivity=true,resources=98,setup=112,grid=112,roster=112,rosterX=280,rosterPitch=108,nativeVitalsTop=150,nativeVitalsHeight=110,nativeSignalsTop=260,coreStamp=108,targetStamp=122,marker={192/255,144/255,1}}}
 ns.classes.WARLOCK=H
 H.specs=ns.spellCatalog.WARLOCK.specs
 -- Class-owned native certificates, rank choices and form/queue handling.
@@ -56,25 +56,24 @@ end
 function H.initializePreview()
  local S=ns.state;local G=ns.features.GroupContext
  if G.text(G.read(UnitClass,2,"player"),16)~="WARLOCK" then return end
- local B=ns.features.SpellBridge;local bridge=B.create(S.hud,H.specs,true);H.bridge=bridge;S.warlockNativePanel=bridge.panel
- bridge.panel:SetHeight(72)
+ local geometry={width=H.denseBridgeLayout.width,columns=13,stampX=440}
+ local B=ns.features.SpellBridge;local bridge=B.create(S.hud,H.specs,true,geometry);H.bridge=bridge;S.warlockNativePanel=bridge.panel
  -- The final tile row leaves two lanes for the pet control and combat witness.
- local petX,petY=B.tileOrigin(#H.specs+1)
+ local petX,petY=B.tileOrigin(#H.specs+1,geometry.columns)
  local petIcon=bridge.panel:CreateTexture(nil,"ARTWORK");petIcon:SetSize(16,16);petIcon:SetPoint("TOPLEFT",petX,-petY)
  petIcon:SetTexture("Interface\\Icons\\INV_Misc_QuestionMark")
  pcall(SetPortraitTexture,petIcon,"pet")
  local petUse=S.attachSpellUse(bridge.panel,petIcon,"warlock.petAttack")
  petUse.useDot:ClearAllPoints();petUse.useDot:SetPoint("TOPRIGHT",petIcon,"TOPRIGHT",0,0)
- local combatX,combatY=B.tileOrigin(#H.specs+2)
+ local combatX,combatY=B.tileOrigin(#H.specs+2,geometry.columns)
  local combatDot=bridge.panel:CreateTexture(nil,"OVERLAY");combatDot:SetSize(4,4);combatDot:SetPoint("TOPLEFT",combatX,-combatY)
- -- The two lower-right gauge rows are empty on Warlock. Keep all three
- -- restricted bars at full width and leave player, pet and target gauges alone.
+ -- The last spell row has room for these full-width native bars on the right.
  local hoverHealth=CreateFrame("StatusBar",nil,bridge.panel)
- hoverHealth:SetPoint("TOPLEFT",340,-64);hoverHealth:SetSize(128,4);hoverHealth:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8");hoverHealth:SetStatusBarColor(0,1,0,1)
+ hoverHealth:SetPoint("TOPLEFT",350,-53);hoverHealth:SetSize(128,4);hoverHealth:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8");hoverHealth:SetStatusBarColor(0,1,0,1)
  local hoverBackground=hoverHealth:CreateTexture(nil,"BACKGROUND");hoverBackground:SetAllPoints();hoverBackground:SetColorTexture(.18,.18,.18,1)
- local hoverHealthValid=bridge.panel:CreateTexture(nil,"OVERLAY");hoverHealthValid:SetSize(4,4);hoverHealthValid:SetPoint("TOPLEFT",472,-64)
+ local hoverHealthValid=bridge.panel:CreateTexture(nil,"OVERLAY");hoverHealthValid:SetSize(4,4);hoverHealthValid:SetPoint("TOPLEFT",482,-53)
  H.mouseoverHealth=hoverHealth;H.mouseoverHealthValid=hoverHealthValid
- local channelCosts={B.createManaCost(bridge.panel,504,64,128),B.createManaCost(bridge.panel,340,68,128)}
+ local channelCosts={B.createManaCost(bridge.panel,350,60,128),B.createManaCost(bridge.panel,350,67,128)}
  H.channelCosts=channelCosts
  local function channelCostStatus(widget,valid,zero)
   if not valid then widget.valid:SetColorTexture(1,.65,0,1) else widget.valid:SetColorTexture(0,1,zero and 1 or 0,1) end

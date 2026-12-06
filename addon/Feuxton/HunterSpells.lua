@@ -57,6 +57,7 @@ S.useButtons={}
 function S.attachSpellUse(parent,icon,key)
     local button=CreateFrame("Button",nil,parent)
     button:SetAllPoints(icon);button:RegisterForClicks("LeftButtonUp","RightButtonUp")
+    button:EnableMouse(S.hudUnlocked==true)
     local dot=button:CreateTexture(nil,"OVERLAY");dot:SetSize(4,4);dot:SetPoint("TOPLEFT",icon,"TOPRIGHT",0,0)
     button.useKey=key;button.useDot=dot;S.useButtons[#S.useButtons+1]=button
     button:SetScript("OnClick",function(self,mouse)

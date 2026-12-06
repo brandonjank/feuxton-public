@@ -280,7 +280,8 @@ local engagementTargets={"player","pet","party1","party2","party3","party4"}
 local probeNames={PALADIN={"Holy Strike"},HUNTER={"Raptor Strike"},SHAMAN={"Primal Strike","Stormstrike"},WARRIOR={"Rend"},ROGUE={"Sinister Strike"},DRUID={"Claw"}}
 local noProbeNames={}
 local effectKeys={"movement","forsaken","stun","curse","stoneform"}
-local inRangeColor,outOfRangeColor={0,1,0,1},{1,0,0,1}
+local inRangeColor,outOfRangeColor,unknownRangeColor={0,1,0,1},{1,0,0,1},{1,.65,0,1}
+local protectionPackRangeColor={0,1,1,1}
 -- A lower bound from available nameplate units, never a complete world count.
 -- Public eligibility is required before a secret range value can be rendered.
 function X.nearbyProbe()
@@ -365,21 +366,37 @@ function X.readMeleeRange(unit,id)
  local ok,result=R.range(S.spellAPI.IsSpellInRange or IsSpellInRange,id,unit)
  return ok,result,"spell"
 end
-function X.nearby(aggro,sample)
+local function protectionPull(playerCombat,id,reach)
+ local S=ns.state
+ return S.paladinProtectionActive==true and id>0 and reach>0 and reach<=8
+  and playerCombat~=false and value(IsPlayerMoving)~=true
+  and value(UnitExists,"target")==true and value(UnitIsDeadOrGhost,"target")==false
+  and value(UnitCanAttack,"player","target")==true and value(UnitIsEnemy,"target","player")==true
+  and value(UnitPlayerControlled,"target")==false
+  and value(UnitAffectingCombat,"target")==true and X.engaged("target")==true
+end
+function X.nearby(aggro,sample,playerCombat)
  local S=ns.state;local id,reach=X.nearbyProbe();local near="";local packed=0
+ local includeProtectionPack=X.nearbyDots and protectionPull(playerCombat,id,reach)
  -- Fixed unique tokens also work after /reload without waiting for ADD events.
  -- Forty is a bounded sample; omitted/off-screen enemies are not assumed absent.
  for i,unit in ipairs(nameplateUnits) do
-  local range;local exists=value(UnitExists,unit)
+  local range,additionalRange;local exists=value(UnitExists,unit)
+  local additional=false
   if sample and exists~=true then aggro.enemy(sample,unit,exists) end
   if exists==false then range=false
   elseif exists==true and (id>0 or sample) then
    local dead=value(UnitIsDeadOrGhost,unit);local hostile=value(UnitCanAttack,"player",unit);local combat=value(UnitAffectingCombat,unit)
    if sample then aggro.enemy(sample,unit,exists,dead,hostile,combat) end
    if id>0 then
-    if dead==true or hostile==false or combat==false then range=false
-    elseif dead==false and hostile==true and combat==true and X.engaged(unit)==true then
-     local ok,result=X.readMeleeRange(unit,id);if ok then range=result end
+    if dead==true or hostile==false or combat==false then range=false end
+    if dead==false and hostile==true then
+     if combat==true and X.engaged(unit)==true then
+      local ok,result=X.readMeleeRange(unit,id);if ok then range=result end
+     elseif includeProtectionPack and value(UnitIsEnemy,unit,"player")==true and value(UnitPlayerControlled,unit)==false then
+      local ok,result=X.readMeleeRange(unit,id)
+      if hasRangeResult(ok,result) then additionalRange=result;additional=true end
+     end
     end
    end
   end
@@ -387,7 +404,11 @@ function X.nearby(aggro,sample)
   if i%4==0 then near=near..S.bytes(packed,1);packed=0 end
   local dot=X.nearbyDots and X.nearbyDots[i]
   if dot then
-   local ok,painted=pcall(ns.features.RangeTracking.paintBoolean,dot,range,inRangeColor,outOfRangeColor)
+   -- Cyan is a separate Protection-only witness on an existing pixel. The
+   -- shared range bits and green engaged dot keep their previous meaning.
+   local nativeRange,yes,no=range,inRangeColor,outOfRangeColor
+   if additional then nativeRange,yes,no=additionalRange,protectionPackRangeColor,range==false and outOfRangeColor or unknownRangeColor end
+   local ok,painted=pcall(ns.features.RangeTracking.paintBoolean,dot,nativeRange,yes,no)
    if not ok or painted~=true then ns.features.RangeTracking.paintColor(dot,1,.65,0,1) end
   end
  end
@@ -511,19 +532,28 @@ X.nativeControl={
  selfForsaken={x=322,unit="player",ids=forsakenIDs},
  hoverMovement={x=328,unit="mouseover",ids=movementIDs},
 }
+local function narrowNativeSupport(S)
+ return S.currentBridgeProfile and S.currentBridgeProfile.narrowWarlock
+end
+local function paladinNativeSupport(S)
+ return S.currentBridgeProfile and S.currentBridgeProfile.narrowPaladin
+end
 local function prepareNativeControl(key)
  local witness=X.nativeControl[key]
  if witness.attempted or not ns.state.hud or value(InCombatLockdown)~=false then return end
  witness.attempted=true
  local S=ns.state
+ local narrow=narrowNativeSupport(S)
+ local paladin=paladinNativeSupport(S)
+ local x,y=paladin and witness.x-264 or narrow and witness.x-310 or witness.x,paladin and 8 or narrow and 134 or 2
  witness.ready=false;witness.error=nil
  -- The native aura engine owns filtering and protected visibility. No aura
  -- field, secret numeric argument or visibility result is read by Lua.
- local base=S.hud:CreateTexture(nil,"OVERLAY");base:SetSize(4,4);base:SetPoint("TOPLEFT",witness.x,-2);base:SetColorTexture(1,.65,0,1)
+ local base=S.hud:CreateTexture(nil,"OVERLAY");base:SetSize(4,4);base:SetPoint("TOPLEFT",x,-y);base:SetColorTexture(1,.65,0,1)
  local native
  local ok,err=pcall(function()
   native=CreateFrame("AuraContainer",nil,S.hud,"CustomAuraContainerTemplate")
-  native:SetPoint("TOPLEFT",S.hud,"TOPLEFT",witness.x,-2);native:SetSize(4,4)
+  native:SetPoint("TOPLEFT",S.hud,"TOPLEFT",x,-y);native:SetSize(4,4)
   native:AddAuraSlot(key,"HARMFUL",{candidateFilters={includeSpellIDs=witness.ids},initializeFrame=function(button)
    local rendered,why=pcall(function()
     button:SetSize(4,4);button:SetPoint("TOPLEFT",native,"TOPLEFT",0,0);button:EnableMouse(false)
@@ -537,38 +567,41 @@ local function prepareNativeControl(key)
  if not ok then witness.error=S.describe(err);if native then pcall(native.Hide,native)end end
 end
 local function undead(race)return race=="Scourge" or race=="Undead" end
-local function makeCleanseTile(S,x,dotWidth)
- local tile={};tile.dial=S.hud:CreateTexture(nil,"BACKGROUND");tile.dial:SetSize(8,8);tile.dial:SetPoint("TOPLEFT",x,-1)
+local function makeCleanseTile(S,x,y,dotWidth)
+ local tile={};tile.dial=S.hud:CreateTexture(nil,"BACKGROUND");tile.dial:SetSize(8,8);tile.dial:SetPoint("TOPLEFT",x,-y)
  tile.cooldown=CreateFrame("Cooldown",nil,S.hud,"CooldownFrameTemplate");tile.cooldown:SetAllPoints(tile.dial);tile.cooldown:SetDrawEdge(false);tile.cooldown:SetDrawSwipe(true);tile.cooldown:SetSwipeColor(0,0,0,1);tile.cooldown:SetHideCountdownNumbers(true)
  tile.signals={}
  for j=1,4 do
-  local dot=S.hud:CreateTexture(nil,"OVERLAY");dot:SetSize(dotWidth,4);dot:SetPoint("TOPLEFT",x+10+(j-1)%2*5,-1-math.floor((j-1)/2)*5)
+  local dot=S.hud:CreateTexture(nil,"OVERLAY");dot:SetSize(dotWidth,4);dot:SetPoint("TOPLEFT",x+10+(j-1)%2*5,-y-math.floor((j-1)/2)*5)
   ns.features.RangeTracking.initialize(dot,1,.65,0,1);tile.signals[j]=dot
  end
  return tile
 end
 function X.native(class,race)
+ local S=ns.state;local narrow=narrowNativeSupport(S)
+ local paladin=paladinNativeSupport(S)
+ local dialY,stampY=paladin and 122 or narrow and 133 or 1,paladin and 8 or narrow and 134 or 2
  prepareNativeControl("selfMovement")
  if class=="PALADIN" then
   prepareNativeControl("hoverMovement")
-  if not X.cleanseTile and ns.state.hud then X.cleanseTile=makeCleanseTile(ns.state,332,3) end
+  if not X.cleanseTile and S.hud then X.cleanseTile=makeCleanseTile(S,paladin and 110 or narrow and 24 or 332,dialY,3) end
  end
  if undead(race) then prepareNativeControl("selfForsaken") end
- if X.tiles or not ns.state.hud then return end
- local S=ns.state;X.tiles={};X.stamp={};X.ranges={};X.nearbyDots={}
- X.meleeDot=S.hud:CreateTexture(nil,"OVERLAY");X.meleeDot:SetSize(4,4);X.meleeDot:SetPoint("TOPLEFT",572,-2);ns.features.RangeTracking.initialize(X.meleeDot,1,.65,0,1)
- for i=1,40 do local p=S.hud:CreateTexture(nil,"OVERLAY");p:SetSize(2,2);p:SetPoint("TOPLEFT",580+(i-1)*2,-2);ns.features.RangeTracking.initialize(p,1,.65,0,1);X.nearbyDots[i]=p end
+ if X.tiles or not S.hud then return end
+ X.tiles={};X.stamp={};X.ranges={};X.nearbyDots={}
+ X.meleeDot=S.hud:CreateTexture(nil,"OVERLAY");X.meleeDot:SetSize(4,4);X.meleeDot:SetPoint("TOPLEFT",paladin and 142 or narrow and 244 or 572,-stampY);ns.features.RangeTracking.initialize(X.meleeDot,1,.65,0,1)
+ for i=1,40 do local p=S.hud:CreateTexture(nil,"OVERLAY");p:SetSize(2,2);p:SetPoint("TOPLEFT",(paladin and 52 or narrow and 256 or 580)+(i-1)*2,narrow and -146 or -2);ns.features.RangeTracking.initialize(p,1,.65,0,1);X.nearbyDots[i]=p end
  for i=1,4 do
-  local x=350+(i-1)*38;local tile={}
-  tile.dial=S.hud:CreateTexture(nil,"BACKGROUND");tile.dial:SetSize(12,12);tile.dial:SetPoint("TOPLEFT",x,-1)
+  local x=paladin and 6+(i-1)*26 or narrow and 48+(i-1)*26 or 350+(i-1)*38;local tile={}
+  tile.dial=S.hud:CreateTexture(nil,"BACKGROUND");tile.dial:SetSize(12,12);tile.dial:SetPoint("TOPLEFT",x,-dialY)
   tile.cooldown=CreateFrame("Cooldown",nil,S.hud,"CooldownFrameTemplate");tile.cooldown:SetAllPoints(tile.dial);tile.cooldown:SetDrawEdge(false);tile.cooldown:SetDrawSwipe(true);tile.cooldown:SetSwipeColor(0,0,0,1);tile.cooldown:SetHideCountdownNumbers(true)
   tile.signals={}
-  for j=1,4 do local dot=S.hud:CreateTexture(nil,"OVERLAY");dot:SetSize(4,4);dot:SetPoint("TOPLEFT",x+14+(j-1)%2*5,-1-math.floor((j-1)/2)*5);ns.features.RangeTracking.initialize(dot,1,.65,0,1);tile.signals[j]=dot end
+  for j=1,4 do local dot=S.hud:CreateTexture(nil,"OVERLAY");dot:SetSize(4,4);dot:SetPoint("TOPLEFT",x+14+(j-1)%2*5,-dialY-math.floor((j-1)/2)*5);ns.features.RangeTracking.initialize(dot,1,.65,0,1);tile.signals[j]=dot end
   X.tiles[i]=tile
  end
- for i=1,#X.units do local p=S.hud:CreateTexture(nil,"OVERLAY");p:SetSize(4,4);p:SetPoint("TOPLEFT",510+(i-1)*6,-2);ns.features.RangeTracking.initialize(p,1,.65,0,1);X.ranges[i]=p end
- X.purifyTile=makeCleanseTile(S,490,4)
- for i=1,4 do local p=S.hud:CreateTexture(nil,"OVERLAY");p:SetSize(4,4);p:SetPoint("TOPLEFT",550+(i-1)*6,-2);X.stamp[i]=p end
+ for i=1,#X.units do local p=S.hud:CreateTexture(nil,"OVERLAY");p:SetSize(4,4);p:SetPoint("TOPLEFT",(paladin and 72 or narrow and 176 or 510)+(i-1)*6,-stampY);ns.features.RangeTracking.initialize(p,1,.65,0,1);X.ranges[i]=p end
+ X.purifyTile=makeCleanseTile(S,paladin and 134 or narrow and 152 or 490,dialY,4)
+ for i=1,4 do local p=S.hud:CreateTexture(nil,"OVERLAY");p:SetSize(4,4);p:SetPoint("TOPLEFT",(paladin and 116 or narrow and 220 or 550)+(i-1)*6,-stampY);X.stamp[i]=p end
 end
 local function selfCleanseReading(S,G,F,spec,class,tile)
  if not spec then return {id=0},0,0,0,false end
@@ -687,7 +720,7 @@ function X.packet(tick)
  local aggro=ns.features.TankAggro
  local threatSample=aggro and aggro.begin(now,tick)
  if threatSample then aggro.selected(threatSample) end
- local nearby,probe,reach=X.nearby(aggro,threatSample);packet=packet..nearby
+ local nearby,probe,reach=X.nearby(aggro,threatSample,contexts[5]);packet=packet..nearby
  local paladin=class=="PALADIN"
  local purify,purifyKey,purifyUse,purifyFlags=selfCleanseReading(S,G,F,paladin and purifySpec,class,X.purifyTile)
  local effects=playerEffects

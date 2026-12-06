@@ -158,10 +158,13 @@ do
         dot:SetPoint("TOPLEFT",4,-13+(i-1)*6); dot:SetColorTexture(color[1],color[2],color[3],1)
     end
     local settingsButton=CreateFrame("Button",nil,S.hud)
+    S.hudSettingsButton=settingsButton
     settingsButton:SetSize(60,14); settingsButton:SetPoint("TOPLEFT",576,0)
-    local text=settingsButton:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
-    text:SetAllPoints(); text:SetText("Options")
+    local icon=settingsButton:CreateTexture(nil,"OVERLAY")
+    icon:SetSize(12,12); icon:SetPoint("CENTER")
+    icon:SetTexture("Interface\\Buttons\\UI-OptionsButton")
     settingsButton:SetScript("OnClick",function() ns.rateSettings:Show() end)
+    S.setHudUnlocked(false)
     ns.applyCurrentBridge=function()
         if S.readableCall(InCombatLockdown)~=false then return false end
         local class=ns.features.GroupContext.text(ns.features.GroupContext.read(UnitClass,2,"player"),16)
@@ -180,11 +183,17 @@ do
         profile.extendedSignals=base.requiredSignals==true or class=="PALADIN" or type(ns.extendedHudDiagnostics)=="function" and ns.extendedHudDiagnostics()==true
         -- The side gutter keeps the bottom witnesses clear of the full-width
         -- native numbers without adding a row to either diagnostics mode.
-        profile.nativeVitalsTop=profile.grid+30
-        profile.nativeVitalsHeight=ns.nativeVitalsHeight
-        profile.nativeSignalsTop=profile.nativeVitalsTop+profile.nativeVitalsHeight
+        profile.width=profile.width or 668
+        -- On the wide layouts the exact grid leaves room for four roster
+        -- columns at its side, so the native footers can start one row earlier.
+        if profile.width==668 and profile.gridPitch==1 then
+            profile.rosterX=148;profile.rosterPitch=130;profile.rosterColumns=4
+        end
+        profile.nativeVitalsTop=profile.nativeVitalsTop or profile.grid+(profile.rosterColumns==4 and 20 or 30)
+        profile.nativeVitalsHeight=profile.nativeVitalsHeight or ns.nativeVitalsHeight
+        profile.nativeSignalsTop=profile.nativeSignalsTop or profile.nativeVitalsTop+profile.nativeVitalsHeight
         profile.nativeSignalsHeight=ns.nativeSignalsHeight
-        profile.height=profile.nativeSignalsTop+(profile.extendedSignals and profile.nativeSignalsHeight or 0)
+        profile.height=profile.nativeSignalsTop+(profile.extendedSignals and profile.nativeSignalsHeight or 0)+(profile.nativeNameHeight or 0)
         if profile.extendedSignals and class~="PALADIN" then profile.key=profile.key.."-diagnostics" end
         local initial=S.hudInitialLayoutPending
         if initial then
@@ -194,17 +203,27 @@ do
         S.compactBridge=true
         S.compactBridgeLayout=profile.key
         S.currentBridgeProfile=profile
-        S.hud:SetSize(668,profile.height)
+        S.hud:SetSize(profile.width,profile.height)
         S.hud:SetClampRectInsets(0,0,0,0)
         if initial then
             S.hudInitialLayoutApplied=true
             if not S.alignHud() then return false end
         end
-        S.hudDragHandle:SetSize(548,14)
+        if profile.narrowPaladin then
+            point(S.hudDragHandle,S.hud,174,0);S.hudDragHandle:SetSize(142,14)
+            point(settingsButton,S.hud,320,0)
+        elseif profile.narrowWarlock then
+            point(S.hudDragHandle,S.hud,128,0);S.hudDragHandle:SetSize(348,14)
+            point(settingsButton,S.hud,68,3)
+        else
+            point(S.hudDragHandle,S.hud,24,0);S.hudDragHandle:SetSize(548,14)
+            point(settingsButton,S.hud,576,0)
+        end
         local colors={{1,0.5,0},{0,0.5,1},profile.marker,profile.extendedSignals and {0,1,1} or {0,1,0}}
         for i,dot in ipairs(signature) do dot:SetColorTexture(unpack(colors[i]));dot:Show() end
-        footer:Show();settingsButton:Show()
-        S.hudTitle:Hide();S.auraTitle:Hide();S.aliveLabel:Hide()
+        footer:Show()
+        S.setHudUnlocked(S.hudUnlocked==true)
+        S.aliveLabel:Hide()
         for _,label in ipairs(S.bridgeLabels) do label:Hide() end
         for i,dot in ipairs(S.targetFlags) do point(dot,S.hud,24+(i-1)*10,class=="HUNTER" and 16 or 18) end
         for i,probe in ipairs(S.meleeProbes) do point(probe.dot,S.hud,84+(i-1)*10,16) end
@@ -220,13 +239,13 @@ do
         end
         for _,probe in ipairs(S.meleeProbes) do if class=="HUNTER" then probe.dot:Show() else probe.dot:Hide() end end
         for _,dot in ipairs(S.meleeMarkers) do if class=="HUNTER" then dot:Show() else dot:Hide() end end
-        point(S.unitHud,S.hud,0,profile.units);S.unitHud:SetSize(668,profile.unitHeight)
+        point(S.unitHud,S.hud,0,profile.units);S.unitHud:SetSize(profile.width,profile.unitHeight)
         for _,display in ipairs(S.unitDisplays) do display.name:Hide() end
         point(S.activityPanel,S.hud,0,profile.activity)
-        point(S.resourcePanel,S.hud,0,profile.resources);S.resourcePanel:SetSize(668,20)
+        point(S.resourcePanel,S.hud,0,profile.resources);S.resourcePanel:SetSize(profile.width,20)
         point(S.metadataFrame,S.hud,0,profile.setup)
         point(S.fastFrame,S.hud,0,316);point(S.guidePanel,S.hud,0,328)
-        point(S.groupPanel,S.hud,0,profile.roster);S.groupPanel:SetSize(668,12)
+        point(S.groupPanel,S.hud,0,profile.roster);S.groupPanel:SetSize(profile.width,12)
         if S.paladinPanel then point(S.paladinPanel,S.hud,0,450) end
         if class=="PALADIN" then point(S.paladinNativePanel,S.hud,0,profile.native)
         elseif class=="SHAMAN" then
@@ -246,7 +265,8 @@ do
         end
         -- Keep the producer frames visible for their scheduled callbacks.
         for _,panel in ipairs({S.metadataFrame,S.fastFrame,S.guidePanel,S.paladinPanel}) do panel:SetAlpha(0) end
-        for i,display in ipairs(S.groupDisplays) do point(display.bar,S.hud,408+((i-1)%2)*132,profile.roster+math.floor((i-1)/2)*10) end
+        local columns=profile.rosterColumns or 2
+        for i,display in ipairs(S.groupDisplays) do point(display.bar,S.hud,(profile.rosterX or 408)+((i-1)%columns)*(profile.rosterPitch or 132),profile.roster+math.floor((i-1)/columns)*10) end
         S.denseBridge.configure(profile)
         S.denseBridge.setEnabled(true)
         -- Retire old layout choices only after guarded placement succeeds.

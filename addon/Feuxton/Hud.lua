@@ -19,26 +19,50 @@ S.hud:SetSize(668, 114)
 S.hud:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 32, -280)
 S.hud:SetMovable(true)
 S.hud:SetClampedToScreen(true)
+S.hud:EnableMouse(false)
 -- Include the compact aura and unit rows in the screen clamp.
 S.hud:SetClampRectInsets(0,0,0,-114)
 S.hudDragHandle=CreateFrame("Frame",nil,S.hud)
 S.hudDragHandle:SetPoint("TOPLEFT",24,0)
 S.hudDragHandle:SetSize(610,25)
-S.hudDragHandle:EnableMouse(true)
+S.hudDragHandle:EnableMouse(false)
 S.hudDragHandle:RegisterForDrag("LeftButton")
 S.hudDragHandle:SetScript("OnMouseDown",function() S.hudDragMoved=false end)
 S.hudDragHandle:SetScript("OnMouseUp",function(self,button)
-    if button=="LeftButton" and not S.hudDragMoved and ns.rateSettings then ns.rateSettings:Show() end
+    if S.hudUnlocked and button=="LeftButton" and not S.hudDragMoved and ns.rateSettings then ns.rateSettings:Show() end
 end)
-S.hudDragHandle:SetScript("OnDragStart",function() S.hudDragMoved=true;S.hud:StartMoving() end)
-S.hudDragHandle:SetScript("OnDragStop",function()
+S.hudDragHandle:SetScript("OnDragStart",function()
+    if not S.hudUnlocked then return end
+    S.hudDragMoved=true
+    S.hudDragging=true
+    S.hud:StartMoving()
+end)
+local function finishHudDrag()
+    S.hudDragging=false
     S.hud:StopMovingOrSizing()
     if type(S.snapHudToPixels)=="function" then S.snapHudToPixels() end
     S.hud:SetUserPlaced(true)
-end)
-S.hudBackground = S.hud:CreateTexture(nil, "BACKGROUND")
-S.hudBackground:SetAllPoints()
-S.hudBackground:SetColorTexture(0, 0, 0, 1)
+end
+S.hudDragHandle:SetScript("OnDragStop",finishHudDrag)
+function S.setHudUnlocked(unlocked)
+    S.hudUnlocked=unlocked
+    if not unlocked and S.hudDragging then finishHudDrag() end
+    S.hudDragHandle:EnableMouse(unlocked)
+    for _,button in ipairs(S.useButtons) do button:EnableMouse(unlocked) end
+    if S.hudSettingsButton then
+        S.hudSettingsButton:EnableMouse(unlocked)
+        if unlocked and S.compactBridge then S.hudSettingsButton:Show() else S.hudSettingsButton:Hide() end
+    end
+    if ns.rateSettings and ns.rateSettings.hudUnlocked then ns.rateSettings.hudUnlocked:SetChecked(unlocked) end
+end
+-- The calibration digits and clock dot live in the header. Their readers need
+-- opaque black around the glyphs. Packet, gauge and native panels back their
+-- own samples; the remaining HUD can show the game through its gaps.
+local headerBackground=S.hud:CreateTexture(nil,"BACKGROUND")
+headerBackground:SetPoint("TOPLEFT",S.hud,"TOPLEFT",0,0)
+headerBackground:SetPoint("TOPRIGHT",S.hud,"TOPRIGHT",0,0)
+headerBackground:SetHeight(20)
+headerBackground:SetColorTexture(0,0,0,1)
 -- The fixed header identifies the HUD. The active bridge owns the lower
 -- witness so only its current layout can mark the bottom edge.
 for index, color in ipairs({ {1,0,1}, {0,1,1}, {1,1,0} }) do
@@ -46,15 +70,6 @@ for index, color in ipairs({ {1,0,1}, {0,1,1}, {1,1,0} }) do
     marker:SetSize(4, 4); marker:SetPoint("TOPLEFT", 4 + (index - 1) * 6, -3)
     marker:SetColorTexture(color[1], color[2], color[3], 1)
 end
-S.hudTitle = S.hud:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-S.hudTitle:SetPoint("TOPLEFT", 12, -8)
-S.hudTitle:SetWidth(290)
-S.hudTitle:SetText("FEUXTON v"..ns.version.." | OPTIONS / DRAG")
-S.hudFooter = S.hud:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-S.hudFooter:Hide()
-S.hudFooter:SetPoint("BOTTOMLEFT", 12, 8)
-S.hudFooter:SetText("White dial + black swipe: native cooldown display. Binding labels do not change your bars.")
-
 S.heartbeat = S.hud:CreateTexture(nil, "OVERLAY")
 S.heartbeat:SetSize(8, 8)
 S.heartbeat:SetPoint("TOPRIGHT", -10, -8)

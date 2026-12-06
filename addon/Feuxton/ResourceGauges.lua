@@ -10,9 +10,11 @@ do
     panel:SetPoint("TOPLEFT",S.hud,"TOPLEFT",0,-356); panel:SetSize(668,52)
     S.hud:SetClampRectInsets(0,0,0,-394)
     local bg=panel:CreateTexture(nil,"BACKGROUND"); bg:SetAllPoints(); bg:SetColorTexture(0,0,0,1);S.resourceBackground=bg
+    S.resourceMarkers={}
     for i,color in ipairs({{0,1,1},{1,0,1},{1,1,0}}) do
         local marker=panel:CreateTexture(nil,"OVERLAY"); marker:SetSize(4,4)
         marker:SetPoint("TOPLEFT",4+(i-1)*6,0); marker:SetColorTexture(color[1],color[2],color[3],1)
+        S.resourceMarkers[i]=marker
     end
     local displays={}; S.resourceDisplays=displays
     for i,unit in ipairs({"player","pet"}) do
@@ -79,19 +81,28 @@ do
             return
         end
         local top=profile.gauges
-        if ns.features.Interrupts.dot then point(ns.features.Interrupts.dot,152,top+4) end
-        for i,dot in ipairs(ns.features.Interrupts.stamp or {}) do point(dot,316+(i-1)*6,top+12) end
+        local narrow=profile.width==500
+        for i,dot in ipairs(S.resourceMarkers) do point(dot,4+(i-1)*6,top+(narrow and 4 or 0)) end
+        local interrupts=ns.features.Interrupts
+        if interrupts.dot then point(interrupts.dot,narrow and 169 or 152,top+4) end
+        if interrupts.window then point(interrupts.window,narrow and 160 or 540,2) end
+        for i,dot in ipairs(interrupts.stamp or {}) do point(dot,(narrow and 134 or 316)+(i-1)*6,narrow and 2 or top+12) end
         for i,display in ipairs(S.resourceDisplays) do
-            local x=i<=2 and 12 or 176;local y=top+4+((i-1)%2)*8
-            point(display.bar,x,y);point(display.dot,x+132,y)
+            local row=(i-1)%2
+            local x=narrow and (i<=2 and 24 or 178) or (i<=2 and 12 or 176)
+            local y=top+4+row*(narrow and 5 or 8)
+            point(display.bar,x,y);point(display.dot,x+132+(narrow and row*6 or 0),y-(narrow and row or 0))
         end
         for i,display in ipairs(S.unitDisplays) do
-            local x=340+(i-1)*164
-            point(display.health,x,top+4);point(display.available,x+132,top+4);point(display.combat,x+142,top+4)
+            local row=narrow and i-1 or 0
+            local x=narrow and 332 or 340+(i-1)*164
+            local y=top+4+row*5
+            point(display.health,x,y);point(display.available,x+132+row*6,y-row)
+            point(display.combat,x+(narrow and 144 or 142)+row*6,y-row)
             display.name:Hide()
         end
         -- Separate from target-of-target combat after removing the caption row.
-        point(S.playerAlive,656,top)
+        point(S.playerAlive,narrow and 486 or 656,top+(narrow and 2 or 0))
         -- Keep the absolute Sting budget at its proven 250-pixel precision.
         point(S.stingBudget,340,top+12)
         for i,dot in ipairs({S.stingBudgetReady,S.stingBudgetMarkerA,S.stingBudgetMarkerB,S.stingBudgetDamage,S.stingBudgetID,S.stingBudgetDirect}) do point(dot,596+(i-1)*8,top+12) end

@@ -85,7 +85,7 @@ S.filteredOK,S.filteredSetupError=pcall(function()
         S.filteredAuras:AddAuraSlot(spec.key,"HARMFUL",{
             candidateFilters={includeSpellIDs=ids},
             initializeFrame=function(button)
-                button:SetSize(12,12); button:SetPoint("TOPLEFT",S.filteredAuras,"TOPLEFT",slotX,-2)
+                button:SetSize(12,12); button:SetPoint("TOPLEFT",S.filteredAuras,"TOPLEFT",slotX,-2); button:EnableMouse(false)
                 local icon=button:CreateTexture(nil,"ARTWORK"); icon:SetAllPoints(button); button:SetIcon(icon)
                 local signal=button:CreateTexture(nil,"OVERLAY"); signal:SetAllPoints(button); signal:SetColorTexture(0,1,0,1)
                 if signalIndex and ns.attachNativeSignalAura then pcall(ns.attachNativeSignalAura,signalIndex,button) end
@@ -129,16 +129,15 @@ function S.refreshAuraMirror()
     S.clearAuraMirror()
     S.auraGenerationPixel:SetColorTexture(S.auraGeneration/255,0,0,1)
     if S.nativeAuraReady then
-        S.auraTitle:SetText("TARGET DEBUFFS")
         if S.readableCall(UnitExists,"target")==true then S.nativeAuras:Show()
         else S.nativeAuras:Hide() end
         S.auraDiagnostic=S.nativeAuraError and ("Native aura rendering error: "..S.nativeAuraError)
             or "Native target aura engine / HARMFUL / 24 slots / no aura values read by Lua"
-        S.auraStatus:SetText(S.auraDiagnostic)
         return
     end
     if S.readableCall(UnitExists,"target") ~= true then
-        S.auraDiagnostic = "no target"; S.auraStatus:SetText(S.auraDiagnostic); return
+        S.auraDiagnostic = "no target"
+        return
     end
     local sources, visited, sourceTextures = {}, {}, {}
     local sourceKind = "target frame"
@@ -286,7 +285,6 @@ function S.refreshAuraMirror()
     S.auraDiagnostic = "Copied "..copied.." / failed "..failed.." / hidden "..hiddenIcons.." / visibility unknown "..unknownVisibility.." / scanned "..inspected.." / "..sourceKind.." / target generation "..S.auraGeneration
     if not enumerationOK then S.auraDiagnostic=S.auraDiagnostic.." / "..S.describe(enumerationError) end
     if S.nativeAuraError then S.auraDiagnostic=S.auraDiagnostic.." / native setup: "..S.nativeAuraError end
-    S.auraStatus:SetText(S.auraDiagnostic)
 end
 S.auraElapsed = 0
 S.auraMirror:SetScript("OnUpdate",function(self,elapsed)
@@ -295,7 +293,7 @@ S.auraMirror:SetScript("OnUpdate",function(self,elapsed)
     S.auraElapsed=0
     pcall(S.refreshFilteredAuras)
     local ok,err=pcall(S.refreshAuraMirror)
-    if not ok then S.clearAuraMirror(); S.auraDiagnostic=S.describe(err); S.auraStatus:SetText(S.auraDiagnostic) end
+    if not ok then S.clearAuraMirror(); S.auraDiagnostic=S.describe(err) end
 end)
 S.auraEvents = CreateFrame("Frame")
 S.auraEvents:RegisterEvent("PLAYER_TARGET_CHANGED")

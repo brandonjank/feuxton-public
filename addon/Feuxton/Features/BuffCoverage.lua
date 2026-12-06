@@ -25,17 +25,18 @@ local function renderNativeCosts(packet,readings)
  if not F or F.classKey~="PALADIN" or F.druid or not S.resourcePanel or not bridge or #readings~=3 then return end
  local native=B.nativeCosts
  if not native then
-  -- The right half of the lower resource row is reserved for Hunter's
-  -- Sting budget. On Paladin it keeps blessing costs clear of the spell tiles.
-  local panel=S.resourcePanel
-  local row=12
+  -- In the compact Paladin panel the first row has room beside the class
+  -- stamps. Preserve the calibrated width and the three cost witnesses.
+  local compact=S.currentBridgeProfile and S.currentBridgeProfile.narrowPaladin
+  local panel=compact and S.paladinNativePanel or S.resourcePanel
+  local left,row=compact and 76 or 340,compact and 0 or 12
   local function cell(x)
    local texture=panel:CreateTexture(nil,"OVERLAY");texture:SetSize(4,4);texture:SetPoint("TOPLEFT",x,-row)
    texture:SetColorTexture(1,1,1,1);texture:SetVertexColor(0,0,0,1);return texture
   end
-  native={widgets={},stamp={},marker=cell(636)};B.nativeCosts=native
-  for i=1,3 do native.widgets[i]=bridge.createManaCost(panel,340+(i-1)*98,row,88)end
-  for i=1,4 do native.stamp[i]=cell(642+(i-1)*6)end
+  native={widgets={},stamp={},marker=cell(left+296)};B.nativeCosts=native
+  for i=1,3 do native.widgets[i]=bridge.createManaCost(panel,left+(i-1)*98,row,88)end
+  for i=1,4 do native.stamp[i]=cell(left+302+(i-1)*6)end
  end
  for i,reading in ipairs(readings)do
   local widget=native.widgets[i]

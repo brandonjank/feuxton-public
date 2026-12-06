@@ -279,11 +279,16 @@ SlashCmdList.FEUXTONPANEL = function(message)
     elseif message=="rate" then print("Feuxton: live update rate "..S.updateRateMs.." ms. Use /feuxton settings to change it.")
     elseif message=="settings" then if ns.rateSettings then ns.rateSettings:Show() end
     elseif message == "hide" then S.hud:Hide()
-    elseif message == "lock" then S.hud:StopMovingOrSizing(); S.hudDragHandle:EnableMouse(false)
-    elseif message == "unlock" then S.hudDragHandle:EnableMouse(true)
+    elseif message == "lock" then
+        S.setHudUnlocked(false)
+        print("Feuxton: HUD locked. Clicks pass through to the game.")
+    elseif message == "unlock" then
+        S.setHudUnlocked(true)
+        print("Feuxton: drag the HUD header, then use /feuxton lock.")
     elseif message == "reset" then
+        S.setHudUnlocked(false)
         S.hud:StopMovingOrSizing(); S.hud:SetUserPlaced(false); S.hud:ClearAllPoints()
-        S.hud:SetPoint("TOPLEFT",UIParent,"TOPLEFT",32,-280); S.alignHud(); S.hudDragHandle:EnableMouse(true)
+        S.hud:SetPoint("TOPLEFT",UIParent,"TOPLEFT",32,-280); S.alignHud()
     elseif message == "report" then
         S.edit:SetText(S.report()); S.panel:Show(); S.edit:SetFocus(); S.edit:HighlightText()
     else
