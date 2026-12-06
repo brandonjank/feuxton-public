@@ -14,6 +14,16 @@ local mouseoverStatus={outOfCombat=1,bindingUnavailable=2,noMouseover=3,existenc
     restricted=5,guidUnavailable=6,guidInvalid=7,byteLimit=8,slotLimit=9,hoverChanged=10,producerError=11,packed=12}
 H.mouseoverStingStatus=mouseoverStatus
 
+function H.feignDeath()
+    local feigning=S.readableCall(UnitIsFeignDeath,"player")
+    if feigning==true then return true end
+    -- A readable exact aura can confirm Feign Death when the unit query
+    -- does not. Missing or restricted aura data cannot prove it cleared.
+    local auras=C_UnitAuras
+    if type(auras)=="table" and S.safeField(S.readableCall(auras.GetPlayerAuraBySpellID,5384),"spellId")==5384 then return true end
+    if feigning==false then return false end
+end
+
 function H.stingSpec()
     for index,spec in ipairs(S.hunterSpecs or {}) do
         if spec.key==stingKey then return index,spec end

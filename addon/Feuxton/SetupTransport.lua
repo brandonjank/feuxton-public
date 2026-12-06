@@ -394,26 +394,33 @@ function S.denseStatePacket(now,tick)
             end
         end
     end
-    -- Sample the hover after gameplay, social and setup capacity has been
-    -- reserved. Record even an omitted source in the Hunter core wrapper.
+    -- Confirm Feign Death and sample the hover after gameplay, social and
+    -- setup capacity has been reserved. Both use the Hunter core wrapper.
     local hunter=ns.classes.HUNTER
     if coreIndex and hunter and hunter.mouseoverStingPacket and source.hunterMouseoverSting
         and wire.sourceSchema(classID,source.hunterMouseoverSting) then
         local remaining=2304-liveBytes
         local codes=hunter.mouseoverStingStatus
-        local ok,page,status=pcall(hunter.mouseoverStingPacket,tick,remaining,count>=24)
-        if ok and page then
-            local packed,body=pcall(packedSource,source.hunterMouseoverSting,page,classID)
-            if not packed then status=codes.producerError
-            elseif count>=24 then status=codes.slotLimit
-            elseif #body+5>remaining then status=codes.byteLimit
-            else
-                local chunk=sourceChunk(source.hunterMouseoverSting,0,body)
-                chunks[#chunks+1]=chunk;count=count+1;liveBytes=liveBytes+#chunk
-                status=codes.packed
+        local feigning=hunter.feignDeath()
+        local status
+        if feigning==true then status=wire.hunterFeignDeath.active
+        else
+            local ok,page
+            ok,page,status=pcall(hunter.mouseoverStingPacket,tick,remaining,count>=24)
+            if ok and page then
+                local packed,body=pcall(packedSource,source.hunterMouseoverSting,page,classID)
+                if not packed then status=codes.producerError
+                elseif count>=24 then status=codes.slotLimit
+                elseif #body+5>remaining then status=codes.byteLimit
+                else
+                    local chunk=sourceChunk(source.hunterMouseoverSting,0,body)
+                    chunks[#chunks+1]=chunk;count=count+1;liveBytes=liveBytes+#chunk
+                    status=codes.packed
+                end
             end
+            if feigning==nil then status=wire.hunterFeignDeath.unknown
+            elseif not ok or not status or status==codes.packed and not page then status=codes.producerError end
         end
-        if not ok or not status or status==codes.packed and not page then status=codes.producerError end
         -- Only the high age nibble changes. The checksum and native stamp of
         -- the complete core source still describe exactly the same HHF5 bytes.
         local chunk=chunks[coreIndex]
