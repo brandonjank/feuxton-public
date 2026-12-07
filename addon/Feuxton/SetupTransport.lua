@@ -114,7 +114,9 @@ local function packedSource(id,packet,classID)
     -- integrity and native stamp witnesses; never manufacture one on receipt.
     return packet:sub(9)
 end
+local setupLead,setupChecksumPayload,setupChecksum
 local setupFragmentPayload,setupFragmentTick,setupFragmentOffset,setupFragmentLength=nil,nil,0,0
+local setupFragmentLeadOffset,setupFragmentLeadEnd,setupFragmentTurns=0,nil,0
 -- One completed optional source belongs to one publication. Rebuilding that
 -- exact publication cannot advance its recipient page or retry a nil result.
 -- This never caches native/raw API values or changes their original clocks.
@@ -130,16 +132,30 @@ local function setupFragmentChunk(entry,tick,budget)
     local payload=S.setupPayload
     if budget<27 or type(payload)~="string" or #payload==0 or #payload>65536 or not original or #original<29
         or original:sub(1,4)~=ns.wire.schemas.setup or original:byte(11)~=0 or unsignedAt(original,18,4)~=#payload then return nil end
-    if payload~=setupFragmentPayload then setupFragmentPayload=payload;setupFragmentTick=nil;setupFragmentOffset=0;setupFragmentLength=0 end
-    if setupFragmentTick~=tick then
-        if setupFragmentTick~=nil then setupFragmentOffset=(setupFragmentOffset+setupFragmentLength)%#payload end
-        setupFragmentTick=tick
+    if payload~=setupFragmentPayload then
+        setupFragmentPayload=payload;setupFragmentTick=nil;setupFragmentOffset=0;setupFragmentLength=0
+        setupFragmentLeadOffset=0;setupFragmentLeadEnd=nil;setupFragmentTurns=0
     end
-    local length=math.min(328,budget-26,#payload-setupFragmentOffset)
+    if setupFragmentTick~=tick then
+        if setupFragmentLeadEnd then setupFragmentLeadOffset=setupFragmentLeadOffset+setupFragmentLength
+        elseif setupFragmentTick~=nil then setupFragmentOffset=(setupFragmentOffset+setupFragmentLength)%#payload end
+        setupFragmentTick=tick
+        setupFragmentTurns=setupFragmentTurns+1;setupFragmentLeadEnd=nil
+        local lead=setupLead
+        -- One repeat may use the normal setup lane. Keep all other fragments
+        -- advancing the bulk cursor, including under continuous HUD pressure.
+        if lead and lead.payload==payload and setupFragmentTurns%5==0 then
+            if setupFragmentLeadOffset>=lead.last then setupFragmentLeadOffset=0 end
+            if lead.anchor and setupFragmentLeadOffset>=lead.anchor and setupFragmentLeadOffset<lead.first then setupFragmentLeadOffset=lead.first end
+            setupFragmentLeadEnd=lead.anchor and setupFragmentLeadOffset<lead.anchor and lead.anchor or lead.last
+        end
+    end
+    local offset=setupFragmentLeadEnd and setupFragmentLeadOffset or setupFragmentOffset
+    local length=math.min(328,budget-26,(setupFragmentLeadEnd or #payload)-offset)
     if length<1 then return nil end
     setupFragmentLength=length
-    local packet=ns.wire.schemas.setup..original:sub(5,10)..S.bytes(2,1)..S.bytes(setupFragmentOffset,2)..S.bytes(0,2)
-        ..S.bytes(length,2)..original:sub(18,25)..payload:sub(setupFragmentOffset+1,setupFragmentOffset+length)
+    local packet=ns.wire.schemas.setup..original:sub(5,10)..S.bytes(2,1)..S.bytes(offset,2)..S.bytes(0,2)
+        ..S.bytes(length,2)..original:sub(18,25)..payload:sub(offset+1,offset+length)
     packet=packet..S.bytes(S.adler32(packet),4)
     local body=packedSource(source.setup,packet,0)
     return sourceChunk(source.setup,0,body)
@@ -167,9 +183,13 @@ function S.denseStatePacket(now,tick)
         equipmentBase=ok and base or nil
         ids[#ids+1]=source.equipment
     else S.transportPackets[source.equipment]=nil end
-    if ns.features.ControlEffects then
-        local ok,packet=pcall(ns.features.ControlEffects.packet,tick)
-        S.transportPackets[source.sharedSupport]=ok and {packet=packet,at=now} or nil
+    local controlEffects=ns.features.ControlEffects
+    local supportPacketReady,groupedHover
+    if controlEffects then
+        local ok,packet,hover=pcall(controlEffects.packet,tick)
+        supportPacketReady=ok and packet~=nil
+        S.transportPackets[source.sharedSupport]=supportPacketReady and {packet=packet,at=now} or nil
+        groupedHover=supportPacketReady and hover or nil
         ids[#ids+1]=source.sharedSupport
     end
     if ns.features.CastTracking and type(ns.features.CastTracking.activityPacket)=="function" then
@@ -337,6 +357,20 @@ function S.denseStatePacket(now,tick)
             if positive then
                 chunks[#chunks+1]=aggroChunk;count=count+1;liveBytes=liveBytes+#aggroChunk
                 optionalSlotLimit=limit;aggroChunk=nil
+            end
+        end
+    end
+    -- An exact current hover dispel may take the space of an optional buff or
+    -- social page. Keep the existing courtesy and minimum setup opportunities.
+    if supportPacketReady and type(controlEffects.mouseoverDispelPacket)=="function" and count<limit
+        and liveBytes+courtesyBudget+setupBudget<2304 and wire.sourceSchema(classID,source.paladinMouseoverDispel) then
+        local ok,page=pcall(controlEffects.mouseoverDispelPacket,tick,groupedHover)
+        if ok and page then
+            local packed,body=pcall(packedSource,source.paladinMouseoverDispel,page,classID)
+            if packed and liveBytes+courtesyBudget+setupBudget+#body+5<=2304 then
+                local chunk=sourceChunk(source.paladinMouseoverDispel,0,body)
+                chunks[#chunks+1]=chunk;count=count+1;liveBytes=liveBytes+#chunk
+                optionalSlotLimit=limit
             end
         end
     end
@@ -553,7 +587,11 @@ function S.collectRealmInfo()
     end
     return realm,found
 end
-function S.collectSetup(performance)
+local function setupFieldHeader(value)
+    local checksum=S.adler32(value)
+    return string.format("%04x%04x%04x",#value,math.floor(checksum/65536),checksum%65536)
+end
+function S.collectSetup(performance,lead)
     local group=ns.features.GroupContext
     local class=S.setupString(group.player("class").value)
     local equipment=class and ns.spellCatalog and ns.spellCatalog[class] and ns.features.Equipment
@@ -824,15 +862,28 @@ function S.collectSetup(performance)
             key2=S.setupString(S.setupValue(GetBindingKey,2,"BONUSACTIONBUTTON"..slot)),bindingAvailable=bindingOK==true})
     end
     local restInventory=ns.features.Consumables and ns.features.Consumables.restMetadata and ns.features.Consumables.restMetadata()or "null"
-    local payload='{"v":1,"restInventory":'..restInventory..',"character":'..character..',"bindings":['..table.concat(bindings,",")..'],"spells":['..table.concat(knownSpells,",")..'],"talents":['..table.concat(talents,",")..'],"trees":['..table.concat(trees,",")..'],"petActions":['..table.concat(petActions,",")..'],"bookAvailable":'..S.jsonValue(bookAvailable)..',"talentAvailable":'..S.jsonValue(talentAvailable)..'}'
+    local identity='"character":'..character..','
+    local payload='{'..identity..'"v":1,"restInventory":'..restInventory..',"bindings":['..table.concat(bindings,",")..'],"spells":['..table.concat(knownSpells,",")..'],"talents":['..table.concat(talents,",")..'],"trees":['..table.concat(trees,",")..'],"petActions":['..table.concat(petActions,",")..'],"bookAvailable":'..S.jsonValue(bookAvailable)..',"talentAvailable":'..S.jsonValue(talentAvailable)..'}'
+    local leadFirst,leadLast,leadAnchor
+    -- The desktop can verify identity and spec before the larger spellbook
+    -- finishes. Old readers still see the same whole JSON object.
+    if #character<=4096 then
+        local header='{"characterHeader":"'..setupFieldHeader(character)..'",'
+        if #payload+#header-1<=65536 then
+            payload=header..payload:sub(2)
+            leadFirst,leadLast=0,#header+#identity
+        end
+    end
     local profiler=S.collectAddonProfiler and S.collectAddonProfiler()
     if profiler and #profiler<=8192 then
         -- Put the independently checked profiler object first so it becomes
         -- available before the rest of the paged character setup.
-        local checksum=S.adler32(profiler)
-        local header=string.format("%04x%04x%04x",#profiler,math.floor(checksum/65536),checksum%65536)
-        local prefix='{"addonProfilerHeader":"'..header..'","addonProfiler":'..profiler..','
-        if #payload+#prefix-1<=65536 then payload=prefix..payload:sub(2) end
+        local header='{"addonProfilerHeader":"'..setupFieldHeader(profiler)..'","addonProfiler":'
+        local prefix=header..profiler..','
+        if #payload+#prefix-1<=65536 then
+            payload=prefix..payload:sub(2)
+            if leadLast then leadFirst,leadLast,leadAnchor=#prefix-1,leadLast+#prefix-1,#header end
+        end
     end
     local recruitment=ns.features.GuildRecruitment
     local realmProbe=recruitment and recruitment.realmProbe and recruitment.realmProbe()
@@ -846,6 +897,7 @@ function S.collectSetup(performance)
         if #field<=256 and #payload+#field<=65536 then payload=payload:sub(1,-2)..field..'}'end
     end
     if performance and #payload+#performance+21<=65536 then payload=payload:sub(1,-2)..',"clientPerformance":'..performance..'}'end
+    if lead then lead.first,lead.last,lead.anchor=leadFirst,leadLast,leadAnchor end
     return payload
 end
 function S.refreshSetup()
@@ -859,9 +911,10 @@ function S.refreshSetup()
         clientPerformanceAge=0
     end
     ns.metadataBuilding=true
+    local lead={}
     local ok,result=pcall(function()
         if not S.flushSpellData() then S.resolveSpells(); S.discoverBindings() end
-        return S.collectSetup(clientPerformance)
+        return S.collectSetup(clientPerformance,lead)
     end)
     ns.metadataBuilding=false
     if not ok or type(result)~="string" or #result>65536 then
@@ -869,7 +922,7 @@ function S.refreshSetup()
         S.setupDelay=-1; return
     end
     -- The scan timestamp alone must not restart a multi-page transfer.
-    local fingerprint=result:gsub('"scannedAt":%d+','"scannedAt":0')
+    local fingerprint=result:gsub('"scannedAt":%d+','"scannedAt":0'):gsub('"characterHeader":"[0-9a-f]+"','"characterHeader":""',1)
     if S.setupFingerprint==fingerprint then
         S.setupRevision=S.setupPublishedRevision
         S.setupDirty=false; S.setupError=nil
@@ -878,19 +931,38 @@ function S.refreshSetup()
     S.setupFingerprint=fingerprint; S.setupPublishedRevision=S.setupRevision
     S.setupPayload=result; S.setupPages={}
     for start=1,#result,328 do S.setupPages[#S.setupPages+1]=result:sub(start,start+327) end
+    setupLead=nil
+    if lead.last then
+        local pages={0}
+        for page=math.max(1,math.floor(lead.first/328)),math.floor((lead.last-1)/328) do pages[#pages+1]=page end
+        if #pages<#S.setupPages then
+            lead.payload=result;lead.pages=pages;lead.nextPage=1;lead.bulkPages=0;setupLead=lead
+        end
+    end
     if #S.setupPages==0 then S.setupPages[1]="" end
     S.setupDirty=false; S.setupError=nil; S.setupPage=0
 end
 function S.renderSetupPage()
     local published=#S.setupPayload>0
-    local payload=published and (S.setupPages[S.setupPage+1] or "") or ""
+    local page,advancePage=S.setupPage,true
+    local lead=setupLead
+    if lead and lead.payload==S.setupPayload then
+        if lead.bulkPages>=4 then
+            page=lead.pages[lead.nextPage];advancePage=page==S.setupPage
+            lead.nextPage=lead.nextPage%#lead.pages+1;lead.bulkPages=0
+        else lead.bulkPages=lead.bulkPages+1 end
+    end
+    local payload=published and (S.setupPages[page+1] or "") or ""
     local count=published and #S.setupPages or 1
+    if S.setupPayload~=setupChecksumPayload then
+        setupChecksumPayload=S.setupPayload;setupChecksum=S.adler32(S.setupPayload)
+    end
     local header=ns.wire.schemas.setup..S.bytes(S.setupSession,4)..S.bytes(S.setupPublishedRevision,2)..S.bytes(published and 0 or 1,1)
-        ..S.bytes(S.setupPage,2)..S.bytes(count,2)..S.bytes(#payload,2)..S.bytes(#S.setupPayload,4)..S.bytes(S.adler32(S.setupPayload),4)
+        ..S.bytes(page,2)..S.bytes(count,2)..S.bytes(#payload,2)..S.bytes(#S.setupPayload,4)..S.bytes(setupChecksum,4)
     local packet=header..payload
     packet=packet..S.bytes(S.adler32(packet),4)
     S.publishTransportPacket(ns.wire.ids.setup,packet)
-    if published then S.setupPage=(S.setupPage+1)%count end
+    if published and advancePage then S.setupPage=(S.setupPage+1)%count end
 end
 S.setupEvents=CreateFrame("Frame")
 for _,event in ipairs({"PLAYER_LOGIN","PLAYER_ENTERING_WORLD","PLAYER_LEVEL_UP","ZONE_CHANGED","ZONE_CHANGED_INDOORS","ZONE_CHANGED_NEW_AREA","REALM_LIST_UPDATED","SPELLS_CHANGED","UPDATE_BINDINGS","UPDATE_MACROS","ACTIONBAR_SLOT_CHANGED","ACTIONBAR_PAGE_CHANGED","PLAYER_TALENT_UPDATE","TRAIT_CONFIG_UPDATED","ACTIVE_TALENT_GROUP_CHANGED","PLAYER_REGEN_ENABLED","PET_BAR_UPDATE","PET_BAR_UPDATE_USABLE","UNIT_PET","PLAYER_EQUIPMENT_CHANGED","SPELL_POWER_CHANGED","UNIT_STATS","UNIT_AURA","UNIT_SPELL_HASTE"}) do

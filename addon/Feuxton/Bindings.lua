@@ -165,8 +165,16 @@ function M.catalog()
         if class=="DRUID" or spec.key=="racial.forsaken" then add(spec.id,spec.name,"player",true,nil,nil,nil,spec) end
     end end
     if class=="PALADIN" and ns.features.ControlEffects then
-        local spec=ns.features.ControlEffects.freedom;local info=S.readableCall(S.spellAPI.GetSpellInfo,spec.name)
+        local control=ns.features.ControlEffects
+        local spec=control.freedom;local info=S.readableCall(S.spellAPI.GetSpellInfo,spec.name)
         add(S.safeField(info,"spellID"),spec.name,"target",true)
+        if type(SecureHandlerWrapScript)=="function" then
+            for _,hover in ipairs(control.mouseoverDispels or {})do
+                add(hover.pinnedSpellID,hover.name,"mouseover",true,nil,nil,hover.managedName,hover)
+                local entry=byName[hover.managedName]
+                if entry then entry.mouseoverDispel=true end
+            end
+        end
     end
     local lines=S.readableCall(S.bookAPI.GetNumSpellBookSkillLines)
     local bank=type(Enum)=="table" and S.safeField(S.safeField(Enum,"SpellBookSpellBank"),"Player")
@@ -234,7 +242,7 @@ local function availableManagedKey(candidate)
     -- actions and emergency commands keep a separate source of capacity.
     -- Optional aura cancellation must leave the bounded recovery bank to
     -- existing safety controls and items.
-    if candidate.cancelAura then return freeManagedKey(M.extendedKeys) or freeManagedKey(M.keys) end
+    if candidate.cancelAura or candidate.mouseoverDispel then return freeManagedKey(M.extendedKeys) or freeManagedKey(M.keys) end
     local recovery=fallbackKeys(candidate)
     return (recovery and freeManagedKey(M.itemKeys))
         or freeManagedKey(M.keys)
@@ -312,6 +320,7 @@ function M.refresh()
                 entry.petAbility=candidate.petAbility;entry.petActionSlot=candidate.petActionSlot;entry.petIdentity=candidate.petIdentity
                 entry.harmfulOnly=candidate.harmfulOnly
                 entry.combatMouseoverKey=candidate.combatMouseoverSpell and candidate.abilityKey or nil
+                entry.mouseoverDispel=candidate.mouseoverDispel==true
                 entry.button:SetAttribute("item",candidate.itemID and candidate.itemID>0 and "item:"..candidate.itemID or nil)
                 local cancelAura=candidate.cancelAura or candidate.cancelFury and "Righteous Fury"
                 entry.cancelAura=candidate.cancelAura
@@ -321,7 +330,7 @@ function M.refresh()
                 -- app never waits for pet arrival or a separate pet receipt.
                 local macro=candidate.petCommand and "/petattack [@target,harm,nodead]"
                     or candidate.combatMouseoverSpell and ("/cast [combat,@mouseover,harm,nodead] "..candidate.combatMouseoverSpell)
-                    or candidate.unit=="mouseover" and
+                    or candidate.unit=="mouseover" and not candidate.mouseoverDispel and
                     (class=="WARLOCK" and ("/petattack [combat,@target,harm,nodead]\n/cast [combat,@mouseover,harm,nodead] "..candidate.name) or ("/cast [@mouseover,harm,nodead] "..candidate.name))
                     or candidate.stopAttack and ("/stopattack\n/cast [@target,harm,nodead] "..candidate.name)
                     or candidate.harmfulOnly and ("/cast [@target,harm,nodead] "..candidate.name)
@@ -341,6 +350,13 @@ function M.refresh()
                 entry.button:SetAttribute("type",entry.active and (candidate.petAbility and "pet" or candidate.skull and "raidtarget" or candidate.itemID and "item" or cancelAura and "cancelaura" or macro and "macro" or "spell") or nil)
                 entry.button.hhSpellID=candidate.id
                 entry.button.hhSelfFallback=candidate.friendly==true
+                if entry.mouseoverDispel and not entry.mouseoverDispelHook then
+                    SecureHandlerWrapScript(entry.button,"OnClick",entry.button,[[
+                        local allowed = SecureCmdOptionParse("[@mouseover,help,nodead]mouseover") == "mouseover"
+                        self:SetAttribute("type",allowed and "spell" or nil)
+                    ]])
+                    entry.mouseoverDispelHook=true
+                end
                 if candidate.skull and not entry.tankMarkHook then
                     entry.button:HookScript("PreClick",function(button,mouse,down)
                         local threat=ns.features.Threat
@@ -382,7 +398,7 @@ function M.export(bindingTiles)
     local result={}
     for family,entry in pairs(M.deliveries) do
         if entry.playerContextSelf and not playerSelfTargetCurrent() then entry=M.entries[family] end
-        if entry and entry.id>0 and M.deliveryCurrent(entry) then result[#result+1]=entry end
+        if entry and not entry.mouseoverDispel and entry.id>0 and M.deliveryCurrent(entry) then result[#result+1]=entry end
     end
     table.sort(result,function(a,b) return a.slot<b.slot end)
     S.setupMappings=result

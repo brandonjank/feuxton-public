@@ -8,6 +8,10 @@ X.units={"player","party1","party2","party3","party4","target","mouseover"}
 -- Keep the original Purify slot stable for existing HHX7 recordings.
 local purifySpec={key="paladin.purify",name="Purify",unit="player"}
 local cleanseSpec={key="paladin.cleanse",name="Cleanse",unit="player",pinnedSpellID=4987}
+X.mouseoverDispels={
+ {key="paladin.mouseoverPurify",spellKey=purifySpec.key,name=purifySpec.name,managedName="Purify (mouseover)",pinnedSpellID=1152},
+ {key="paladin.mouseoverCleanse",spellKey=cleanseSpec.key,name=cleanseSpec.name,managedName="Cleanse (mouseover)",pinnedSpellID=cleanseSpec.pinnedSpellID},
+}
 -- Verified Forever aura mechanics, independent of the player's learned rank.
 -- Do not infer a mechanic from an icon, tooltip wording or a shared spell name.
 -- Sources/rank limits: docs/control-aura-catalog-0.263.md.
@@ -633,6 +637,45 @@ local function hoverWitness(identity,now)
  end
  return X.nativeControl.hoverMovement.ready and identity and type(now)=="number" and X.hoverSettlesAt and now>=X.hoverSettlesAt
 end
+local function friendlyDispelHover()
+ if value(UnitExists,"mouseover")~=true or value(UnitIsPlayer,"mouseover")~=true
+  or value(UnitCanAssist,"player","mouseover")~=true or value(UnitIsUnit,"mouseover","player")~=false
+  or value(UnitIsDeadOrGhost,"mouseover")~=false or value(UnitIsConnected,"mouseover")~=true
+  or value(UnitIsVisible,"mouseover")~=true then return end
+ local guid=value(UnitGUID,"mouseover")
+ if type(guid)=="string" and #guid<=40 and guid:match("^[A-Za-z0-9%-]+$") then return guid end
+end
+local function mouseoverDispelBinding(S,spec)
+ if S.spellUseCode(spec.spellKey)==1 then return 0 end
+ local delivery=S.managedSpells.delivery("PALADIN",spec.managedName)
+ if not delivery or not delivery.mouseoverDispel or delivery.id~=spec.pinnedSpellID
+  or value(S.bookAPI.IsSpellKnown or IsSpellKnown,delivery.id)~=true then return 0 end
+ local byID=S.spellAPI.IsSpellInRange
+ local inRange=value(byID or IsSpellInRange,byID and delivery.id or delivery.name,"mouseover")
+ return (inRange==true or inRange==1) and S.compactBindingCode(delivery.key) or 0
+end
+function X.mouseoverDispelPacket(tick,groupedHover)
+ local S=ns.state;local G=ns.features.GroupContext;local schema=ns.wire.schemas.paladinMouseoverDispel
+ if not schema or not S.bindingsValid or not S.managedSpells or G.player("class").value~="PALADIN" then return end
+ local session,generation=S.setupSession,S.auraGeneration
+ local identity=friendlyDispelHover();if not identity then return end
+ -- Reuse a grouped mouseover scan only inside this same publication.
+ local sameScan=groupedHover and groupedHover.session==session and groupedHover.tick==tick
+  and groupedHover.generation==generation and groupedHover.identity==identity
+ local effects=sameScan and groupedHover.effects or X.effects("mouseover")
+ if not effects.debuffsComplete or #effects.debuffs==0 then return end
+ local poisonDisease=effects.poison==true or effects.disease==true
+ local purify=poisonDisease and mouseoverDispelBinding(S,X.mouseoverDispels[1]) or 0
+ local cleanse=(poisonDisease or effects.magic==true) and mouseoverDispelBinding(S,X.mouseoverDispels[2]) or 0
+ if (purify==0 and cleanse==0) or S.setupSession~=session or S.auraGeneration~=generation
+  or value(UnitGUID,"mouseover")~=identity then return end
+ local debuffs={unpack(effects.debuffs)}
+ table.sort(debuffs,function(a,b)return a.id<b.id end)
+ local packet=schema..S.bytes(session,4)..S.bytes(tick,4)..S.bytes(generation,1)..S.bytes(#identity,1)..identity
+  ..S.bytes(purify,2)..S.bytes(cleanse,2)..S.bytes(#debuffs,1)
+ for _,aura in ipairs(debuffs)do packet=packet..S.bytes(aura.id,4)..S.bytes(aura.types,1) end
+ return packet..S.bytes(S.adler32(packet),4)
+end
 function X.packet(tick)
  local S=ns.state;local G=ns.features.GroupContext;local F=ns.features.Healing
  -- Reuse only within this synchronous packet assembly. No value survives to
@@ -677,7 +720,8 @@ function X.packet(tick)
  local entry=class=="PALADIN" and F.delivery(X.freedom) or nil
  packet=packet..S.bytes(freedom.id or 0,4)..S.bytes(entry and S.compactBindingCode(entry.key) or 0,2)..S.bytes(S.spellUseCode(X.freedom.key),1)
  if X.tiles then local tile=X.tiles[4];tile.spellID=(freedom.id or 0)>0 and freedom.id or nil;tile.known=learned(freedom);tile.offGlobalCooldown=true;S.renderCooldown(tile);ns.features.RangeTracking.render(tile.signals,freedom.id or 0,"player",freedomRangeOK,freedomRangeRaw,freedomUsableOK,freedomUsableRaw,freedomManaRaw,freedomRangeSource,freedomUsableSource);if class=="PALADIN" and (freedom.id or 0)>0 and not tile.useKey then S.attachSpellUse(S.hud,tile.dial,X.freedom.key);tile.useKey=X.freedom.key end end
- local selfIdentity,hoverIdentity,playerEffects
+ local selfIdentity,hoverIdentity,playerEffects,hoverEffects
+ local hoverSession,hoverGeneration=S.setupSession,S.auraGeneration
  for index,unit in ipairs(X.units) do
   -- Direct ally Freedom is scoped to a friendly player currently in our
   -- party or raid. The app also joins the exact same-tick HHB3 identity.
@@ -688,7 +732,10 @@ function X.packet(tick)
   if grouped and (identity=="" or identity==selfIdentity) then grouped=false;covered=false;identity="" end
   local effects=covered and X.effects(unit) or {};local ef=0
   if unit=="player" then playerEffects=effects end
-  if grouped then hoverIdentity=identity;ef=1024 end
+  if grouped then
+   hoverIdentity=identity;ef=1024
+   if value(UnitGUID,unit)==identity then hoverEffects=effects end
+  end
   for i,key in ipairs(effectKeys) do ef=ef+flag(effects[key])*4^(i-1) end
   local spell,rangeOK,rangeRaw
   -- Party observations still protect an active Freedom from blessing upkeep.
@@ -745,7 +792,8 @@ function X.packet(tick)
  if threatSample then aggro.finish(threatSample) end
  local checksum=S.adler32(packet)
  for i,p in ipairs(X.stamp or {}) do local c=math.floor(checksum/256^(i-1))%256/255;p:SetColorTexture(c,c,c,1) end
- return packet..S.bytes(checksum,4)
+ local groupedHover=hoverEffects and {session=hoverSession,tick=tick,generation=hoverGeneration,identity=hoverIdentity,effects=hoverEffects}
+ return packet..S.bytes(checksum,4),groupedHover
 end
 local events=CreateFrame("Frame")
 events:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED");events:RegisterEvent("UNIT_SPELLCAST_FAILED");events:RegisterEvent("LOOT_CLOSED");events:RegisterEvent("SPELLS_CHANGED");events:RegisterEvent("PLAYER_ENTERING_WORLD")
