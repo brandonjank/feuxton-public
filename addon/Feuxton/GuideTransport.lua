@@ -160,6 +160,7 @@ do
     local settingsButton=CreateFrame("Button",nil,S.hud)
     S.hudSettingsButton=settingsButton
     settingsButton:SetSize(60,14); settingsButton:SetPoint("TOPLEFT",576,0)
+    settingsButton:SetFrameLevel(S.hudDragHandle:GetFrameLevel()+1)
     local icon=settingsButton:CreateTexture(nil,"OVERLAY")
     icon:SetSize(12,12); icon:SetPoint("CENTER")
     icon:SetTexture("Interface\\Buttons\\UI-OptionsButton")
@@ -209,14 +210,14 @@ do
             S.hudInitialLayoutApplied=true
             if not S.alignHud() then return false end
         end
+        -- The header receives mouse input only in Move HUD mode. Give the
+        -- whole width to dragging and let the gear button win its own clicks.
+        point(S.hudDragHandle,S.hud,0,0);S.hudDragHandle:SetSize(profile.width,14)
         if profile.narrowPaladin then
-            point(S.hudDragHandle,S.hud,174,0);S.hudDragHandle:SetSize(142,14)
             point(settingsButton,S.hud,320,0)
         elseif profile.narrowWarlock then
-            point(S.hudDragHandle,S.hud,128,0);S.hudDragHandle:SetSize(348,14)
             point(settingsButton,S.hud,68,3)
         else
-            point(S.hudDragHandle,S.hud,24,0);S.hudDragHandle:SetSize(548,14)
             point(settingsButton,S.hud,576,0)
         end
         local colors={{1,0.5,0},{0,0.5,1},profile.marker,profile.extendedSignals and {0,1,1} or {0,1,0}}

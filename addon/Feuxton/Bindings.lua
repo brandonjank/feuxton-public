@@ -439,6 +439,35 @@ local function playerKeys(action)
     second=not S.isSecret(second) and playerKey(second,action) or nil
     return first or second,first and second or nil
 end
+local function equipmentSetSlot(slot,id,name)
+    if not slot or slot<=0 then return false end
+    local ok,kind,value=pcall(GetActionInfo or function() end,slot)
+    return ok and not S.isSecret(kind) and kind=="equipmentset" and not S.isSecret(value)
+        and (value==id or value==name)
+end
+function M.equipmentSetBindingCurrent(route,id,name)
+    if not route or playerKey(route.key,route.action)~=route.key then return false end
+    local button=route.button
+    return button and S.readableCall(button.IsVisible,button)==true and S.safeField(button,"action")==route.slot
+        and equipmentSetSlot(route.slot,id,name) or false
+end
+function M.findEquipmentSetBinding(id,name)
+    for _,group in ipairs(S.buttonGroups) do
+        for index=1,12 do
+            local buttonName=group[1]..index;local button=_G[buttonName]
+            if button and S.readableCall(button.IsVisible,button)==true then
+                local slot=S.setupNumber(S.safeField(button,"action"))
+                if equipmentSetSlot(slot,id,name) then
+                    local action=S.safeField(button,"bindingAction")
+                    if type(action)~="string" or action=="" then action=group[2]..index end
+                    local key=playerKeys(action)
+                    if not key then action="CLICK "..buttonName..":LeftButton";key=playerKeys(action) end
+                    if key then return {key=key,action=action,slot=slot,button=button} end
+                end
+            end
+        end
+    end
+end
 local function actionSpell(slot,kind,actionID)
     local api=type(C_ActionBar)=="table" and C_ActionBar.GetSpell
     local resolved=type(api)=="function" and S.readableCall(api,slot) or nil

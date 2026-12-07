@@ -160,9 +160,11 @@ function S.denseStatePacket(now,tick)
         S.transportPackets[source.consumables]=ok and {packet=packet,at=now} or nil
         ids[#ids+1]=source.consumables
     end
+    local equipmentBase
     if ns.features.Equipment then
-        local ok,packet=pcall(ns.features.Equipment.packet,tick)
+        local ok,packet,base=pcall(ns.features.Equipment.packet,tick,now)
         S.transportPackets[source.equipment]=ok and packet and {packet=packet,at=now} or nil
+        equipmentBase=ok and base or nil
         ids[#ids+1]=source.equipment
     else S.transportPackets[source.equipment]=nil end
     if ns.features.ControlEffects then
@@ -281,6 +283,10 @@ function S.denseStatePacket(now,tick)
     -- Prefer its small current observation over paged optional offers while
     -- retaining the existing once-per-four minimal setup opportunity.
     local equipmentSetupBudget=setupChunk and tick%4==0 and 27 or 0
+    if equipmentBase and equipmentChunk and liveBytes+#equipmentChunk+equipmentSetupBudget>2304 then
+        local base=equipmentBase..S.bytes(S.adler32(equipmentBase),4)
+        equipmentChunk=sourceChunk(source.equipment,0,packedSource(source.equipment,base,classID))
+    end
     S.equipmentPageDeferred=equipmentChunk~=nil and liveBytes+#equipmentChunk+equipmentSetupBudget>2304
     if equipmentChunk and not S.equipmentPageDeferred then chunks[#chunks+1]=equipmentChunk;count=count+1;liveBytes=liveBytes+#equipmentChunk end
     local courtesyBudget=courtesyChunk and liveBytes+#courtesyChunk<=2304 and #courtesyChunk or 0
@@ -550,6 +556,9 @@ end
 function S.collectSetup(performance)
     local group=ns.features.GroupContext
     local class=S.setupString(group.player("class").value)
+    local equipment=class and ns.spellCatalog and ns.spellCatalog[class] and ns.features.Equipment
+    local equipmentGroup=equipment and equipment.activeTalentGroup()
+    local equipmentConfigMatches=false
     local className=S.setupString(group.player("className").value)
     local level=S.setupNumber(group.player("level").value)
     local specIndex=S.setupNumber(S.readableCall(GetSpecialization))
@@ -657,6 +666,7 @@ function S.collectSetup(performance)
     local talentAvailable=false
     local tabs=S.setupNumber(S.readableCall(GetNumTalentTabs))
     if tabs and tabs>=0 and tabs<=8 and type(GetTalentInfo)=="function" then
+        equipmentConfigMatches=equipmentGroup~=nil
         talentAvailable=true
         for tab=1,tabs do
             S.setupTalentPoints[tab]=S.setupNumber(S.setupValue(GetTalentTabInfo,3,tab));
@@ -672,10 +682,17 @@ function S.collectSetup(performance)
         end
     elseif type(C_ClassTalents)=="table" and type(C_Traits)=="table" then
         local configID=S.setupNumber(S.readableCall(C_ClassTalents.GetActiveConfigID))
+        local groupConfig=equipmentGroup and type(C_SpecializationInfo)=="table"
+            and S.setupNumber(S.readableCall(C_SpecializationInfo.GetCombatConfigIDForSpecGroup,equipmentGroup))
+        -- The generic active config can briefly lag the selected talent
+        -- group. For this transition, read the confirmed group's config.
+        local transition=equipment and equipment.transition
+        if transition and transition.group==equipmentGroup and groupConfig and groupConfig>0 then configID=groupConfig end
         if not configID and type(C_SpecializationInfo)=="table" then
-            local group=S.setupNumber(S.readableCall(C_SpecializationInfo.GetActiveSpecGroup))
-            configID=group and S.setupNumber(S.readableCall(C_SpecializationInfo.GetCombatConfigIDForSpecGroup,group))
+            local group=equipmentGroup or S.setupNumber(S.readableCall(C_SpecializationInfo.GetActiveSpecGroup))
+            configID=groupConfig or group and S.setupNumber(S.readableCall(C_SpecializationInfo.GetCombatConfigIDForSpecGroup,group))
         end
+        equipmentConfigMatches=groupConfig and groupConfig>0 and groupConfig==configID or false
         local config=configID and S.readableCall(C_Traits.GetConfigInfo,configID) or nil
         local treeIDs=S.safeField(config,"treeIDs")
         if type(treeIDs)=="table" and not S.isSecret(treeIDs) then
@@ -776,7 +793,8 @@ function S.collectSetup(performance)
     end
     -- Forever's specialization API may return the localized class name. The
     -- committed branch totals identify the build without any class-name map.
-    if not specName or specName==className or class and specName:upper()==class:upper() then
+    local specIsMissing=not specName or specName==className or class and specName:upper()==class:upper()
+    if specIsMissing or equipmentConfigMatches then
         local best,points,tied=nil,0,false
         if talentAvailable and #trees==3 then
             for i=1,3 do
@@ -786,8 +804,13 @@ function S.collectSetup(performance)
                 elseif spent==points then tied=true end
             end
         end
-        character.spec=best and not tied and best or nil
+        local branch=best and not tied and best or nil
+        if specIsMissing then character.spec=branch end
+        if equipmentConfigMatches and equipment.activeTalentGroup()==equipmentGroup then
+            equipment.observeTalentGroup(equipmentGroup,branch)
+        end
     end
+    if equipment and not equipmentConfigMatches then equipment.observeTalentGroup(equipmentGroup) end
     character=S.jsonObject(character)
     local petActions={}
     for slot=1,10 do
@@ -874,6 +897,8 @@ for _,event in ipairs({"PLAYER_LOGIN","PLAYER_ENTERING_WORLD","PLAYER_LEVEL_UP",
     pcall(S.setupEvents.RegisterEvent,S.setupEvents,event)
 end
 S.setupEvents:SetScript("OnEvent",function(_,event,unit)
+    local equipment=ns.features.Equipment
+    if event=="ACTIVE_TALENT_GROUP_CHANGED" and equipment then equipment.talentGroupChanged() end
     if event=="ACTIVE_TALENT_GROUP_CHANGED" or event=="PLAYER_TALENT_UPDATE" or event=="TRAIT_CONFIG_UPDATED" or event=="PLAYER_ENTERING_WORLD" then
         if S.paladinTalentModeKnown then S.paladinProtectionPending=true end
         S.paladinProtectionActive=false
@@ -889,6 +914,8 @@ S.metadataFrame:SetScript("OnUpdate",function(self,elapsed)
     S.setupDelay=S.setupDelay+elapsed
     clientPerformanceAge=clientPerformanceAge+elapsed
     local pageDue=S.setupElapsed>=math.max(0.25,S.updateInterval()*2)
+    local equipment=ns.features.Equipment
+    if not S.setupDirty and equipment and equipment.needsTalentScan() then ns.markSetupDirty() end
     if S.setupDirty and S.setupDelay>=0.3 or (not S.setupDirty and pageDue and clientPerformanceAge>=clientPerformanceInterval) then S.refreshSetup() end
     if pageDue then S.setupElapsed=0; S.renderSetupPage() end
 end)
