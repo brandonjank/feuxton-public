@@ -69,6 +69,23 @@ function H.initializePreview()
    widget.bar:SetMinMaxValues(0,maximum);widget.bar:SetValue(current)
   end)
   bool(widget.valid,ok and true or nil)
+  return ok
+ end
+ local function renderCombo(formID)
+  local ok,count=pcall(GetComboPoints,"player","target")
+  if ok and (S.isSecret(count) or integer(S,count,0,10)~=nil) and gauge(combo,count,32)then return end
+  -- Some clients expose the active combo pool through the power API. Use it
+  -- only on a living hostile selection in Cat Form and with a confirmed pool.
+  local power=S.safeField(S.safeField(Enum,"PowerType"),"ComboPoints")
+  if formID==768 and power==4 and S.readableCall(UnitExists,"target")==true
+   and S.readableCall(UnitIsDeadOrGhost,"target")==false and S.readableCall(UnitCanAttack,"player","target")==true then
+   local maximum=integer(S,S.readableCall(UnitPowerMax,"player",power),1,10)
+   if maximum then
+    ok,count=pcall(UnitPower,"player",power)
+    if ok and (S.isSecret(count) or integer(S,count,0,maximum)~=nil)then gauge(combo,count,32);return end
+   end
+  end
+  bool(combo.valid,nil)
  end
  function H.observeRecipient(index,unit,identity,spells)
   local F=ns.features.Healing;local x=12+(index-1)*104;local own=H.recipientBridges[unit]
@@ -118,7 +135,7 @@ function H.initializePreview()
   if form.status=="observed"and integer(S,form.value,0,32)then caster={status="observed",value=form.value==0};if form.value==0 then formID=0 else local id=S.specialActionSpell(form.value);if id then formID=id end end end
   local power=integer(S,S.readableCall(UnitPowerType,"player"),0,31)or 255
   for _,widget in ipairs(resources)do local ok=pcall(function()gauge(widget,UnitPower("player",widget.powerType),UnitPowerMax("player",widget.powerType))end);if not ok then bool(widget.valid,nil)end end
-  local cpOK=pcall(function()gauge(combo,GetComboPoints("player","target"),32)end);if not cpOK then bool(combo.valid,nil)end
+  renderCombo(formID)
   local stackValue
   if type(C_UnitAuras)=="table"and type(C_UnitAuras.GetAuraDataBySpellName)=="function"then local ok,aura=pcall(C_UnitAuras.GetAuraDataBySpellName,"target","Lacerate","HARMFUL|PLAYER");if ok and not S.isSecret(aura)and type(aura)=="table"then local success,value=pcall(function()return aura.applications end);if success then stackValue=value end end end
   gauge(stacks,stackValue,32)

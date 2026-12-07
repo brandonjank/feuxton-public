@@ -541,7 +541,7 @@ local function exactCastMacro(id,name,target)
                 end
                 if not (target and harm and nodead) then return false end
                 cast=spell
-            else
+            elseif target~="plain" then
                 local selfCast=cast:match("^%[%s*@player%s*%]%s*(.+)$") or cast:match("^%[%s*target%s*=%s*player%s*%]%s*(.+)$")
                 if target=="explicit-self" and not selfCast then return false end
                 cast=selfCast or cast
@@ -660,10 +660,13 @@ selectPlayerMapping=function(candidate,mappings,class)
             local selfMatches=selfMacroTarget and mapping.kind=="macro candidate" and exactCastMacro(mapping.actionID,candidate.name,selfMacroTarget)
             local hostileMatches=candidate.harmfulOnly and mapping.kind=="macro candidate" and exactCastMacro(mapping.actionID,candidate.name,"hostile")
             local contextSelf=recipientSelf and mapping.kind=="spell" and playerHelpfulButtonEligible(mapping)
-            if targetMatches or selfMatches or hostileMatches or contextSelf and not chosen then
+            local hunterMacro=class=="HUNTER" and mapping.kind=="macro candidate"
+            local safeHunterMacro=hunterMacro and (exactCastMacro(mapping.actionID,candidate.name,"hostile") and "hostile"
+                or exactCastMacro(mapping.actionID,candidate.name,"plain") and "plain")
+            if (not hunterMacro or safeHunterMacro or selfMatches) and (targetMatches or selfMatches or hostileMatches or contextSelf and not chosen) then
                 chosen=mapping
-                chosen.selfMacroSpell=selfMatches and candidate.name or nil
-                chosen.selfMacroTarget=selfMatches and selfMacroTarget or nil
+                chosen.selfMacroSpell=(selfMatches or safeHunterMacro) and candidate.name or nil
+                chosen.selfMacroTarget=safeHunterMacro or selfMatches and selfMacroTarget or nil
                 chosen.hostileMacroSpell=hostileMatches and candidate.name or nil
                 chosen.playerContextSelf=contextSelf and true or nil
                 chosen.playerDirectSelf=recipientSelf and (selfMatches or contextSelf) and true or nil
@@ -719,6 +722,7 @@ function S.discoverBindings()
         end
         M.export(bindingTiles);S.bindingsValid=true;return
     end
+    local hunter=S.readableCall(function()local _,class=UnitClass("player");return class end)=="HUNTER"
     for _, group in ipairs(S.buttonGroups) do
         for index = 1, 12 do
             local button = _G[group[1] .. index]
@@ -732,7 +736,7 @@ function S.discoverBindings()
                         if actionType == "spell" then
                             mappedID = type(actionSpell) == "number" and actionSpell > 0 and actionSpell or actionID
                             kind = "spell"
-                        elseif actionType == "macro" and type(GetMacroSpell) == "function" then
+                        elseif not hunter and actionType == "macro" and type(GetMacroSpell) == "function" then
                             if type(actionSpell) == "number" and actionSpell > 0 then mappedID = actionSpell end
                             if not mappedID then
                                 local macroOK, first, second, third = pcall(GetMacroSpell, actionID)

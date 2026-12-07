@@ -374,6 +374,18 @@ function S.denseStatePacket(now,tick)
             end
         end
     end
+    local hunter=ns.classes.HUNTER
+    local stanceRead,petStance
+    if hunter and wire.sourceSchema(classID,source.hunterPetAttack) then stanceRead,petStance=pcall(hunter.observePetStance) end
+    if stanceRead~=nil and count<limit and liveBytes+courtesyBudget+setupBudget+hunter.petAttackPackedSize<=2304 then
+        local ok,page=pcall(hunter.petAttackPacket,tick,stanceRead and petStance or nil)
+        if ok and page then
+            local chunk=sourceChunk(source.hunterPetAttack,0,packedSource(source.hunterPetAttack,page,classID))
+            if #chunk==hunter.petAttackPackedSize then
+                chunks[#chunks+1]=chunk;count=count+1;liveBytes=liveBytes+#chunk;optionalSlotLimit=limit
+            end
+        end
+    end
     S.buffPageDeferred=buffChunk~=nil and (liveBytes+courtesyBudget+#buffChunk+setupBudget>2304
         or optionalSlotLimit~=nil and count>=optionalSlotLimit)
     if buffChunk and not S.buffPageDeferred then chunks[#chunks+1]=buffChunk;count=count+1;liveBytes=liveBytes+#buffChunk end
@@ -436,7 +448,6 @@ function S.denseStatePacket(now,tick)
     end
     -- Confirm Feign Death and sample the hover after gameplay, social and
     -- setup capacity has been reserved. Both use the Hunter core wrapper.
-    local hunter=ns.classes.HUNTER
     if coreIndex and hunter and hunter.mouseoverStingPacket and source.hunterMouseoverSting
         and wire.sourceSchema(classID,source.hunterMouseoverSting) then
         local remaining=2304-liveBytes

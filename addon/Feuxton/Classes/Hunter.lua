@@ -13,6 +13,59 @@ local mouseoverFamily="Feuxton Mouseover Serpent Sting"
 local mouseoverStatus={outOfCombat=1,bindingUnavailable=2,noMouseover=3,existenceUnavailable=4,
     restricted=5,guidUnavailable=6,guidInvalid=7,byteLimit=8,slotLimit=9,hoverChanged=10,producerError=11,packed=12}
 H.mouseoverStingStatus=mouseoverStatus
+local petCommandName="Feuxton Hunter Pet Attack"
+local petModes={PET_MODE_ASSIST=1,PET_MODE_DEFENSIVE=2,PET_MODE_DEFENSIVEASSIST=2,PET_MODE_AGGRESSIVE=3,PET_MODE_PASSIVE=4}
+H.petAttackPackedSize=17
+local petIdentity,passiveHeld
+
+function H.observePetStance()
+    if S.readableCall(UnitExists,"pet")~=true then return end
+    local identity=S.readableCall(UnitGUID,"pet")
+    if type(identity)=="string" and identity~="" then
+        if petIdentity and identity~=petIdentity then passiveHeld=false end
+        petIdentity=identity
+    end
+    local mode,clear,uncertain
+    if type(GetPetActionInfo)=="function" then
+        for slot=1,10 do
+            local ok,name,_,token,active=pcall(GetPetActionInfo,slot)
+            if not ok or S.isSecret(name) or S.isSecret(token) then uncertain=true
+            elseif token==true and petModes[name] then
+                local code=petModes[name]
+                if S.isSecret(active) or (active~=true and active~=false and active~=0 and active~=1) then uncertain=true
+                elseif code==4 then
+                    if active==true or active==1 then passiveHeld=true;return end
+                    if clear then uncertain=true end
+                    clear=true
+                elseif active==true or active==1 then
+                    if mode then uncertain=true end
+                    mode=code
+                end
+            end
+        end
+    end
+    if mode and clear and not uncertain then passiveHeld=false;return mode end
+    if not passiveHeld then return 0 end
+end
+
+function H.petAttackPacket(tick,mode)
+    if S.readableCall(UnitExists,"target")~=true or S.readableCall(UnitCanAttack,"player","target")~=true
+        or S.readableCall(UnitIsDeadOrGhost,"target")~=false then return end
+    local speed=S.readableCall(GetUnitSpeed,"target")
+    local moving=0
+    if type(speed)=="number" and speed>=0 and speed<math.huge then moving=speed>0 and 2 or 1 end
+    local binding=0
+    if mode~=nil and S.bindingsValid and S.readableCall(UnitIsDeadOrGhost,"pet")==false
+        and S.readableCall(UnitIsUnit,"pettarget","target")~=true then
+        local entry=S.managedSpells.delivery("HUNTER",petCommandName)
+        binding=entry and entry.petCommand and entry.id==0 and S.compactBindingCode(entry.key) or 0
+    end
+    if binding==0 and moving==0 then return end
+    local flags=(binding~=0 and mode or 0)+moving*4
+    local body=ns.wire.schemas.hunterPetAttack..S.bytes(S.setupSession,4)..S.bytes(tick,4)..S.bytes(S.auraGeneration,1)
+        ..S.bytes(flags,1)..S.bytes(binding,2)
+    return body..S.bytes(S.adler32(body),4)
+end
 
 function H.feignDeath()
     local feigning=S.readableCall(UnitIsFeignDeath,"player")
@@ -31,8 +84,9 @@ function H.stingSpec()
 end
 
 function H.extraCandidates(candidates)
+    local extra={{id=0,name=petCommandName,unit="target",petCommand=true,abilityKey="hunter.petAttack"}}
     local _,spec=H.stingSpec()
-    if not spec or not spec.ids then return {} end
+    if not spec or not spec.ids then return extra end
     for _,candidate in ipairs(candidates) do
         if candidate.abilityKey==stingKey then
             for rank,id in ipairs(spec.ids) do
@@ -40,19 +94,20 @@ function H.extraCandidates(candidates)
                     local subtext=S.readableCall(S.spellAPI.GetSpellSubtext or GetSpellSubtext,id)
                     if type(subtext)~="string" or subtext=="" then
                         local locale=S.readableCall(GetLocale)
-                        if locale~="enUS" and locale~="enGB" then return {} end
+                        if locale~="enUS" and locale~="enGB" then return extra end
                         subtext="Rank "..rank
                     end
                     -- A fixed rank and a single secure recipient clause give
                     -- no path to the selected target or the Hunter's pet.
-                    if #subtext>48 or subtext:find("[%c%[%]();]") or candidate.name:find("[%c%[%]();]") then return {} end
-                    return {{id=id,name=candidate.name,abilityKey=mouseoverKey,unit="mouseover",managedName=mouseoverFamily,
-                        combatMouseoverSpell=candidate.name.."("..subtext..")"}}
+                    if #subtext>48 or subtext:find("[%c%[%]();]") or candidate.name:find("[%c%[%]();]") then return extra end
+                    extra[#extra+1]={id=id,name=candidate.name,abilityKey=mouseoverKey,unit="mouseover",managedName=mouseoverFamily,
+                        combatMouseoverSpell=candidate.name.."("..subtext..")"}
+                    return extra
                 end
             end
         end
     end
-    return {}
+    return extra
 end
 
 local function publicMouseover(fn)
