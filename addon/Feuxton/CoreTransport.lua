@@ -5,6 +5,34 @@ local group = ns.features.GroupContext
 local aspects = ns.spellCatalog.HUNTER.aspects
 local emptyBinding = string.rep("\0",8)
 
+-- Match the exact full-immunity aura, including rank, after the localized
+-- name lookup. A school immunity or failed spell is not target immunity.
+local immunityAuras={
+    {spell=642,filter="HELPFUL",ids={[642]=true,[1020]=true}},
+    {spell=11958,filter="HELPFUL",ids={[11958]=true}},
+    {spell=710,filter="HARMFUL",ids={[710]=true,[18647]=true,[457569]=true}},
+}
+local function targetImmune()
+    local api=C_UnitAuras and C_UnitAuras.GetAuraDataBySpellName
+    if type(api)~="function" or S.readableCall(UnitAffectingCombat,"player")~=true
+        or S.readableCall(UnitExists,"target")~=true or S.readableCall(UnitIsDeadOrGhost,"target")~=false then return false end
+    for _,effect in ipairs(immunityAuras) do
+        local name=effect.name or S.readableCall(S.spellAPI.GetSpellName,effect.spell)
+        if type(name)=="string" and name~="" then
+            effect.name=name
+            local id=S.safeField(S.readableCall(api,"target",name,effect.filter),"spellId")
+            if id and effect.ids[id] then return true end
+        end
+    end
+    return false
+end
+
+local function targetTotem()
+    return S.readableCall(UnitExists,"target")==true and S.readableCall(UnitIsDeadOrGhost,"target")==false
+        and S.readableCall(UnitCanAttack,"player","target")==true
+        and ns.features.TankAggro.isSelectedTotem("target")
+end
+
 local function bindingBytes(id,slot,kind,key)
     return S.bytes(id,4)..S.bytes(slot,2)..S.bytes(kind,1)..S.bytes(#key,1)..key
 end
@@ -35,7 +63,8 @@ function S.renderFastSetup()
     local level=S.setupNumber(group.player("level").value) or 0
     if level<0 or level>100 then level=0 end
     local count=ns.classes[class] and ns.classes[class].coreSlotCount or 10
-    local packet=ns.wire.schemas.core..S.bytes(S.setupSession,4)..S.bytes(S.setupRevision,2)..S.bytes(classID,1)..S.bytes(level,1)..S.bytes(S.bindingsValid and 1 or 0,1)..S.bytes(count,1)..S.bytes(S.updateRateMs,2)..S.bytes(S.auraGeneration,1)
+    local coreFlags=(S.bindingsValid and 1 or 0)+(ns.classes[class] and targetTotem() and 2 or 0)
+    local packet=ns.wire.schemas.core..S.bytes(S.setupSession,4)..S.bytes(S.setupRevision,2)..S.bytes(classID,1)..S.bytes(level,1)..S.bytes(coreFlags,1)..S.bytes(count,1)..S.bytes(S.updateRateMs,2)..S.bytes(S.auraGeneration,1)
     if classID~=1 then
         -- Positional placeholders match the registered class contract; current
         -- non-Hunter spell observations come from the class-owned packet.
@@ -51,7 +80,11 @@ function S.renderFastSetup()
         packet=packet..bindingBytes(id,slot,chosen and (chosen.kind=="spell" and 1 or 2) or 0,key)..S.bytes(S.directSpellFlags(S.hunterSpecs[tileIndex].name,id,tile.known),1)..S.bytes(S.spellUseCode(S.hunterSpecs[tileIndex].key),1)
     end
     end
-    packet=packet..S.bytes(classID==1 and (S.spellUseCode("hunter.aspectHawk")+S.spellUseCode("hunter.aspectCheetah")*4+S.spellUseCode("hunter.aspectMonkey")*16) or 0,1)
+    local aspectFlags=classID==1 and (S.spellUseCode("hunter.aspectHawk")+S.spellUseCode("hunter.aspectCheetah")*4+S.spellUseCode("hunter.aspectMonkey")*16) or 0
+    if ns.classes[class] and S.readableCall(GetBindingAction,"TAB",true)=="TARGETNEARESTENEMY" then
+        aspectFlags=aspectFlags+64+(targetImmune() and 128 or 0)
+    end
+    packet=packet..S.bytes(aspectFlags,1)
     if classID==1 then
         for _,spec in ipairs(aspects) do packet=packet..aspectBindingBytes(spec) end
     end

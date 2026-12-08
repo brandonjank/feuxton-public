@@ -1,6 +1,6 @@
 -- Generated from shared/wire-metadata.json.
 local _, ns = ...
-ns.contractRevision = 93
+ns.contractRevision = 94
 local ids = { rosterFirst = 16, rosterLast = 21,
     core = 1,
     guide = 2,

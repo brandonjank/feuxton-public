@@ -38,20 +38,43 @@ local function identity(unit)
 end
 
 local totemTypeID,scorchingTotemID=11,9637
-local totemTypeName
-local function isTotem(enemy)
+local totemTypeName,englishLocale
+function T.isTotemCreatureType(unit,legacyEnglishType)
+    local ok,name,id=pcall(UnitCreatureType,unit)
+    if not ok then return false end
+    if not S.isSecret(id) and type(id)=="number" and id>0 then
+        if id==totemTypeID then return true end
+        if not legacyEnglishType then return false end
+    end
+    if S.isSecret(name) or type(name)~="string" or name=="" then return false end
     if not totemTypeName then
         local info=C_CreatureInfo and read(C_CreatureInfo.GetCreatureTypeInfo,totemTypeID)
-        totemTypeName=S.safeField(info,"name") or "Totem"
+        totemTypeName=S.safeField(info,"name")
     end
-    local ok,name,id=pcall(UnitCreatureType,enemy)
-    if ok and (not S.isSecret(id) and id==totemTypeID or not S.isSecret(name) and name==totemTypeName) then return true end
-    -- The BRD Scorching Totem is identified by its exact entry if creature
-    -- typing is restricted or the client reports an unclassified summon.
-    local entry=read(UnitCreatureID,enemy)
+    if totemTypeName then return name==totemTypeName end
+    if legacyEnglishType then return name=="Totem" end
+    if englishLocale==nil then
+        local locale=read(GetLocale)
+        englishLocale=locale=="enUS" or locale=="enGB"
+    end
+    return englishLocale and name=="Totem"
+end
+
+local function scorchingTotemIdentity(unit)
+    local entry=read(UnitCreatureID,unit)
     if type(entry)=="number" and entry>0 then return entry==scorchingTotemID end
-    local guid=identity(enemy)
-    return guid and guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-9637%-")~=nil or read(UnitName,enemy)=="Scorching Totem"
+    local guid=identity(unit)
+    if guid and guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-9637%-") then return true end
+end
+
+function T.isSelectedTotem(unit)
+    return T.isTotemCreatureType(unit) or scorchingTotemIdentity(unit)==true
+end
+
+local function isTotem(enemy)
+    if T.isTotemCreatureType(enemy,true) then return true end
+    local exact=scorchingTotemIdentity(enemy)
+    return exact==true or exact==nil and read(UnitName,enemy)=="Scorching Totem"
 end
 
 local function mark(sample,key,value)

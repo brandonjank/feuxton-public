@@ -18,6 +18,45 @@ local petModes={PET_MODE_ASSIST=1,PET_MODE_DEFENSIVE=2,PET_MODE_DEFENSIVEASSIST=
 H.petAttackPackedSize=17
 local petIdentity,passiveHeld
 
+local function activeFlag(value)
+    if S.isSecret(value) then return end
+    if value==true or value==1 then return true end
+    if value==false or value==0 then return false end
+end
+
+local function activeMode(states,uncertain)
+    if states[4]==true then return 4 end
+    if uncertain or states[4]~=false then return end
+    local active
+    for mode=1,3 do
+        if states[mode]==true then
+            if active then return end
+            active=mode
+        end
+    end
+    return active
+end
+
+local function checkedStockMode(slots)
+    -- Match public action identities to the same visible stock controls the
+    -- player sees. An unchecked or inaccessible bar is not a stance change.
+    local bar=PetActionBar
+    if S.readableCall(S.safeField(bar,"IsVisible"),bar)~=true then return end
+    local buttons=S.safeField(bar,"actionButtons")
+    local states,uncertain={}
+    for mode,slot in pairs(slots) do
+        local button=S.safeField(buttons,slot)
+        local checked
+        if S.readableCall(S.safeField(button,"IsVisible"),button)==true
+            and S.readableCall(S.safeField(button,"GetID"),button)==slot then
+            checked=activeFlag(S.readableCall(S.safeField(button,"GetChecked"),button))
+        end
+        states[mode]=checked
+        if checked==nil then uncertain=true end
+    end
+    return activeMode(states,uncertain)
+end
+
 function H.observePetStance()
     if S.readableCall(UnitExists,"pet")~=true then return end
     local identity=S.readableCall(UnitGUID,"pet")
@@ -25,26 +64,27 @@ function H.observePetStance()
         if petIdentity and identity~=petIdentity then passiveHeld=false end
         petIdentity=identity
     end
-    local mode,clear,uncertain
+    local slots,states={},{}
+    local uncertain,ambiguous
     if type(GetPetActionInfo)=="function" then
         for slot=1,10 do
             local ok,name,_,token,active=pcall(GetPetActionInfo,slot)
             if not ok or S.isSecret(name) or S.isSecret(token) then uncertain=true
             elseif token==true and petModes[name] then
-                local code=petModes[name]
-                if S.isSecret(active) or (active~=true and active~=false and active~=0 and active~=1) then uncertain=true
-                elseif code==4 then
-                    if active==true or active==1 then passiveHeld=true;return end
-                    if clear then uncertain=true end
-                    clear=true
-                elseif active==true or active==1 then
-                    if mode then uncertain=true end
-                    mode=code
-                end
+                local mode=petModes[name]
+                local flag=activeFlag(active)
+                if mode==4 and flag==true then passiveHeld=true;return nil,4 end
+                if slots[mode] then ambiguous=true end
+                slots[mode]=slot
+                states[mode]=flag
+                if flag==nil then uncertain=true end
             end
         end
     end
-    if mode and clear and not uncertain then passiveHeld=false;return mode end
+    local mode=activeMode(states,uncertain or ambiguous)
+    if not mode and not ambiguous and slots[4] then mode=checkedStockMode(slots) end
+    if mode==4 then passiveHeld=true;return nil,4 end
+    if mode then passiveHeld=false;return mode,mode end
     if not passiveHeld then return 0 end
 end
 

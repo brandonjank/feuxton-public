@@ -9,7 +9,9 @@ do
     panel:SetPoint("TOPLEFT",S.hud,"TOPLEFT",0,-316); panel:SetSize(668,40)
     S.hud:SetClampRectInsets(0,0,0,-242)
     local bg=panel:CreateTexture(nil,"BACKGROUND"); bg:SetAllPoints(); bg:SetColorTexture(0,0,0,1)
+    local hunterStance
     ns.configureHeaderActivity=function(profile)
+        hunterStance=profile and ns.bridgeLayouts.HUNTER and profile.key==ns.bridgeLayouts.HUNTER.key
         local packed=profile and profile.headerActivity
         if packed then bg:Hide();panel:SetHeight(12) else bg:Show();panel:SetHeight(40) end
         local function point(widget,x,y) widget:ClearAllPoints();widget:SetPoint("TOPLEFT",panel,"TOPLEFT",x,-y) end
@@ -32,6 +34,14 @@ do
         label:SetPoint("TOPLEFT",12+(i-1)*44,-8); label:SetText(name)
         local dot=panel:CreateTexture(nil,"OVERLAY"); dot:SetSize(8,8)
         dot:SetPoint("TOPLEFT",12+(i-1)*44,-26); dots[i]=dot; S.drawFlag(dot,nil)
+    end
+    local stanceModes={1,2,4}
+    S.paintHunterPetStance=function(mode)
+        for index,stance in ipairs(stanceModes) do
+            local active=nil
+            if mode then active=mode==stance end
+            S.drawFlag(dots[8+index],active)
+        end
     end
     -- Shared movement survives class layouts that hide the Hunter aura strip.
     S.activityMovement=panel:CreateTexture(nil,"OVERLAY")
@@ -80,10 +90,12 @@ do
         elseif target==false then same=false end
         S.drawFlag(dots[6],same)
         for i,slot in ipairs({1,2,8,9,10}) do
-            local active
-            if exists==true then active=S.setupValue(GetPetActionInfo,4,slot) end
-            if type(active)=="number" then active=active==1 end
-            S.drawFlag(dots[6+i],active)
+            if i<=2 or not hunterStance then
+                local active
+                if exists==true then active=S.setupValue(GetPetActionInfo,4,slot) end
+                if type(active)=="number" then active=active==1 end
+                S.drawFlag(dots[6+i],active)
+            end
         end
         for slot=4,7 do
             local enabled

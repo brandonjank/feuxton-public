@@ -376,7 +376,11 @@ function S.denseStatePacket(now,tick)
     end
     local hunter=ns.classes.HUNTER
     local stanceRead,petStance
-    if hunter and wire.sourceSchema(classID,source.hunterPetAttack) then stanceRead,petStance=pcall(hunter.observePetStance) end
+    if hunter and wire.sourceSchema(classID,source.hunterPetAttack) then
+        local observedMode
+        stanceRead,petStance,observedMode=pcall(hunter.observePetStance)
+        if S.paintHunterPetStance then S.paintHunterPetStance(stanceRead and observedMode or nil) end
+    end
     if stanceRead~=nil and count<limit and liveBytes+courtesyBudget+setupBudget+hunter.petAttackPackedSize<=2304 then
         local ok,page=pcall(hunter.petAttackPacket,tick,stanceRead and petStance or nil)
         if ok and page then
