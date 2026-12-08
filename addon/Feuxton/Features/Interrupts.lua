@@ -39,10 +39,10 @@ end
 -- independently stamped; it cannot invalidate the selected-target HHE2 lane.
 -- Restricted range, cooldown and cast flags only reach native color APIs.
 local extra
-local extraAnchorY=52
+local extraAnchorY=24 -- local to the lower native band (original panel y52)
 local function extraState()
     if extra then return extra end
-    local S=ns.state;local panel=S.paladinNativePanel
+    local S=ns.state;local panel=S.paladinNativeTail
     if not panel then return nil end
     local R=ns.features.RangeTracking
     extra={identity=nil,generation=0,sequence=0,active=nil,channel=nil,cells={},stamp={}}
@@ -77,7 +77,8 @@ local function extraNativeAuras(state)
         local containers={}
         local ok=pcall(function()
             for i,spec in ipairs({{unit="target",filter="HARMFUL",id=20066,x=86},{unit="player",filter="HARMFUL",id=11196,x=116}}) do
-                local container=CreateFrame("AuraContainer",nil,S.paladinNativePanel,"CustomAuraContainerTemplate");containers[i]=container;container:SetAllPoints(S.paladinNativePanel)
+                local panel=S.paladinNativeTail
+                local container=CreateFrame("AuraContainer",nil,panel,"CustomAuraContainerTemplate");containers[i]=container;container:SetAllPoints(panel)
                 local ids={[spec.id]=true};if spec.id==11196 then ids[1305047]=true end
                 container:AddAuraSlot("feuxton.interrupt."..spec.id,spec.filter,{candidateFilters={includeSpellIDs=ids},initializeFrame=function(button)
                     button:SetSize(4,4);button:SetPoint("TOPLEFT",container,"TOPLEFT",spec.x,-extraAnchorY);button:EnableMouse(false)
@@ -112,7 +113,7 @@ local function extraHoverClock(state,current,channel)
     -- alongside the native Paladin observations.
     local footer=ns.nativeSignals
     if not state.hoverTimer and footer and footer.frame then
-        state.hoverTimer=ns.rendering.numberFont(ns.state.paladinNativePanel,272,50,70,18)
+        state.hoverTimer=ns.rendering.numberFont(ns.state.paladinNativeTail,272,22,70,18)
     end
     if not state.hoverTimer then return {status=0,value=0},false end
     local getter=channel==true and UnitChannelDuration or UnitCastingDuration

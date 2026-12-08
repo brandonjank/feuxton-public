@@ -53,7 +53,7 @@ function ns.initializeDenseBridge()
     for i=1,6 do local x=12+(i-1)*108;bridge.rosterStamps[i]={stampPatch(S.hud,x+98,200),stampPatch(S.hud,x+102,200)} end
     function bridge.configure(profile)
         bridge.profile=profile
-        local function point(p,x,y) p:ClearAllPoints();p:SetPoint("TOPLEFT",S.hud,"TOPLEFT",x,-y) end
+        local function point(p,x,y) ns.paladinTopGeometry.point(p,S.hud,x,y) end
         point(frame,0,profile.grid)
         local pitch=profile.gridPitch or (profile.width==500 and 2 or 3)
         local offset=pitch==1 and 4 or pitch==2 and 6 or 10
@@ -182,6 +182,10 @@ do
         region:ClearAllPoints();region:SetPoint("TOPLEFT",parent,"TOPLEFT",x,-y)
         region:SetSize(width,height)
     end
+    local function positionOnHud(widget,x,y)
+        if ns.paladinTopGeometry then ns.paladinTopGeometry.point(widget,S.hud,x,y)
+        else widget:ClearAllPoints();widget:SetPoint("TOPLEFT",S.hud,"TOPLEFT",x,-y) end
+    end
 
     -- Production health/power footer. Public metadata names the completed HHD3
     -- frame; native glyphs are assigned before the metadata/checksum commit.
@@ -200,17 +204,23 @@ do
         for i=at,at+count-1 do local byte=string.byte(packet,i);if byte==nil then return nil end;value=value+byte*factor;factor=factor*256 end
         return value
     end
-    local function placeVitalsRow(frame,row,index,columns)
+    local function placeVitalsRow(frame,row,index,columns,stripTop)
+        local function field(widget,x,y,width,height)
+            if stripTop then
+                positionOnHud(widget,x,stripTop+y)
+                widget:SetSize(width,height)
+            else place(widget,frame,x,y,width,height) end
+        end
         local first,last=(index-1)*5,index*5-1
         local firstLine=math.floor(first/columns)
         local split=math.min(last,(firstLine+1)*columns-1)
         for col,text in ipairs(row.fields) do
             local flat=first+col-1
-            place(text,frame,10+flat%columns*72,4+math.floor(flat/columns)*13,72,13)
+            field(text,10+flat%columns*72,4+math.floor(flat/columns)*13,72,13)
         end
-        place(row.backings[1],frame,10+first%columns*72,4+firstLine*13,(split-first+1)*72,13)
+        field(row.backings[1],10+first%columns*72,4+firstLine*13,(split-first+1)*72,13)
         row.wraps=split<last
-        if row.wraps then place(row.backings[2],frame,10,4+(firstLine+1)*13,(last-split)*72,13) end
+        if row.wraps then field(row.backings[2],10,4+(firstLine+1)*13,(last-split)*72,13) end
     end
     local function setVitalsBacking(row,visible)
         if row.backingVisible==visible then return end
@@ -286,11 +296,20 @@ do
                 local flat=index-1
                 place(cell,state.frame,6+flat%metadataColumns*2,math.floor(flat/metadataColumns)*2,2,2)
             end
-            for index,row in ipairs(state.rows) do placeVitalsRow(state.frame,row,index,columns) end
             state.width=width
         end
+        local columns=width==500 and 6 or 9
+        if state.columns~=columns or state.topStrip~=profile.topStrip then
+            -- The 56-pixel split is between complete rows of native glyphs.
+            -- Re-anchor their ordinary FontStrings, never the source values.
+            for index,row in ipairs(state.rows) do
+                placeVitalsRow(state.frame,row,index,columns,profile.topStrip and profile.nativeVitalsTop or nil)
+            end
+            state.columns=columns;state.topStrip=profile.topStrip
+        end
         state.frame:SetSize(width,height);state.header:SetSize(width,20)
-        state.frame:ClearAllPoints();state.frame:SetPoint("TOPLEFT",S.hud,"TOPLEFT",0,-profile.nativeVitalsTop)
+        positionOnHud(state.frame,0,profile.nativeVitalsTop)
+        positionOnHud(state.header,0,0)
         state.enabled=true;state.frame:Show();state.header:Show()
     end
     local function paintProduction(state,packet)
@@ -507,7 +526,8 @@ do
         end
         local state=signalState(profile);state.enabled=false;ns.clearNativeSignals()
         assert(state.width==footerWidth(profile),"Native aura geometry cannot change after allocation")
-        state.frame:ClearAllPoints();state.frame:SetPoint("TOPLEFT",S.hud,"TOPLEFT",0,-profile.nativeSignalsTop)
+        positionOnHud(state.frame,0,profile.nativeSignalsTop)
+        positionOnHud(state.stamp[1],306,8);positionOnHud(state.stamp[2],310,8)
         state.page=-1;state.enabled=true;state.frame:Show()
     end
     function ns.retireNativeSignalAuras(owner)

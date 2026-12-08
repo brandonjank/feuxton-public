@@ -159,7 +159,8 @@ local function canAnnounceBuff(entry,key,unit)
     for _,rank in ipairs(effect and effect.ranks or {})do
         if rank.spellID==entry.id then
             if rank.managedDeliveryQualified==true then return rank.recipientUnrestricted==true or level~=nil and rank.recipientMinLevel~=nil and level>=rank.recipientMinLevel end
-            if effect.providerClass=="PALADIN" and effect.slot=="paladin.blessing" and effect.variant=="single" and effect.targetKind=="living-player" then
+            local preparedBlessing=effect.providerClass=="PALADIN" and effect.slot=="paladin.blessing" and effect.variant=="single" and effect.targetKind=="living-player"
+            if preparedBlessing or key=="druid.markOfTheWild" then
                 -- Use the exact rank's training level as a conservative safe
                 -- floor. This does not establish the client's minimum target level.
                 local floor=rank.casterLearnLevel

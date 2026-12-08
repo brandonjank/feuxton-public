@@ -129,11 +129,15 @@ local function createNamePanel()
     local ok = pcall(function()
         local profile=S.currentBridgeProfile
         local compact=profile and profile.narrowPaladin
+        local function compactPoint(widget,x,y)
+            if ns.paladinTopGeometry then ns.paladinTopGeometry.point(widget,S.hud,x,y)
+            else widget:SetPoint("TOPLEFT",S.hud,"TOPLEFT",x,-y) end
+        end
         local width,height=compact and 500 or nameWidth,compact and rowHeight or nameHeight
         local cellWidth=compact and 82 or rowWidth
         local cellsAcross=compact and rowCount or 1
         namePanel = CreateFrame("Frame",nil,S.hud)
-        if compact then namePanel:SetPoint("TOPLEFT",S.hud,"TOPLEFT",0,-(profile.height-rowHeight))
+        if compact then compactPoint(namePanel,0,profile.height-rowHeight)
         else namePanel:SetPoint("TOPLEFT",S.hud,"BOTTOMLEFT",0,-4) end
         namePanel:SetSize(width,height)
         namePanel:EnableMouse(false)
@@ -180,18 +184,20 @@ local function createNamePanel()
             nameReferences:SetAllPoints(S.hud);nameReferences:SetFrameLevel(S.hud:GetFrameLevel()+3)
             nameReferences:EnableMouse(false);referenceParent=nameReferences
             local backdrop=nameReferences:CreateTexture(nil,"BACKGROUND")
-            backdrop:SetPoint("TOPLEFT",230,-(profile.nativeVitalsTop+95));backdrop:SetSize(250,rowHeight)
+            compactPoint(backdrop,230,profile.nativeVitalsTop+95);backdrop:SetSize(250,rowHeight)
             backdrop:SetColorTexture(0,0,0,1)
         end
         local referenceX,referenceWidths={230,262,330,396},{30,66,64,84}
         for row, name in ipairs({"Net","Hooked Net","Hamstring","Sunder Armor"}) do
             local label=referenceParent:CreateFontString(nil,"OVERLAY")
-            label:SetPoint("TOPLEFT",referenceParent,"TOPLEFT",compact and referenceX[row] or referenceLeft,compact and -(profile.nativeVitalsTop+95) or -nameTop-(row-1)*rowHeight)
+            if compact then compactPoint(label,referenceX[row],profile.nativeVitalsTop+95)
+            else label:SetPoint("TOPLEFT",referenceParent,"TOPLEFT",referenceLeft,-nameTop-(row-1)*rowHeight) end
             label:SetSize(compact and referenceWidths[row] or 80,rowHeight);nameFont(label);label:SetText(name)
         end
         for digit=1,9 do
             local label=referenceParent:CreateFontString(nil,"OVERLAY")
-            label:SetPoint("TOPLEFT",referenceParent,"TOPLEFT",compact and 386+(digit-1)*10 or 270+(digit-1)%3*24,compact and 0 or -nameTop-(3+math.floor((digit-1)/3))*rowHeight)
+            if compact then compactPoint(label,386+(digit-1)*10,0)
+            else label:SetPoint("TOPLEFT",referenceParent,"TOPLEFT",270+(digit-1)%3*24,-nameTop-(3+math.floor((digit-1)/3))*rowHeight) end
             label:SetSize(compact and 9 or 20,rowHeight);nameFont(label);label:SetText(tostring(digit))
         end
     end)

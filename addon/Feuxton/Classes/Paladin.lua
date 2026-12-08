@@ -116,6 +116,11 @@ local baseSlots=#paladin.packetKeys
 local protectionCount=#ns.spellCatalog.PALADIN.protectionKeys
 local utilityCount=#ns.spellCatalog.PALADIN.utilityKeys
 local firstUtility=baseSlots+protectionCount+1
+local nativeSplit=28
+local function nativeBand(S,y)
+    if y<nativeSplit then return S.paladinNativePanel,y end
+    return S.paladinNativeTail,y-nativeSplit
+end
 local function nativeTileOrigin(index)
     if index<=14 then
         local slot=index-1
@@ -252,10 +257,14 @@ end
 local function initializeNative(S)
     local panel=CreateFrame("Frame",nil,S.hud);S.paladinNativePanel=panel
     panel:SetSize(500,68);panel:SetPoint("TOPLEFT",S.hud,"TOPLEFT",0,-626);panel:Hide()
-    local bg=panel:CreateTexture(nil,"BACKGROUND");bg:SetAllPoints();bg:SetColorTexture(0,0,0,1)
+    local tail=CreateFrame("Frame",nil,panel);S.paladinNativeTail=tail
+    tail:SetSize(500,68-nativeSplit);tail:SetPoint("TOPLEFT",panel,"TOPLEFT",0,-nativeSplit)
+    local bg=panel:CreateTexture(nil,"BACKGROUND");bg:SetPoint("TOPLEFT",0,0);bg:SetSize(500,nativeSplit);bg:SetColorTexture(0,0,0,1)
+    local lower=tail:CreateTexture(nil,"BACKGROUND");lower:SetAllPoints();lower:SetColorTexture(0,0,0,1)
     local function cell(layer,size,x,y)
-        local region=panel:CreateTexture(nil,layer)
-        region:SetSize(size,size);region:SetPoint("TOPLEFT",x,-y)
+        local band,offset=nativeBand(S,y)
+        local region=band:CreateTexture(nil,layer)
+        region:SetSize(size,size);region:SetPoint("TOPLEFT",x,-offset)
         return region
     end
     local function aura(x,y)
@@ -282,20 +291,21 @@ local function initializeNative(S)
     paladin.divineShieldCancelCells=rgbCells(2,482,12)
     local function spellTile(key,index)
         local x,y=nativeTileOrigin(index)
+        local band,offset=nativeBand(S,y)
         local large=index<=14
         local size=large and 16 or 8
         local tile={icon=cell("ARTWORK",size,x,y),dial=cell("BACKGROUND",size,x+(large and 18 or 0),y+(large and 0 or 8)),visualSignals={}}
         local spec=previewSpecs[key:sub(9)]
         tile.offGlobalCooldown=spec and spec.offGlobalCooldown==true or false
-        tile.cooldown=CreateFrame("Cooldown",nil,panel,"CooldownFrameTemplate");tile.cooldown:SetAllPoints(tile.dial)
+        tile.cooldown=CreateFrame("Cooldown",nil,band,"CooldownFrameTemplate");tile.cooldown:SetAllPoints(tile.dial)
         tile.cooldown:SetDrawEdge(false);tile.cooldown:SetDrawSwipe(true);tile.cooldown:SetSwipeColor(0,0,0,1);tile.cooldown:SetHideCountdownNumbers(true)
         if large or index==17 or index==firstUtility then tile.aura=aura(nativeAuraOrigin(index)) end
         for j=1,4 do
             local dot=cell("OVERLAY",4,x+(large and 0 or 10)+(j-1)*6,y+(large and 16 or 0))
             ns.features.RangeTracking.initialize(dot,1,.65,0,1);tile.visualSignals[j]=dot
         end
-        if index~=17 then tile.manaCost=ns.features.SpellBridge.createManaCost(panel,x,y+(large and 20 or 16),28) end
-        local use=S.attachSpellUse(panel,tile.icon,key);use.useDot:ClearAllPoints();use.useDot:SetPoint("TOPRIGHT",tile.icon,"TOPRIGHT",0,0)
+        if index~=17 then tile.manaCost=ns.features.SpellBridge.createManaCost(band,x,offset+(large and 20 or 16),28) end
+        local use=S.attachSpellUse(band,tile.icon,key);use.useDot:ClearAllPoints();use.useDot:SetPoint("TOPRIGHT",tile.icon,"TOPRIGHT",0,0)
         return tile
     end
     paladin.nativeTiles={}
@@ -311,6 +321,11 @@ local function initializeNative(S)
         paladin.utilityTiles[i]=spellTile(key,firstUtility+i-1)
     end
     paladin.divineShieldTile=spellTile("paladin.divineShield",firstUtility+utilityCount)
+end
+
+function paladin.configureNativeBands(profile)
+    local S=ns.state
+    ns.paladinTopGeometry.point(S.paladinNativeTail,S.hud,0,profile.native+nativeSplit)
 end
 
 local function paintRGB(cells,bytes)
@@ -387,13 +402,26 @@ local function refreshNativeAuras(readings,wisdomID,bulwarkID,S)
     paladin.signalAuraRevision=((paladin.signalAuraRevision or 0)+1)%4294967296
     paladin.combatAuraPage=nil
     if ns.retireNativeSignalAuras then pcall(ns.retireNativeSignalAuras,paladin) end
-    if paladin.nativeAuras then
-        pcall(paladin.nativeAuras.SetEnabled,paladin.nativeAuras,false);pcall(paladin.nativeAuras.SetUnit,paladin.nativeAuras,nil);pcall(paladin.nativeAuras.Hide,paladin.nativeAuras)
-        paladin.nativeAuras=nil
+    local function retire(container)
+        if not container then return end
+        pcall(container.SetEnabled,container,false);pcall(container.SetUnit,container,nil);pcall(container.Hide,container)
     end
-    local container,forbearance
+    retire(paladin.nativeAuras);retire(paladin.nativeTailAuras)
+    paladin.nativeAuras,paladin.nativeTailAuras=nil,nil
+    local top,tail,forbearance
+    local function auraBand(y)
+        local band,offset=nativeBand(S,y)
+        local container
+        if y<nativeSplit then container=top else container=tail end
+        if not container then
+            container=CreateFrame("AuraContainer",nil,band,"CustomAuraContainerTemplate")
+            if y<nativeSplit then top=container else tail=container end
+            container:SetAllPoints(band)
+        end
+        return container,offset
+    end
     local ok=pcall(function()
-        container=CreateFrame("AuraContainer",nil,S.paladinNativePanel,"CustomAuraContainerTemplate");container:SetAllPoints(S.paladinNativePanel)
+        local root=auraBand(0)
         local mask,absence=0,0
         local echoFilters={{"paladin.echoFury",1311701},{"paladin.echoRighteousness",1311704}}
         -- Keep each native page together across spec changes. A placeholder
@@ -429,6 +457,7 @@ local function refreshNativeAuras(readings,wisdomID,bulwarkID,S)
                 local slotX,slotY
                 if i>=19 then slotX,slotY=i==20 and holyShieldX or shieldX,4
                 else slotX,slotY=nativeAuraOrigin(i) end
+                local container,offset=auraBand(slotY)
                 local auraKey=i==20 and "paladin.holyShield" or i==19 and "paladin.divineShield" or "paladin."..paladin.packetKeys[i]
                 local signalIndex
                 local timedProtection=protection and (i==14 or i==17 or i==19)
@@ -437,7 +466,7 @@ local function refreshNativeAuras(readings,wisdomID,bulwarkID,S)
                     if declared then signalIndex=index end
                 end
                 container:AddAuraSlot(auraKey,"HELPFUL",{candidateFilters={includeSpellIDs=ids},initializeFrame=function(button)
-                    button:SetSize(8,8);button:SetPoint("TOPLEFT",container,"TOPLEFT",slotX,-slotY);button:EnableMouse(false)
+                    button:SetSize(8,8);button:SetPoint("TOPLEFT",container,"TOPLEFT",slotX,-offset);button:EnableMouse(false)
                     local icon=button:CreateTexture(nil,"ARTWORK");icon:SetAllPoints(button);button:SetIcon(icon)
                     local signal=button:CreateTexture(nil,"OVERLAY");signal:SetAllPoints(button);signal:SetColorTexture(0,1,0,1)
                     if signalIndex and ns.attachNativeSignalAura then pcall(ns.attachNativeSignalAura,signalIndex,button) end
@@ -447,10 +476,11 @@ local function refreshNativeAuras(readings,wisdomID,bulwarkID,S)
         end
         if wisdomID then
             local x,y=nativeAuraOrigin(firstUtility)
+            local container,offset=auraBand(y)
             -- All three verified self-applied Wisdom ranks share this slot so
             -- manual rank changes cannot be mistaken for absence in combat.
             container:AddAuraSlot("paladin.sealWisdom","HELPFUL",{candidateFilters={includeSpellIDs=wisdomRanks},initializeFrame=function(button)
-                button:SetSize(8,8);button:SetPoint("TOPLEFT",container,"TOPLEFT",x,-y);button:EnableMouse(false)
+                button:SetSize(8,8);button:SetPoint("TOPLEFT",container,"TOPLEFT",x,-offset);button:EnableMouse(false)
                 local icon=button:CreateTexture(nil,"ARTWORK");icon:SetAllPoints(button);button:SetIcon(icon)
                 local signal=button:CreateTexture(nil,"OVERLAY");signal:SetAllPoints(button);signal:SetColorTexture(0,1,0,1)
             end})
@@ -461,8 +491,8 @@ local function refreshNativeAuras(readings,wisdomID,bulwarkID,S)
             if not ns.declareNativeSignalAura or not ns.attachNativeSignalAura then return false end
             local declared,signalIndex=pcall(ns.declareNativeSignalAura,paladin,key,"player",paladin.signalAuraRevision,"HELPFUL",2)
             if not declared or not signalIndex then return false end
-            return pcall(container.AddAuraSlot,container,key,"HELPFUL",{candidateFilters={includeSpellIDs={[id]=true}},initializeFrame=function(button)
-                button:SetSize(1,1);button:SetPoint("TOPLEFT",container,"TOPLEFT",0,0);button:EnableMouse(false)
+            return pcall(root.AddAuraSlot,root,key,"HELPFUL",{candidateFilters={includeSpellIDs={[id]=true}},initializeFrame=function(button)
+                button:SetSize(1,1);button:SetPoint("TOPLEFT",root,"TOPLEFT",0,0);button:EnableMouse(false)
                 local icon=button:CreateTexture(nil,"ARTWORK");icon:SetAllPoints(button);icon:SetAlpha(0);button:SetIcon(icon)
                 pcall(ns.attachNativeSignalAura,signalIndex,button)
             end})
@@ -478,15 +508,17 @@ local function refreshNativeAuras(readings,wisdomID,bulwarkID,S)
         if bulwarkID and type(bulwarkPage)=="number" and exactTimedAura(bulwarkKey,bulwarkID) then paladin.combatAuraPage=bulwarkPage end
         -- Forbearance can outlast Bulwark or come from another protection.
         -- Only a positive native match suppresses a self-protection request.
-        forbearance=pcall(container.AddAuraSlot,container,"paladin.forbearance","HARMFUL",{candidateFilters={includeSpellIDs={[25771]=true}},initializeFrame=function(button)
-            button:SetSize(8,8);button:SetPoint("TOPLEFT",container,"TOPLEFT",forbearanceX,-4);button:EnableMouse(false)
+        forbearance=pcall(root.AddAuraSlot,root,"paladin.forbearance","HARMFUL",{candidateFilters={includeSpellIDs={[25771]=true}},initializeFrame=function(button)
+            button:SetSize(8,8);button:SetPoint("TOPLEFT",root,"TOPLEFT",forbearanceX,-4);button:EnableMouse(false)
             local icon=button:CreateTexture(nil,"ARTWORK");icon:SetAllPoints(button);button:SetIcon(icon)
             local signal=button:CreateTexture(nil,"OVERLAY");signal:SetAllPoints(button);signal:SetColorTexture(0,1,0,1)
         end})
-        container:SetUnit("player");container:SetEnabled(true);paladin.auraMask=mask;paladin.auraAbsenceMask=absence
+        root:SetUnit("player");root:SetEnabled(true)
+        if tail then tail:SetUnit("player");tail:SetEnabled(true) end
+        paladin.auraMask=mask;paladin.auraAbsenceMask=absence
     end)
-    if ok then paladin.nativeAuras=container;paladin.wisdomAuraReady=wisdomID~=nil;paladin.forbearanceAuraReady=forbearance
-    else paladin.combatAuraPage=nil;if container then pcall(container.SetEnabled,container,false);pcall(container.Hide,container) end end
+    if ok then paladin.nativeAuras,paladin.nativeTailAuras=top,tail;paladin.wisdomAuraReady=wisdomID~=nil;paladin.forbearanceAuraReady=forbearance
+    else paladin.combatAuraPage=nil;retire(top);retire(tail) end
 end
 
 function paladin.initializePreview()

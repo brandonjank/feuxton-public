@@ -143,9 +143,9 @@ end
 -- The current packed layouts share this geometry owner. Packet schemas,
 -- native witness ownership and secret-value guards remain unchanged.
 do
-    local function point(widget,parent,x,y)
-        widget:ClearAllPoints(); widget:SetPoint("TOPLEFT",parent,"TOPLEFT",x,-y)
-    end
+    local geometry=ns.paladinTopGeometry
+    local point=geometry.point
+    local topStripSelected,topStrip
     local signature={}
     for i,color in ipairs({{1,0.5,0},{0,0.5,1},{0.5,1,0},{0.25,0.5,0.75}}) do
         local dot=S.hud:CreateTexture(nil,"OVERLAY"); dot:SetSize(4,4)
@@ -200,15 +200,37 @@ do
         if initial then
             if not S.alignHud() then return false end
         elseif not S.snapHudToPixels() then return false end
+        -- Width-dependent positions are selected once per load. Native aura
+        -- children remain anchored to the same local geometry for the session.
+        if class=="PALADIN" and not topStripSelected then
+            local db=type(FeuxtonDB)=="table" and FeuxtonDB
+            if db and db.paladinTopStrip==true then
+                local chosen=geometry.select(S.readableCall(GetPhysicalScreenSize))
+                if chosen then
+                    S.hud:SetSize(profile.width,profile.height)
+                    if S.rememberPaladinCompactAnchor() then topStrip=chosen end
+                end
+            end
+            topStripSelected=true
+        end
+        if class=="PALADIN" and topStrip then
+            profile.topStrip=topStrip
+            profile.key=topStrip.key
+            profile.marker=topStrip.marker
+        end
         S.denseBridge.setEnabled(false)
         S.compactBridge=true
         S.compactBridgeLayout=profile.key
         S.currentBridgeProfile=profile
-        S.hud:SetSize(profile.width,profile.height)
+        S.hud:SetSize(profile.topStrip and profile.topStrip.width or profile.width,
+            profile.topStrip and profile.topStrip.height or profile.height)
         S.hud:SetClampRectInsets(0,0,0,0)
+        S.configureHudHeader(profile)
+        if profile.topStrip then S.hud:SetUserPlaced(false) end
         if initial then
             S.hudInitialLayoutApplied=true
             if not S.alignHud() then return false end
+            if class=="PALADIN" and not profile.topStrip then S.restorePaladinCompactAnchor() end
         end
         -- The header receives mouse input only in Move HUD mode. Give the
         -- whole width to dragging and let the gear button win its own clicks.
@@ -221,7 +243,12 @@ do
             point(settingsButton,S.hud,576,0)
         end
         local colors={{1,0.5,0},{0,0.5,1},profile.marker,profile.extendedSignals and {0,1,1} or {0,1,0}}
-        for i,dot in ipairs(signature) do dot:SetColorTexture(unpack(colors[i]));dot:Show() end
+        for i,dot in ipairs(signature) do
+            point(dot,S.hud,28+(i-1)*6,3)
+            dot:SetColorTexture(unpack(colors[i]));dot:Show()
+        end
+        if profile.topStrip then point(footer,S.hud,profile.width-12,profile.height-20)
+        else footer:ClearAllPoints();footer:SetPoint("BOTTOMRIGHT",-4,0) end
         footer:Show()
         S.setHudUnlocked(S.hudUnlocked==true)
         S.aliveLabel:Hide()
@@ -248,7 +275,9 @@ do
         point(S.fastFrame,S.hud,0,316);point(S.guidePanel,S.hud,0,328)
         point(S.groupPanel,S.hud,0,profile.roster);S.groupPanel:SetSize(profile.width,12)
         if S.paladinPanel then point(S.paladinPanel,S.hud,0,450) end
-        if class=="PALADIN" then point(S.paladinNativePanel,S.hud,0,profile.native)
+        if class=="PALADIN" then
+            point(S.paladinNativePanel,S.hud,0,profile.native)
+            ns.classes.PALADIN.configureNativeBands(profile)
         elseif class=="SHAMAN" then
             point(S.shamanNativePanel,S.hud,0,26);point(ns.features.Totems.panel,S.hud,552,54)
         elseif class=="WARLOCK" then point(S.warlockNativePanel,S.hud,0,26)
@@ -256,6 +285,8 @@ do
         ns.configureCompactGauges(profile)
         ns.configureHeaderActivity(profile)
         ns.configureHeaderTargetAuras(profile)
+        local control=ns.features.ControlEffects
+        if control.configureNativeGeometry then control.configureNativeGeometry() end
         if type(ns.configureProductionVitals)=="function" then
             local ok,err=pcall(ns.configureProductionVitals,profile)
             if not ok and type(ns.clearProductionVitals)=="function" then pcall(ns.clearProductionVitals,S.describe(err)) end

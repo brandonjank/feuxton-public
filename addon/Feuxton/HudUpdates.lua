@@ -62,6 +62,34 @@ local function hudPhysicalOrigin()
     if not positiveGeometry(pixelsPerUnit) then return end
     return left*pixelsPerUnit,top*pixelsPerUnit,pixelsPerUnit
 end
+
+local function physicalScreenHeight()
+    return S.readableCall(function() local _,height=GetPhysicalScreenSize();return height end)
+end
+
+function S.rememberPaladinCompactAnchor()
+    local db=type(FeuxtonDB)=="table" and FeuxtonDB
+    if not db then return false end
+    if type(db.paladinTopCompactAnchor)=="table" then return true end
+    local left,top=hudPhysicalOrigin()
+    local height=physicalScreenHeight()
+    if not finiteGeometry(left) or not finiteGeometry(top) or not positiveGeometry(height) then return false end
+    db.paladinTopCompactAnchor={left=math.floor(left+.5),top=math.floor(height-top+.5),
+        userPlaced=S.readableCall(S.hud.IsUserPlaced,S.hud)==true}
+    return true
+end
+
+function S.restorePaladinCompactAnchor()
+    local db=type(FeuxtonDB)=="table" and FeuxtonDB
+    local anchor=db and db.paladinTopCompactAnchor
+    local height=physicalScreenHeight()
+    if type(anchor)=="table" and finiteGeometry(anchor.left) and finiteGeometry(anchor.top)
+        and positiveGeometry(height) and S.snapHudToPixels(anchor.left,height-anchor.top) then
+        S.hud:SetUserPlaced(anchor.userPlaced==true)
+        db.paladinTopCompactAnchor=nil
+    end
+end
+
 -- A restored movable anchor is interpreted at the calibrated HUD scale and
 -- final class size. The temporary 114px startup frame is not its placement.
 S.hudInitialLayoutPending=true
@@ -72,6 +100,14 @@ function S.snapHudToPixels(physicalLeft,physicalTop)
     -- Keep the current physical origin, rounded by at most half a pixel, and
     -- anchor the TOPLEFT to the screen origin before any later size changes.
     if S.readableCall(InCombatLockdown)~=false then S.hudPixelSnapPending=true;return false end
+    if ns.paladinTopGeometry.active() then
+        local ok=pcall(function()
+            S.hud:ClearAllPoints()
+            S.hud:SetPoint("TOPLEFT",UIParent,"TOPLEFT",0,0)
+        end)
+        S.hudPixelSnapPending=not ok
+        return ok
+    end
     local left,top,pixelsPerUnit=hudPhysicalOrigin()
     if not pixelsPerUnit then S.hudPixelSnapPending=true;return false end
     if S.isSecret(physicalLeft) or S.isSecret(physicalTop) then S.hudPixelSnapPending=true;return false end
@@ -90,14 +126,23 @@ end
 function S.alignHud()
     if S.readableCall(InCombatLockdown)~=false then S.hudPixelSnapPending=true;return false end
     local initial=S.hudInitialLayoutPending
+    local strip=ns.paladinTopGeometry.active()
     local left,top
-    if not initial then
+    if not initial and not strip then
         left,top=hudPhysicalOrigin()
         if not finiteGeometry(left) or not finiteGeometry(top) then S.hudPixelSnapPending=true;return false end
     end
     local parentScale = S.readableCall(UIParent.GetEffectiveScale, UIParent)
     local parentHeight = S.readableCall(UIParent.GetHeight, UIParent)
-    local height=S.readableCall(function() local _,value=GetPhysicalScreenSize();return value end)
+    local height=physicalScreenHeight()
+    if strip then
+        local width=S.readableCall(GetPhysicalScreenSize)
+        if not positiveGeometry(width) or not positiveGeometry(height) or width<strip.width or height<strip.height then
+            S.denseBridge.setEnabled(false)
+            S.paladinTopFitHeld=true;S.hudPixelSnapPending=true
+            return false
+        end
+    end
     if positiveGeometry(height) and positiveGeometry(parentHeight) and positiveGeometry(parentScale) then
         -- WoW's root UI coordinates are not physical screen pixels. Cancelling
         -- UIParent scale alone still leaves the root-to-screen scaling factor.
@@ -108,6 +153,10 @@ function S.alignHud()
     end
     local aligned=S.snapHudToPixels(left,top)
     if aligned and initial then S.hudInitialLayoutPending=false end
+    if aligned and strip and S.paladinTopFitHeld then
+        S.paladinTopFitHeld=nil
+        S.denseBridge.setEnabled(true)
+    end
     return aligned
 end
 S.handlers = {}
@@ -265,7 +314,15 @@ SlashCmdList.FEUXTONPANEL = function(message)
     if shortcut~=nil and S.shortcutCommand then S.shortcutCommand(shortcut);return end
     local rate=message:match("^rate%s+(.+)$")
     local diagnostics=message:match("^%s*hud%s+diagnostics%s+(%a+)%s*$")
-    if diagnostics then
+    local top=message:match("^%s*top%s+(%a+)%s*$")
+    if top then
+        if top~="on" and top~="off" then print("Feuxton: use /feuxton top on or off.")
+        else
+            if type(FeuxtonDB)~="table" then FeuxtonDB={} end
+            FeuxtonDB.paladinTopStrip=top=="on" or nil
+            print("Feuxton: Paladin top strip "..top.." after /reload outside combat.")
+        end
+    elseif diagnostics then
         if diagnostics~="on" and diagnostics~="off" then print("Feuxton: use /feuxton hud diagnostics on or off.")
         elseif not ns.setExtendedHudDiagnostics(diagnostics=="on") then print("Feuxton: change HUD diagnostics outside combat on a supported class.")
         else print("Feuxton: extended HUD diagnostics "..diagnostics..". Required Paladin heal timing stays active.") end
@@ -283,9 +340,16 @@ SlashCmdList.FEUXTONPANEL = function(message)
         S.setHudUnlocked(false)
         print("Feuxton: HUD locked. Clicks pass through to the game.")
     elseif message == "unlock" then
-        S.setHudUnlocked(true)
-        print("Feuxton: drag the HUD header, then use /feuxton lock.")
+        if ns.paladinTopGeometry.active() then print("Feuxton: top strip is fixed at the top edge. Use /feuxton top off and /reload for the movable HUD.")
+        else
+            S.setHudUnlocked(true)
+            print("Feuxton: drag the HUD header, then use /feuxton lock.")
+        end
     elseif message == "reset" then
+        if ns.paladinTopGeometry.active() then
+            print("Feuxton: top strip is fixed at the top edge. Use /feuxton top off and /reload for the movable HUD.")
+            return
+        end
         S.setHudUnlocked(false)
         S.hud:StopMovingOrSizing(); S.hud:SetUserPlaced(false); S.hud:ClearAllPoints()
         S.hud:SetPoint("TOPLEFT",UIParent,"TOPLEFT",32,-280); S.alignHud()

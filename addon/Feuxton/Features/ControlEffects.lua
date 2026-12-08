@@ -542,6 +542,29 @@ end
 local function paladinNativeSupport(S)
  return S.currentBridgeProfile and S.currentBridgeProfile.narrowPaladin
 end
+local controlParents={}
+local function positionControlParent(S,parent,top)
+ local geometry=ns.paladinTopGeometry
+ if geometry and geometry.point then geometry.point(parent,S.hud,0,top)
+ else parent:ClearAllPoints();parent:SetPoint("TOPLEFT",S.hud,"TOPLEFT",0,-top) end
+end
+function X.configureNativeGeometry()
+ local S=ns.state
+ if not paladinNativeSupport(S) then return end
+ for top,parent in pairs(controlParents)do positionControlParent(S,parent,top) end
+end
+local function controlParent(S,y)
+ if not paladinNativeSupport(S) then return S.hud,y end
+ -- Moving only the two roots keeps the native aura filters and cooldown
+ -- frames intact when the player changes the HUD mode outside combat.
+ local top=y<28 and 0 or 98
+ local parent=controlParents[top]
+ if not parent then
+  parent=CreateFrame("Frame",nil,S.hud);parent:SetSize(500,top==0 and 28 or 37);parent:EnableMouse(false)
+  controlParents[top]=parent;positionControlParent(S,parent,top)
+ end
+ return parent,y-top
+end
 local function prepareNativeControl(key)
  local witness=X.nativeControl[key]
  if witness.attempted or not ns.state.hud or value(InCombatLockdown)~=false then return end
@@ -550,14 +573,15 @@ local function prepareNativeControl(key)
  local narrow=narrowNativeSupport(S)
  local paladin=paladinNativeSupport(S)
  local x,y=paladin and witness.x-264 or narrow and witness.x-310 or witness.x,paladin and 8 or narrow and 134 or 2
+ local parent,relativeY=controlParent(S,y)
  witness.ready=false;witness.error=nil
  -- The native aura engine owns filtering and protected visibility. No aura
  -- field, secret numeric argument or visibility result is read by Lua.
- local base=S.hud:CreateTexture(nil,"OVERLAY");base:SetSize(4,4);base:SetPoint("TOPLEFT",x,-y);base:SetColorTexture(1,.65,0,1)
+ local base=parent:CreateTexture(nil,"OVERLAY");base:SetSize(4,4);base:SetPoint("TOPLEFT",x,-relativeY);base:SetColorTexture(1,.65,0,1)
  local native
  local ok,err=pcall(function()
-  native=CreateFrame("AuraContainer",nil,S.hud,"CustomAuraContainerTemplate")
-  native:SetPoint("TOPLEFT",S.hud,"TOPLEFT",x,-y);native:SetSize(4,4)
+  native=CreateFrame("AuraContainer",nil,parent,"CustomAuraContainerTemplate")
+  native:SetPoint("TOPLEFT",parent,"TOPLEFT",x,-relativeY);native:SetSize(4,4)
   native:AddAuraSlot(key,"HARMFUL",{candidateFilters={includeSpellIDs=witness.ids},initializeFrame=function(button)
    local rendered,why=pcall(function()
     button:SetSize(4,4);button:SetPoint("TOPLEFT",native,"TOPLEFT",0,0);button:EnableMouse(false)
@@ -572,40 +596,50 @@ local function prepareNativeControl(key)
 end
 local function undead(race)return race=="Scourge" or race=="Undead" end
 local function makeCleanseTile(S,x,y,dotWidth)
- local tile={};tile.dial=S.hud:CreateTexture(nil,"BACKGROUND");tile.dial:SetSize(8,8);tile.dial:SetPoint("TOPLEFT",x,-y)
- tile.cooldown=CreateFrame("Cooldown",nil,S.hud,"CooldownFrameTemplate");tile.cooldown:SetAllPoints(tile.dial);tile.cooldown:SetDrawEdge(false);tile.cooldown:SetDrawSwipe(true);tile.cooldown:SetSwipeColor(0,0,0,1);tile.cooldown:SetHideCountdownNumbers(true)
+ local parent,top=controlParent(S,y)
+ local tile={};tile.dial=parent:CreateTexture(nil,"BACKGROUND");tile.dial:SetSize(8,8);tile.dial:SetPoint("TOPLEFT",x,-top)
+ tile.cooldown=CreateFrame("Cooldown",nil,parent,"CooldownFrameTemplate");tile.cooldown:SetAllPoints(tile.dial);tile.cooldown:SetDrawEdge(false);tile.cooldown:SetDrawSwipe(true);tile.cooldown:SetSwipeColor(0,0,0,1);tile.cooldown:SetHideCountdownNumbers(true)
  tile.signals={}
  for j=1,4 do
-  local dot=S.hud:CreateTexture(nil,"OVERLAY");dot:SetSize(dotWidth,4);dot:SetPoint("TOPLEFT",x+10+(j-1)%2*5,-y-math.floor((j-1)/2)*5)
+  local dot=parent:CreateTexture(nil,"OVERLAY");dot:SetSize(dotWidth,4);dot:SetPoint("TOPLEFT",x+10+(j-1)%2*5,-top-math.floor((j-1)/2)*5)
   ns.features.RangeTracking.initialize(dot,1,.65,0,1);tile.signals[j]=dot
  end
  return tile
 end
 function X.native(class,race)
- local S=ns.state;local narrow=narrowNativeSupport(S)
+ local S=ns.state
+ if not S.hud then return end
+ -- A requested Paladin strip chooses its band geometry at login. Keep the
+ -- existing bootstrap for ordinary layouts and other classes.
+ if class=="PALADIN" and not S.currentBridgeProfile and type(FeuxtonDB)=="table" and
+    not S.isSecret(FeuxtonDB.paladinTopStrip) and FeuxtonDB.paladinTopStrip==true then return end
+ local narrow=narrowNativeSupport(S)
  local paladin=paladinNativeSupport(S)
  local dialY,stampY=paladin and 122 or narrow and 133 or 1,paladin and 8 or narrow and 134 or 2
  prepareNativeControl("selfMovement")
  if class=="PALADIN" then
   prepareNativeControl("hoverMovement")
-  if not X.cleanseTile and S.hud then X.cleanseTile=makeCleanseTile(S,paladin and 110 or narrow and 24 or 332,dialY,3) end
+  if not X.cleanseTile then X.cleanseTile=makeCleanseTile(S,paladin and 110 or narrow and 24 or 332,dialY,3) end
  end
  if undead(race) then prepareNativeControl("selfForsaken") end
- if X.tiles or not S.hud then return end
+ if X.tiles then return end
  X.tiles={};X.stamp={};X.ranges={};X.nearbyDots={}
- X.meleeDot=S.hud:CreateTexture(nil,"OVERLAY");X.meleeDot:SetSize(4,4);X.meleeDot:SetPoint("TOPLEFT",paladin and 142 or narrow and 244 or 572,-stampY);ns.features.RangeTracking.initialize(X.meleeDot,1,.65,0,1)
- for i=1,40 do local p=S.hud:CreateTexture(nil,"OVERLAY");p:SetSize(2,2);p:SetPoint("TOPLEFT",(paladin and 52 or narrow and 256 or 580)+(i-1)*2,narrow and -146 or -2);ns.features.RangeTracking.initialize(p,1,.65,0,1);X.nearbyDots[i]=p end
+ local stamps,stampTop=controlParent(S,stampY)
+ local nearby,nearbyTop=controlParent(S,narrow and 146 or 2)
+ local dials,dialTop=controlParent(S,dialY)
+ X.meleeDot=stamps:CreateTexture(nil,"OVERLAY");X.meleeDot:SetSize(4,4);X.meleeDot:SetPoint("TOPLEFT",paladin and 142 or narrow and 244 or 572,-stampTop);ns.features.RangeTracking.initialize(X.meleeDot,1,.65,0,1)
+ for i=1,40 do local p=nearby:CreateTexture(nil,"OVERLAY");p:SetSize(2,2);p:SetPoint("TOPLEFT",(paladin and 52 or narrow and 256 or 580)+(i-1)*2,-nearbyTop);ns.features.RangeTracking.initialize(p,1,.65,0,1);X.nearbyDots[i]=p end
  for i=1,4 do
   local x=paladin and 6+(i-1)*26 or narrow and 48+(i-1)*26 or 350+(i-1)*38;local tile={}
-  tile.dial=S.hud:CreateTexture(nil,"BACKGROUND");tile.dial:SetSize(12,12);tile.dial:SetPoint("TOPLEFT",x,-dialY)
-  tile.cooldown=CreateFrame("Cooldown",nil,S.hud,"CooldownFrameTemplate");tile.cooldown:SetAllPoints(tile.dial);tile.cooldown:SetDrawEdge(false);tile.cooldown:SetDrawSwipe(true);tile.cooldown:SetSwipeColor(0,0,0,1);tile.cooldown:SetHideCountdownNumbers(true)
+  tile.dial=dials:CreateTexture(nil,"BACKGROUND");tile.dial:SetSize(12,12);tile.dial:SetPoint("TOPLEFT",x,-dialTop)
+  tile.cooldown=CreateFrame("Cooldown",nil,dials,"CooldownFrameTemplate");tile.cooldown:SetAllPoints(tile.dial);tile.cooldown:SetDrawEdge(false);tile.cooldown:SetDrawSwipe(true);tile.cooldown:SetSwipeColor(0,0,0,1);tile.cooldown:SetHideCountdownNumbers(true)
   tile.signals={}
-  for j=1,4 do local dot=S.hud:CreateTexture(nil,"OVERLAY");dot:SetSize(4,4);dot:SetPoint("TOPLEFT",x+14+(j-1)%2*5,-dialY-math.floor((j-1)/2)*5);ns.features.RangeTracking.initialize(dot,1,.65,0,1);tile.signals[j]=dot end
+  for j=1,4 do local dot=dials:CreateTexture(nil,"OVERLAY");dot:SetSize(4,4);dot:SetPoint("TOPLEFT",x+14+(j-1)%2*5,-dialTop-math.floor((j-1)/2)*5);ns.features.RangeTracking.initialize(dot,1,.65,0,1);tile.signals[j]=dot end
   X.tiles[i]=tile
  end
- for i=1,#X.units do local p=S.hud:CreateTexture(nil,"OVERLAY");p:SetSize(4,4);p:SetPoint("TOPLEFT",(paladin and 72 or narrow and 176 or 510)+(i-1)*6,-stampY);ns.features.RangeTracking.initialize(p,1,.65,0,1);X.ranges[i]=p end
+ for i=1,#X.units do local p=stamps:CreateTexture(nil,"OVERLAY");p:SetSize(4,4);p:SetPoint("TOPLEFT",(paladin and 72 or narrow and 176 or 510)+(i-1)*6,-stampTop);ns.features.RangeTracking.initialize(p,1,.65,0,1);X.ranges[i]=p end
  X.purifyTile=makeCleanseTile(S,paladin and 134 or narrow and 152 or 490,dialY,4)
- for i=1,4 do local p=S.hud:CreateTexture(nil,"OVERLAY");p:SetSize(4,4);p:SetPoint("TOPLEFT",(paladin and 116 or narrow and 220 or 550)+(i-1)*6,-stampY);X.stamp[i]=p end
+ for i=1,4 do local p=stamps:CreateTexture(nil,"OVERLAY");p:SetSize(4,4);p:SetPoint("TOPLEFT",(paladin and 116 or narrow and 220 or 550)+(i-1)*6,-stampTop);X.stamp[i]=p end
 end
 local function selfCleanseReading(S,G,F,spec,class,tile)
  if not spec then return {id=0},0,0,0,false end

@@ -10,6 +10,46 @@ for class,module in pairs(ns.classes) do
     if module.denseBridgeLayout then ns.bridgeLayouts[class]=module.denseBridgeLayout end
 end
 
+local topBands={0,28,98,135,191,245,299}
+local topStrip={
+    thin={key="paladin-top-thin-v1",width=3000,height=56,marker={32/255,224/255,1},
+        bands={0,28,56,98,135,191,245,299},
+        placements={{0,28},{0,0},{500,0},{1000,0},{1500,0},{2000,0},{2500,0}}},
+    wide={key="paladin-top-wide-v1",width=2500,height=70,marker={32/255,160/255,1},
+        placements={{1000,0},{0,0},{1000,28},{500,0},{1500,0},{2000,0}}},
+    narrow={key="paladin-top-narrow-v1",width=1500,height=110,marker={32/255,96/255,1},
+        placements={{0,70},{0,0},{1000,54},{500,0},{500,56},{1000,0}}},
+}
+local topGeometry={}
+ns.paladinTopGeometry=topGeometry
+function topGeometry.active()
+    local profile=S.currentBridgeProfile
+    return profile and profile.topStrip
+end
+function topGeometry.select(width)
+    if type(width)~="number" or width~=width or width==math.huge then return nil end
+    if width>=topStrip.thin.width then return topStrip.thin end
+    if width>=topStrip.wide.width then return topStrip.wide end
+    if width>=topStrip.narrow.width then return topStrip.narrow end
+end
+function topGeometry.translate(x,y)
+    local active=topGeometry.active()
+    if active then
+        local bands=active.bands or topBands
+        for i,placement in ipairs(active.placements) do
+            if y>=bands[i] and y<bands[i+1] then
+                return x+placement[1],y-bands[i]+placement[2]
+            end
+        end
+    end
+    return x,y
+end
+function topGeometry.point(widget,parent,x,y)
+    if parent==S.hud then x,y=topGeometry.translate(x,y) end
+    widget:ClearAllPoints()
+    widget:SetPoint("TOPLEFT",parent,"TOPLEFT",x,-y)
+end
+
 S.hud = CreateFrame("Frame", "FeuxtonHud", UIParent)
 ns.hud = S.hud
 -- Keep the wire above fullscreen low-health flashes. Their tint corrupts RGB
@@ -45,6 +85,7 @@ local function finishHudDrag()
 end
 S.hudDragHandle:SetScript("OnDragStop",finishHudDrag)
 function S.setHudUnlocked(unlocked)
+    unlocked=unlocked and not topGeometry.active()
     S.hudUnlocked=unlocked
     if not unlocked and S.hudDragging then finishHudDrag() end
     S.hudDragHandle:EnableMouse(unlocked)
@@ -65,14 +106,23 @@ headerBackground:SetHeight(20)
 headerBackground:SetColorTexture(0,0,0,1)
 -- The fixed header identifies the HUD. The active bridge owns the lower
 -- witness so only its current layout can mark the bottom edge.
+local originMarkers={}
 for index, color in ipairs({ {1,0,1}, {0,1,1}, {1,1,0} }) do
     local marker = S.hud:CreateTexture(nil, "OVERLAY")
     marker:SetSize(4, 4); marker:SetPoint("TOPLEFT", 4 + (index - 1) * 6, -3)
     marker:SetColorTexture(color[1], color[2], color[3], 1)
+    originMarkers[index]=marker
 end
 S.heartbeat = S.hud:CreateTexture(nil, "OVERLAY")
 S.heartbeat:SetSize(8, 8)
 S.heartbeat:SetPoint("TOPRIGHT", -10, -8)
+function S.configureHudHeader(profile)
+    local point=topGeometry.point
+    point(headerBackground,S.hud,0,0)
+    headerBackground:SetSize(profile.width,20)
+    for i,dot in ipairs(originMarkers) do point(dot,S.hud,4+(i-1)*6,3) end
+    point(S.heartbeat,S.hud,profile.width-18,8)
+end
 S.phase, S.elapsedTotal = 0, 0
 S.hud:SetScript("OnUpdate", function(self, elapsed)
     S.elapsedTotal = S.elapsedTotal + elapsed

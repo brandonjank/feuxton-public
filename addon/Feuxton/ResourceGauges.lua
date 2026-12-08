@@ -67,7 +67,7 @@ do
     end
     ns.configureCompactGauges=function(profile)
         local enabled=profile and profile.gauges~=nil
-        local function point(widget,x,y) widget:ClearAllPoints();widget:SetPoint("TOPLEFT",S.hud,"TOPLEFT",x,-y) end
+        local function point(widget,x,y) ns.paladinTopGeometry.point(widget,S.hud,x,y) end
         -- This row is a data link; captions belong in the app and options.
         for _,label in ipairs(labels) do label:Hide() end
         if enabled then S.unitBackground:Hide();S.resourceBackground:Hide() else S.unitBackground:Show();S.resourceBackground:Show() end
