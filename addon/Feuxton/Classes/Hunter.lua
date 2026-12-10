@@ -37,30 +37,78 @@ local function activeMode(states,uncertain)
     return active
 end
 
-local function checkedStockMode(slots)
-    -- Match public action identities to the same visible stock controls the
-    -- player sees. An unchecked or inaccessible bar is not a stance change.
-    local bar=PetActionBar
-    if S.readableCall(S.safeField(bar,"IsVisible"),bar)~=true then return end
-    local buttons=S.safeField(bar,"actionButtons")
-    local states,uncertain={}
-    for mode,slot in pairs(slots) do
-        local button=S.safeField(buttons,slot)
-        local checked
-        if S.readableCall(S.safeField(button,"IsVisible"),button)==true
-            and S.readableCall(S.safeField(button,"GetID"),button)==slot then
-            checked=activeFlag(S.readableCall(S.safeField(button,"GetChecked"),button))
+local function modeForToken(name,token)
+    if type(name)~="string" or activeFlag(token)~=true then return end
+    local direct=petModes[name]
+    if direct then return direct end
+    if name:sub(1,4)=="PET_" then return end
+    local matched
+    for key,mode in pairs(petModes) do
+        local localized=S.safeField(_G,key)
+        if localized==name then
+            if matched and matched~=mode then return end
+            matched=mode
         end
-        states[mode]=checked
-        if checked==nil then uncertain=true end
     end
-    return activeMode(states,uncertain)
+    return matched
+end
+
+local function field(object,key) return object[key] end
+local function widgetField(widget,key)
+    if S.isSecret(widget) or type(widget)~="table" and type(widget)~="userdata" then return end
+    return S.readableCall(field,widget,key)
+end
+
+local function stockCheck(button,slot)
+    if S.readableCall(widgetField(button,"GetID"),button)~=slot
+        or S.readableCall(widgetField(button,"IsVisible"),button)~=true then return end
+    local read=widgetField(button,"GetChecked")
+    if type(read)~="function" then return end
+    local ok,checked=pcall(read,button)
+    if ok then return checked end
+end
+
+local function recordStance(states,raw,mode,value)
+    local active=activeFlag(value)
+    states[mode]=active
+    if S.isSecret(value) then raw[mode]=value;return true end
+    raw[mode]=active
+end
+
+local function nativeStances(slots,states,raw)
+    local function available(mode)
+        local value=raw[mode]
+        return S.isSecret(value) or type(value)=="boolean"
+    end
+    -- The desktop cannot interpret an aggressive mode hidden outside these
+    -- three fixed stance dots. Do not qualify an uncertain fourth slot.
+    raw.canRelease=available(1) and available(2) and available(4) and (not slots[3] or states[3]==false)
+    return raw
+end
+
+local function checkedStockMode(slots)
+    -- Both the bar's indexed children and the named stock buttons use the
+    -- actual action slot. Visibility is checked on the button itself.
+    local buttons=widgetField(PetActionBar,"actionButtons")
+    local states,raw={},{}
+    local uncertain,restricted
+    for mode,slot in pairs(slots) do
+        local indexed=widgetField(buttons,slot)
+        local checked=stockCheck(indexed,slot)
+        if not S.isSecret(checked) and activeFlag(checked)==nil then
+            local named=S.safeField(_G,"PetActionButton"..slot)
+            if named~=indexed then checked=stockCheck(named,slot) end
+        end
+        if recordStance(states,raw,mode,checked) then restricted=true end
+        if states[mode]==nil then uncertain=true end
+    end
+    return activeMode(states,uncertain),restricted and nativeStances(slots,states,raw) or nil
 end
 
 function H.observePetStance()
     local exists=S.readableCall(UnitExists,"pet")
     if exists~=true then
-        if exists~=false and passiveHeld then return nil,nil,true end
+        if passiveHeld then return nil,nil,true end
         return
     end
     local identity=S.readableCall(UnitGUID,"pet")
@@ -68,48 +116,58 @@ function H.observePetStance()
         if petIdentity and identity~=petIdentity then passiveHeld=false end
         petIdentity=identity
     end
-    local slots,states={},{}
-    local uncertain,ambiguous
+    local slots,states,raw={},{},{}
+    local uncertain,ambiguous,restricted
     if type(GetPetActionInfo)=="function" then
         for slot=1,10 do
             local ok,name,_,token,active=pcall(GetPetActionInfo,slot)
             if not ok or S.isSecret(name) or S.isSecret(token) then uncertain=true
-            elseif token==true and petModes[name] then
-                local mode=petModes[name]
-                local flag=activeFlag(active)
-                if mode==4 and flag==true then passiveHeld=true;return nil,4,true end
-                if slots[mode] then ambiguous=true end
-                slots[mode]=slot
-                states[mode]=flag
-                if flag==nil then uncertain=true end
+            else
+                local mode=modeForToken(name,token)
+                if mode then
+                    if recordStance(states,raw,mode,active) then restricted=true end
+                    if mode==4 and states[mode]==true then passiveHeld=true;return nil,4,true end
+                    if slots[mode] then ambiguous=true end
+                    slots[mode]=slot
+                    if states[mode]==nil then uncertain=true end
+                end
             end
         end
     end
     local mode=activeMode(states,uncertain or ambiguous)
-    if not mode and not ambiguous and slots[4] then mode=checkedStockMode(slots) end
+    local native
+    if not mode and not ambiguous and slots[4] then
+        if restricted then native=nativeStances(slots,states,raw) end
+        local stockNative
+        mode,stockNative=checkedStockMode(slots)
+        if stockNative and (not native or not native.canRelease and stockNative.canRelease) then native=stockNative end
+    end
     if mode==4 then passiveHeld=true;return nil,4,true end
     if mode then passiveHeld=false;return mode,mode end
-    if passiveHeld then return nil,nil,true end
-    return 0
+    if passiveHeld then return nil,nil,true,native end
+    return 0,nil,nil,native
 end
 
-function H.petAttackPacket(tick,mode,passive)
+function H.petAttackPacket(tick,mode,observedMode,passive)
     local target=S.readableCall(UnitExists,"target")==true and S.readableCall(UnitCanAttack,"player","target")==true
         and S.readableCall(UnitIsDeadOrGhost,"target")==false
-    if not target and not passive then return end
+    local aggressive=observedMode==3
+    if not target and not passive and not aggressive then return end
     local speed=target and S.readableCall(GetUnitSpeed,"target")
     local moving=0
     if type(speed)=="number" and speed>=0 and speed<math.huge then moving=speed>0 and 2 or 1 end
     local binding=0
-    if target and not passive and mode~=nil and S.bindingsValid and S.readableCall(UnitIsDeadOrGhost,"pet")==false
+    local nativeRequired=passive and observedMode~=4
+    if target and (nativeRequired and S.readableCall(UnitExists,"pet")==true or not passive and mode~=nil)
+        and S.bindingsValid and S.readableCall(UnitIsDeadOrGhost,"pet")==false
         and S.readableCall(UnitIsUnit,"pettarget","target")~=true then
         local entry=S.managedSpells.delivery("HUNTER",petCommandName)
         binding=entry and entry.petCommand and entry.id==0 and S.compactBindingCode(entry.key) or 0
     end
-    if binding==0 and moving==0 and not passive then return end
-    -- Carry a retained hold independently of selected-target motion or a key.
-    -- The activity dots still report only the currently observed raw stance.
-    local flags=(binding~=0 and mode or 0)+moving*4+(passive and 16 or 0)
+    if binding==0 and moving==0 and not passive and not aggressive then return end
+    -- A historical hold advertises an exact key lease only for the desktop's
+    -- independent native stance check. Confirmed current Passive has no key.
+    local flags=(binding~=0 and mode or aggressive and 3 or 0)+moving*4+(passive and 16 or 0)+(nativeRequired and 32 or 0)
     local body=ns.wire.schemas.hunterPetAttack..S.bytes(S.setupSession,4)..S.bytes(tick,4)..S.bytes(S.auraGeneration,1)
         ..S.bytes(flags,1)..S.bytes(binding,2)
     return body..S.bytes(S.adler32(body),4)
@@ -192,9 +250,8 @@ local function currentHover(identity)
     return hover.generation
 end
 
-local function stingAura(spec,rank)
-    local api=type(C_UnitAuras)=="table" and C_UnitAuras
-    if not api or type(api.GetAuraDataByIndex)~="function" then return end
+local function indexedStingAura(api,spec,rank)
+    if type(api.GetAuraDataByIndex)~="function" then return end
     local complete=true
     for index=1,40 do
         local ok,aura=pcall(api.GetAuraDataByIndex,"mouseover",index,"HARMFUL")
@@ -211,6 +268,42 @@ local function stingAura(spec,rank)
         end
         if S.safeField(aura,"name")==spec.name then return true end
     end
+end
+
+local function exactStingAuraResult(id,ok,...)
+    -- A restricted exact lookup can return no values. Only an explicit nil
+    -- result for an independently confirmed public rank proves its absence.
+    if not ok or select("#",...)==0 then return end
+    local aura=...
+    if S.isSecret(aura) then return end
+    if aura==nil then return false end
+    if S.safeField(aura,"spellId")==id and S.safeField(aura,"isHarmful")~=false then return true end
+end
+
+local function exactStingRank(api,secrets,id)
+    if S.readableCall(secrets.ShouldSpellAuraBeSecret,id)==false then
+        return exactStingAuraResult(id,pcall(api.GetUnitAuraBySpellID,"mouseover",id))
+    end
+end
+
+local function stingAura(spec,rank)
+    local api=type(C_UnitAuras)=="table" and C_UnitAuras
+    if not api then return end
+    local indexed=indexedStingAura(api,spec,rank)
+    if indexed~=nil then return indexed end
+    local secrets=type(C_Secrets)=="table" and C_Secrets
+    if not secrets or type(api.GetUnitAuraBySpellID)~="function" then return end
+    local observed=exactStingRank(api,secrets,rank)
+    if observed==true then return true end
+    local allAbsent=observed==false
+    for _,id in ipairs(spec.ids) do
+        if id~=rank then
+            observed=exactStingRank(api,secrets,id)
+            if observed==true then return true end
+            if observed~=false then allAbsent=false end
+        end
+    end
+    if allAbsent then return false end
 end
 
 local function tri(value)
@@ -259,7 +352,7 @@ function H.mouseoverStingPacket(tick,budget,noFreeSlot)
         if inRange==1 then inRange=true elseif inRange==0 then inRange=false end
         if inRange==true then
             aura=stingAura(spec,rank)
-            if aura==false then
+            if aura~=true then
                 damage=S.parseStingDamage(read(S.spellAPI.GetSpellDescription or GetSpellDescription,rank))
                 local health=damage and read(UnitHealth,"mouseover") or nil
                 if type(health)=="number" and health>=0 and health<math.huge then healthEnough=health>=damage end

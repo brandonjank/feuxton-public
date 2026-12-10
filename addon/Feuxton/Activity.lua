@@ -36,12 +36,29 @@ do
         dot:SetPoint("TOPLEFT",12+(i-1)*44,-26); dots[i]=dot; S.drawFlag(dot,nil)
     end
     local stanceModes={1,2,4}
-    S.paintHunterPetStance=function(mode)
+    local nativeStanceLastFrame=false
+    local checkedColor,uncheckedColor={0,1,0,1},{.2,.2,.2,1}
+    S.paintHunterPetStance=function(mode,native)
+        local range=ns.features.RangeTracking
+        local useNative=not mode and native and range and type(range.paintBoolean)=="function"
         for index,stance in ipairs(stanceModes) do
-            local active=nil
-            if mode then active=mode==stance end
-            S.drawFlag(dots[8+index],active)
+            local dot=dots[8+index]
+            local painted=false
+            if useNative and (native.canRelease or stance==4) then
+                -- The handler renders the exact named slot's checked boolean
+                -- directly. Never compare a restricted value or keep it.
+                dot:SetColorTexture(1,1,1,1)
+                local ok,result=pcall(range.paintBoolean,dot,native[stance],checkedColor,uncheckedColor)
+                painted=ok and result==true
+            end
+            if not painted then
+                if useNative or nativeStanceLastFrame then dot:SetVertexColor(1,1,1,1) end
+                local active
+                if mode then active=mode==stance end
+                S.drawFlag(dot,active)
+            end
         end
+        nativeStanceLastFrame=useNative and true or false
     end
     -- Shared movement survives class layouts that hide the Hunter aura strip.
     S.activityMovement=panel:CreateTexture(nil,"OVERLAY")
