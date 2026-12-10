@@ -33,6 +33,77 @@ local function targetTotem()
         and ns.features.TankAggro.isSelectedTotem("target")
 end
 
+-- Keep the outgoing hostile's identity across PLAYER_TARGET_CHANGED. Some
+-- clients clear a killed target before the next render of the target rows.
+local selectedEnemy,clearedDeathAt
+local plateTokens={}
+for index=1,40 do plateTokens[index]="nameplate"..index end
+local clearWindow=1.5
+
+local function observeSelectedEnemy(exists,dead,attackable)
+    local read=S.readableCall
+    if exists~=true then return end
+    if dead==false and attackable==true then
+        selectedEnemy=selectedEnemy or {}
+        selectedEnemy.deathAt=nil
+        if not selectedEnemy.guid then
+            local guid=read(UnitGUID,"target")
+            if type(guid)=="string" and guid~="" then selectedEnemy.guid=guid end
+        end
+    elseif dead==true and selectedEnemy then
+        local guid=selectedEnemy.guid and read(UnitGUID,"target")
+        if not guid or guid==selectedEnemy.guid then selectedEnemy.deathAt=selectedEnemy.deathAt or read(GetTime) end
+    end
+end
+S.observeSelectedEnemy=observeSelectedEnemy
+
+local function sampleSelectedEnemy()
+    local read=S.readableCall
+    if read(UnitExists,"target")==true then
+        observeSelectedEnemy(true,read(UnitIsDeadOrGhost,"target"),read(UnitCanAttack,"player","target"))
+    end
+end
+
+local function observeClearedEnemy()
+    if not clearedDeathAt then return false end
+    local read=S.readableCall
+    local now=read(GetTime)
+    if not now then return false end
+    if now<clearedDeathAt or now-clearedDeathAt>clearWindow then clearedDeathAt=nil;return false end
+    return read(UnitExists,"target")==false
+end
+
+local targetEvents=CreateFrame("Frame")
+targetEvents:RegisterEvent("PLAYER_TARGET_CHANGED")
+targetEvents:RegisterEvent("PLAYER_ENTERING_WORLD")
+targetEvents:RegisterEvent("PLAYER_REGEN_ENABLED")
+pcall(targetEvents.RegisterUnitEvent,targetEvents,"UNIT_HEALTH","target")
+pcall(targetEvents.RegisterUnitEvent,targetEvents,"UNIT_FLAGS","target")
+targetEvents:SetScript("OnEvent",function(_,event)
+    if event=="UNIT_HEALTH" or event=="UNIT_FLAGS" then sampleSelectedEnemy();return end
+    local previous=selectedEnemy
+    selectedEnemy=nil;clearedDeathAt=nil
+    if event=="PLAYER_TARGET_CHANGED" and previous and S.readableCall(UnitExists,"target")==false then
+        local now=S.readableCall(GetTime)
+        if now then
+            local death=previous.deathAt
+            local confirmed=death~=nil and now>=death and now-death<=clearWindow
+            -- Require the exact outgoing unit to be dead when the clear
+            -- happens. A kill after manual deselection owns no Tab.
+            if not confirmed and previous.guid then
+                for _,token in ipairs(plateTokens) do
+                    if S.readableCall(UnitGUID,token)==previous.guid then
+                        confirmed=S.readableCall(UnitIsDeadOrGhost,token)==true
+                        break
+                    end
+                end
+            end
+            if confirmed then clearedDeathAt=now end
+        end
+    end
+    if event~="PLAYER_REGEN_ENABLED" then sampleSelectedEnemy() end
+end)
+
 local function bindingBytes(id,slot,kind,key)
     return S.bytes(id,4)..S.bytes(slot,2)..S.bytes(kind,1)..S.bytes(#key,1)..key
 end
@@ -63,7 +134,13 @@ function S.renderFastSetup()
     local level=S.setupNumber(group.player("level").value) or 0
     if level<0 or level>100 then level=0 end
     local count=ns.classes[class] and ns.classes[class].coreSlotCount or 10
-    local coreFlags=(S.bindingsValid and 1 or 0)+(ns.classes[class] and targetTotem() and 2 or 0)
+    local coreFlags=(S.bindingsValid and 1 or 0)+(ns.classes[class] and targetTotem() and 2 or 0)+(observeClearedEnemy() and 4 or 0)
+    local actionTarget=ns.features.ActionTarget
+    if actionTarget then
+        local mode,_,gamepad=actionTarget.mode()
+        local input=gamepad==true and 2 or gamepad==false and 1 or 0
+        coreFlags=coreFlags+mode*8+input*32
+    end
     local packet=ns.wire.schemas.core..S.bytes(S.setupSession,4)..S.bytes(S.setupRevision,2)..S.bytes(classID,1)..S.bytes(level,1)..S.bytes(coreFlags,1)..S.bytes(count,1)..S.bytes(S.updateRateMs,2)..S.bytes(S.auraGeneration,1)
     if classID~=1 then
         -- Positional placeholders match the registered class contract; current

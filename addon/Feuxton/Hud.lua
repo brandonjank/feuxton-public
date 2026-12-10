@@ -202,10 +202,14 @@ function S.refreshFlags()
         -- Explicit start/stop events remain authoritative once received.
     elseif type(current)=="boolean" then S.autoActive=current; S.autoStateSource="C_Spell.IsCurrentSpell(75)"
     elseif S.autoStateSource=="C_Spell.IsCurrentSpell(75)" then S.autoActive=nil; S.autoStateSource="current state unavailable" end
-    S.drawFlag(S.targetFlags[1], S.readableCall(UnitExists, "target"))
-    S.drawFlag(S.targetFlags[2], S.readableCall(UnitIsDeadOrGhost, "target"))
+    local exists=S.readableCall(UnitExists,"target")
+    local dead=S.readableCall(UnitIsDeadOrGhost,"target")
+    local attackable=S.readableCall(UnitCanAttack,"player","target")
+    S.drawFlag(S.targetFlags[1], exists)
+    S.drawFlag(S.targetFlags[2], dead)
     S.drawFlag(S.targetFlags[3], S.readableCall(UnitIsUnit, "target", "player"))
-    S.drawFlag(S.targetFlags[4], S.readableCall(UnitCanAttack, "player", "target"))
+    S.drawFlag(S.targetFlags[4], attackable)
+    if S.observeSelectedEnemy then S.observeSelectedEnemy(exists,dead,attackable) end
     S.drawFlag(S.targetFlags[5], S.readableCall(UnitExists, "pet"))
     S.targetFlags[6]:SetVertexColor(1,1,1,1)
     S.drawFlag(S.targetFlags[6], S.autoActive)

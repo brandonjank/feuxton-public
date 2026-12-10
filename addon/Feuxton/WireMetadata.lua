@@ -1,6 +1,6 @@
 -- Generated from shared/wire-metadata.json.
 local _, ns = ...
-ns.contractRevision = 95
+ns.contractRevision = 97
 local ids = { rosterFirst = 16, rosterLast = 21,
     core = 1,
     guide = 2,
@@ -34,6 +34,7 @@ local ids = { rosterFirst = 16, rosterLast = 21,
     paladinMouseoverDispel = 36,
     hunterPetAttack = 37,
     trinkets = 38,
+    actionTarget = 39,
 }
 local schemas = {
     dense = "HHD3",
@@ -75,6 +76,7 @@ local schemas = {
     paladinMouseoverDispel = "HMD1",
     hunterPetAttack = "HPA1",
     trinkets = "HTR1",
+    actionTarget = "HAT1",
 }
 local shared = {
     [ids.core] = schemas.core,
@@ -93,6 +95,7 @@ local shared = {
     [ids.bindingInspection] = schemas.bindingInspection,
     [ids.tankAggro] = schemas.tankAggro,
     [ids.auraDiagnostics] = schemas.auraDiagnostics,
+    [ids.actionTarget] = schemas.actionTarget,
 }
 local restricted = {
     [ids.guide] = { [1] = schemas.guide },

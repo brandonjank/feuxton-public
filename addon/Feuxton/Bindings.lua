@@ -11,6 +11,7 @@ local M={entries={},reserved={},deliveries={},playerMappings={},nextSlot=200,rev
     keys=banks.spell,extendedKeys=banks.spellOverflow,itemKeys=banks.recovery,
     divineShieldCancelFamily="Feuxton Remove Divine Shield"}
 S.managedSpells=M
+local actionTargetArcaneFamily="Feuxton Action Target Arcane Shot"
 local combatBlessingSlots={
     ["paladin.blessingMight"]="Might",
     ["paladin.blessingWisdom"]="Wisdom",
@@ -93,6 +94,12 @@ function M.deliveryCode(class,family)
     local entry=M.delivery(class,family)
     return entry and S.compactBindingCode(entry.key) or 0
 end
+function S.actionTargetArcaneBinding()
+    if not S.bindingsValid or M.deliveryClass~="HUNTER" then return nil end
+    local entry=M.delivery("HUNTER",actionTargetArcaneFamily)
+    if not entry or not entry.actionTargetArcane then return nil end
+    return {key=entry.key,spellID=entry.id}
+end
 function M.combatBlessing(spec)
     if not S.bindingsValid or M.deliveryClass~="PALADIN" or not spec or
         S.readableCall(InCombatLockdown)~=true then return nil end
@@ -107,6 +114,18 @@ local function known(id)
     local value=S.readableCall(S.bookAPI.IsSpellKnown,id)
     if type(value)~="boolean" then value=S.readableCall(IsSpellKnown,id) end
     return value==true
+end
+local function actionTargetArcaneCandidate(candidates)
+    local feature=ns.features.ActionTarget
+    if not feature or not feature.pilotEnabled() then return nil end
+    for _,candidate in ipairs(candidates) do
+        if candidate.abilityKey=="hunter.arcaneShot" then
+            local rank=S.readableCall(S.spellAPI.GetSpellSubtext or GetSpellSubtext,candidate.id)
+            if type(rank)~="string" or rank=="" or #rank>48 or rank:find("[%c%[%]();]") or candidate.name:find("[%c%[%]();]") then return nil end
+            return {id=candidate.id,name=candidate.name,abilityKey="hunter.actionTargetArcaneShot",unit="softenemy",
+                managedName=actionTargetArcaneFamily,actionTargetSpell=candidate.name.."("..rank..")"}
+        end
+    end
 end
 function M.catalog()
     local class=S.readableCall(function() local _,key=UnitClass("player");return key end)
@@ -223,6 +242,10 @@ function M.catalog()
     if ns.features.Bandages then local bandage=ns.features.Bandages.candidate();if bandage then candidates[#candidates+1]=bandage end end
     if ns.features.Potions then for _,potion in ipairs(ns.features.Potions.candidates())do candidates[#candidates+1]=potion end end
     if ns.features.Trinkets then for _,trinket in ipairs(ns.features.Trinkets.candidates())do candidates[#candidates+1]=trinket end end
+    if class=="HUNTER" then
+        local arcane=actionTargetArcaneCandidate(candidates)
+        if arcane then candidates[#candidates+1]=arcane end
+    end
     return candidates,class
 end
 local function freeManagedKey(pool)
@@ -415,6 +438,7 @@ function M.refresh()
                 entry.petAbility=candidate.petAbility;entry.petActionSlot=candidate.petActionSlot;entry.petIdentity=candidate.petIdentity
                 entry.harmfulOnly=candidate.harmfulOnly
                 entry.combatMouseoverKey=candidate.combatMouseoverSpell and candidate.abilityKey or nil
+                entry.actionTargetArcane=candidate.actionTargetSpell~=nil
                 entry.mouseoverDispel=candidate.mouseoverDispel==true
                 entry.button:SetAttribute("item",candidate.itemID and candidate.itemID>0 and "item:"..candidate.itemID or nil)
                 local cancelAura=candidate.cancelAura or candidate.cancelFury and "Righteous Fury"
@@ -424,6 +448,7 @@ function M.refresh()
                 -- also covers target changes while Mark is rate-limited; the
                 -- app never waits for pet arrival or a separate pet receipt.
                 local macro=candidate.petCommand and "/petattack [@target,harm,nodead]"
+                    or candidate.actionTargetSpell and ("/stopmacro [@target,exists][nocombat]\n/cast [@softenemy,harm,nodead] "..candidate.actionTargetSpell)
                     or candidate.combatMouseoverSpell and ("/cast [combat,@mouseover,harm,nodead] "..candidate.combatMouseoverSpell)
                     or candidate.unit=="mouseover" and not candidate.mouseoverDispel and
                     (class=="WARLOCK" and ("/petattack [combat,@target,harm,nodead]\n/cast [combat,@mouseover,harm,nodead] "..candidate.name) or ("/cast [@mouseover,harm,nodead] "..candidate.name))
@@ -494,7 +519,7 @@ function M.export(bindingTiles)
     local result={}
     for family,entry in pairs(M.deliveries) do
         if entry.playerContextSelf and not playerSelfTargetCurrent() then entry=M.entries[family] end
-        if entry and not entry.mouseoverDispel and entry.id>0 and M.deliveryCurrent(entry) then result[#result+1]=entry end
+        if entry and not entry.mouseoverDispel and not entry.actionTargetArcane and entry.id>0 and M.deliveryCurrent(entry) then result[#result+1]=entry end
     end
     table.sort(result,function(a,b) return a.slot<b.slot end)
     S.setupMappings=result

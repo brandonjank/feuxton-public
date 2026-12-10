@@ -281,7 +281,9 @@ local debuffTypes={Poison=1,Disease=2,Curse=4,Magic=8,Bleed=16}
 local nameplateUnits={}
 for i=1,40 do nameplateUnits[i]="nameplate"..i end
 local engagementTargets={"player","pet","party1","party2","party3","party4"}
-local probeNames={PALADIN={"Holy Strike"},HUNTER={"Raptor Strike"},SHAMAN={"Primal Strike","Stormstrike"},WARRIOR={"Rend"},ROGUE={"Sinister Strike"},DRUID={"Claw"}}
+-- Hunters use Attack here. Raptor Strike can be queueable outside swing range,
+-- and choosing it would skip Attack's swing, spellbook and action-bar checks.
+local probeNames={PALADIN={"Holy Strike"},SHAMAN={"Primal Strike","Stormstrike"},WARRIOR={"Rend"},ROGUE={"Sinister Strike"},DRUID={"Claw"}}
 local noProbeNames={}
 local effectKeys={"movement","forsaken","stun","curse","stoneform"}
 local inRangeColor,outOfRangeColor,unknownRangeColor={0,1,0,1},{1,0,0,1},{1,.65,0,1}

@@ -239,7 +239,7 @@ function S.denseStatePacket(now,tick)
         ids[#ids+1]=source.guildRecruitment
     else S.transportPackets[source.guildRecruitment]=nil end
     local chunks,count={},0;local setupChunk,courtesyChunk,buffChunk,interruptChunk,bandageChunk,potionChunk,guildChunk,equipmentChunk;local liveBytes=23;local selectedInterruptActive=false
-    local coreIndex,restIndex,restBaseChunk,restFullChunk,restOffers
+    local coreIndex,coreAge,restIndex,restBaseChunk,restFullChunk,restOffers
     for _,id in ipairs(ids) do
         local entry=S.transportPackets[id];local age=entry and now and math.floor((now-entry.at)*1000)
         local maxAge=2*S.updateRateMs+100+(id==source.setup and math.max(250,2*S.updateRateMs) or 0)
@@ -258,7 +258,7 @@ function S.denseStatePacket(now,tick)
             elseif id==source.equipment then equipmentChunk=chunk
             else
                 chunks[#chunks+1]=chunk;count=count+1;liveBytes=liveBytes+#chunk
-                if id==source.core then coreIndex=#chunks end
+                if id==source.core then coreIndex,coreAge=#chunks,age end
                 if id==source.enemyCast and age<=S.updateRateMs+50 and entry.packet:byte(13)==S.auraGeneration then
                     local nameSize=entry.packet:byte(18)
                     selectedInterruptActive=nameSize~=nil and entry.packet:byte(19+nameSize)==2
@@ -487,6 +487,19 @@ function S.denseStatePacket(now,tick)
             local chunk=sourceChunk(source.trinkets,0,packedSource(source.trinkets,page,classID))
             chunks[#chunks+1]=chunk;count=count+1;liveBytes=liveBytes+#chunk
         end
+    end
+    local actionTarget=ns.features.ActionTarget
+    if actionTarget then
+        local mode=coreIndex and floor(core.packet:byte(13)/8)%4
+        if mode==actionTarget.active and coreAge<=150 and core.packet:byte(17)==S.auraGeneration
+            and source.actionTarget and wire.sourceSchema(classID,source.actionTarget)
+            and 2304-liveBytes>=actionTarget.packedSize and count<24 then
+            local ok,page=pcall(actionTarget.packet,tick,mode)
+            if ok and page then
+                local chunk=sourceChunk(source.actionTarget,0,packedSource(source.actionTarget,page,classID))
+                chunks[#chunks+1]=chunk;count=count+1;liveBytes=liveBytes+#chunk
+            else actionTarget.invalidate() end
+        else actionTarget.invalidate() end
     end
     -- The read-only inventory uses spare capacity after existing sources have
     -- chosen full pages or fragments. It never slows setup or guild progress.
