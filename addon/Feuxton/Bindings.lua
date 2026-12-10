@@ -222,6 +222,7 @@ function M.catalog()
     if class~="WARLOCK" and class~="DRUID" and ns.features.Consumables then candidates[#candidates+1]=ns.features.Consumables.candidate() end
     if ns.features.Bandages then local bandage=ns.features.Bandages.candidate();if bandage then candidates[#candidates+1]=bandage end end
     if ns.features.Potions then for _,potion in ipairs(ns.features.Potions.candidates())do candidates[#candidates+1]=potion end end
+    if ns.features.Trinkets then for _,trinket in ipairs(ns.features.Trinkets.candidates())do candidates[#candidates+1]=trinket end end
     return candidates,class
 end
 local function freeManagedKey(pool)
@@ -550,25 +551,25 @@ local function playerKeys(action)
     second=not S.isSecret(second) and playerKey(second,action) or nil
     return first or second,first and second or nil
 end
-local function equipmentSetSlot(slot,id,name)
+local function exactActionSlot(slot,expected,id,name)
     if not slot or slot<=0 then return false end
     local ok,kind,value=pcall(GetActionInfo or function() end,slot)
-    return ok and not S.isSecret(kind) and kind=="equipmentset" and not S.isSecret(value)
-        and (value==id or value==name)
+    return ok and not S.isSecret(kind) and kind==expected and not S.isSecret(value)
+        and (value==id or name~=nil and value==name)
 end
-function M.equipmentSetBindingCurrent(route,id,name)
+local function exactActionBindingCurrent(route,kind,id,name)
     if not route or playerKey(route.key,route.action)~=route.key then return false end
     local button=route.button
     return button and S.readableCall(button.IsVisible,button)==true and S.safeField(button,"action")==route.slot
-        and equipmentSetSlot(route.slot,id,name) or false
+        and exactActionSlot(route.slot,kind,id,name) or false
 end
-function M.findEquipmentSetBinding(id,name)
+local function findExactActionBinding(kind,id,name)
     for _,group in ipairs(S.buttonGroups) do
         for index=1,12 do
             local buttonName=group[1]..index;local button=_G[buttonName]
             if button and S.readableCall(button.IsVisible,button)==true then
                 local slot=S.setupNumber(S.safeField(button,"action"))
-                if equipmentSetSlot(slot,id,name) then
+                if exactActionSlot(slot,kind,id,name) then
                     local action=S.safeField(button,"bindingAction")
                     if type(action)~="string" or action=="" then action=group[2]..index end
                     local key=playerKeys(action)
@@ -579,6 +580,10 @@ function M.findEquipmentSetBinding(id,name)
         end
     end
 end
+function M.equipmentSetBindingCurrent(route,id,name)return exactActionBindingCurrent(route,"equipmentset",id,name)end
+function M.findEquipmentSetBinding(id,name)return findExactActionBinding("equipmentset",id,name)end
+function M.trinketBindingCurrent(route,id)return exactActionBindingCurrent(route,"item",id)end
+function M.findTrinketBinding(id)return findExactActionBinding("item",id)end
 local function actionSpell(slot,kind,actionID)
     local api=type(C_ActionBar)=="table" and C_ActionBar.GetSpell
     local resolved=type(api)=="function" and S.readableCall(api,slot) or nil

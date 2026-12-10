@@ -480,6 +480,14 @@ function S.denseStatePacket(now,tick)
         local chunk=chunks[coreIndex]
         chunks[coreIndex]=chunk:sub(1,2)..char(chunk:byte(3)%16+status*16)..chunk:sub(4)
     end
+    local trinkets=ns.features.Trinkets
+    if trinkets and wire.sourceSchema(classID,source.trinkets) and 2304-liveBytes>=25 and count<24 then
+        local ok,page=pcall(trinkets.packet,tick,2304-liveBytes)
+        if ok and page then
+            local chunk=sourceChunk(source.trinkets,0,packedSource(source.trinkets,page,classID))
+            chunks[#chunks+1]=chunk;count=count+1;liveBytes=liveBytes+#chunk
+        end
+    end
     -- The read-only inventory uses spare capacity after existing sources have
     -- chosen full pages or fragments. It never slows setup or guild progress.
     local inspection=ns.features.BindingInspection
