@@ -237,6 +237,8 @@ do
         point(S.hudDragHandle,S.hud,0,0);S.hudDragHandle:SetSize(profile.width,14)
         if profile.narrowPaladin then
             point(settingsButton,S.hud,320,0)
+        elseif profile.narrowHunter then
+            point(settingsButton,S.hud,420,0)
         elseif profile.narrowWarlock then
             point(settingsButton,S.hud,68,3)
         else

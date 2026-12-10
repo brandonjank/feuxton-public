@@ -1,6 +1,7 @@
 -- Native filtered aura widgets and rendered texture mirrors.
 local _, ns = ...
 local S = ns.state
+local L=ns.classes.HUNTER.nativeLayout
 
 -- Let the client render auras directly. CustomAuraContainer owns filtering,
 -- texture bindings and visibility; addon Lua does not read aura contents.
@@ -8,14 +9,15 @@ S.nativeAuras, S.nativeAuraReady, S.nativeAuraError = nil, nil, nil
 S.nativeAuraInitialized=0
 S.nativeOK,S.nativeError=pcall(function()
     S.nativeAuras=CreateFrame("AuraContainer",nil,S.auraMirror,"CustomAuraContainerTemplate")
-    S.nativeAuras:SetPoint("TOPLEFT",12,-20)
-    S.nativeAuras:SetSize(624,24)
-    local layout={elementWidth=24,elementHeight=24,elementSpacing=2,lineSpacing=2}
+    local width=L.auraPitch*24
+    S.nativeAuras:SetPoint("TOPLEFT",L.auraX,-L.auraIconY)
+    S.nativeAuras:SetSize(width,L.auraSize)
+    local layout={elementWidth=L.auraSize,elementHeight=L.auraSize,elementSpacing=L.auraPitch-L.auraSize,lineSpacing=2}
     S.nativeAuras:AddAuraGroup("targetDebuffs","HARMFUL",{
         maxFrameCount=24,candidateFilters={},layout=layout,
         initializeFrame=function(button)
             local ok,err=pcall(function()
-                button:SetSize(24,24)
+                button:SetSize(L.auraSize,L.auraSize)
                 button:EnableMouse(false)
                 local icon=button:CreateTexture(nil,"ARTWORK")
                 icon:SetAllPoints(button)
@@ -24,7 +26,7 @@ S.nativeOK,S.nativeError=pcall(function()
                 -- pooled hidden frames. The reader scans only green markers.
                 local dot=button:CreateTexture(nil,"OVERLAY")
                 dot:SetSize(4,4)
-                dot:SetPoint("TOPRIGHT",button,"TOPRIGHT",0,5)
+                dot:SetPoint("TOPRIGHT",button,"TOPRIGHT",0,L.auraIconY-L.auraMarkerY)
                 dot:SetColorTexture(0,1,0,1)
                 S.nativeAuraInitialized=S.nativeAuraInitialized+1
             end)
@@ -34,7 +36,7 @@ S.nativeOK,S.nativeError=pcall(function()
     S.nativeAuras:SetAuraGroupLayout("targetDebuffs",layout)
     S.nativeAuras:SetFlowLayoutAnchorPoint("TOPLEFT")
     S.nativeAuras:SetFlowLayoutGrowthDirection(AnchorUtil.FlowDirection.Right,AnchorUtil.FlowDirection.Down)
-    S.nativeAuras:SetFlowLayoutMaximumLineSize(624)
+    S.nativeAuras:SetFlowLayoutMaximumLineSize(width)
     S.nativeAuras:SetEnabled(true)
     S.nativeAuras:SetUnit("target")
     S.nativeAuraReady=true
@@ -99,15 +101,9 @@ if not S.filteredOK then S.filteredError=S.describe(S.filteredSetupError) end
 -- Geometry only: native aura engines retain ownership of values and visibility.
 ns.configureHeaderTargetAuras=function(profile)
     local packed=profile and profile.headerTargetAuras
-    local filteredTop=packed and ns.classes.HUNTER.nativeLayout.filteredTop or 0
+    local filteredTop=packed and L.filteredTop or 0
     local function point(widget,parent,x,y)
         if widget then widget:ClearAllPoints();widget:SetPoint("TOPLEFT",parent,"TOPLEFT",x,-y) end
-    end
-    S.auraMirror:SetHeight(packed and 32 or 46)
-    point(S.nativeAuras,S.auraMirror,12,packed and 6 or 20)
-    for i,slot in ipairs(S.auraSlots) do
-        point(slot.icon,S.auraMirror,12+(i-1)*26,packed and 6 or 20)
-        point(slot.dot,S.auraMirror,32+(i-1)*26,packed and 1 or 15)
     end
     point(S.filteredAuras,packed and S.hud or S.auraMirror,packed and -120 or 0,filteredTop)
     for _,spec in ipairs(S.filteredSpecs) do
@@ -116,8 +112,8 @@ ns.configureHeaderTargetAuras=function(profile)
         point(spec.guard,parent,x+14,filteredTop+6)
         if spec.label then if packed then spec.label:Hide() else spec.label:Show() end end
     end
-    for _,entry in ipairs({{S.filteredSchema,426},{S.filteredReadyDot,438},{S.filteredSessionDot,448}}) do
-        point(entry[1],packed and S.hud or S.auraMirror,entry[2]-(packed and 120 or 0),filteredTop+6)
+    for _,entry in ipairs({{S.filteredSchema,426,262},{S.filteredReadyDot,438,268},{S.filteredSessionDot,448,274}}) do
+        point(entry[1],packed and S.hud or S.auraMirror,packed and entry[3] or entry[2],filteredTop+6)
     end
 end
 function S.refreshFilteredAuras()

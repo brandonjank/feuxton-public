@@ -6,31 +6,32 @@ local S = ns.state
 -- no aura contents or protected visibility are inspected by addon Lua.
 do
     local hunter=ns.classes.HUNTER
+    local L=hunter.nativeLayout
     local group,range=ns.features.GroupContext,ns.features.RangeTracking
     local panel=CreateFrame("Frame",nil,S.hud)
     S.playerPanel=panel
-    panel:SetPoint("TOPLEFT",S.hud,"TOPLEFT",0,-hunter.nativeLayout.player); panel:SetSize(668,28)
+    panel:SetPoint("TOPLEFT",S.hud,"TOPLEFT",0,-L.player); panel:SetSize(L.width,L.target-L.player)
     S.hud:SetClampRectInsets(0,0,0,-202)
     local bg=panel:CreateTexture(nil,"BACKGROUND"); bg:SetAllPoints(); bg:SetColorTexture(0,0,0,1)
     for i,color in ipairs({{0,1,1},{1,1,0},{1,0,1}}) do
         local dot=panel:CreateTexture(nil,"OVERLAY"); dot:SetSize(4,4)
         dot:SetPoint("TOPLEFT",4+(i-1)*6,0); dot:SetColorTexture(color[1],color[2],color[3],1)
     end
-    local combat=panel:CreateTexture(nil,"OVERLAY"); combat:SetSize(8,8); combat:SetPoint("TOPLEFT",640,-4)
+    local combat=panel:CreateTexture(nil,"OVERLAY"); combat:SetSize(4,4); combat:SetPoint("TOPLEFT",S.hud,"TOPLEFT",4,-L.playerFlagsY)
     range.initialize(combat,1,.65,0,1)
     local combatActive,combatClear={0,1,0,1},{.2,.2,.2,1}
     local function paintCombat()
         return range.paintBoolean(combat,group.nativePlayerCombat(group.player("combat")),combatActive,combatClear)
     end
-    local moving=panel:CreateTexture(nil,"OVERLAY"); moving:SetSize(8,8); moving:SetPoint("TOPLEFT",652,-4)
+    local moving=panel:CreateTexture(nil,"OVERLAY"); moving:SetSize(4,4); moving:SetPoint("TOPLEFT",S.hud,"TOPLEFT",10,-L.playerFlagsY)
     for i,name in ipairs({"COMBAT","MOVING"}) do
         local label=panel:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
     S.bridgeLabel(label)
         label:SetPoint("TOPLEFT",24+(i-1)*82,-14); label:SetText(name)
     end
-    local readyDot=panel:CreateTexture(nil,"OVERLAY"); readyDot:SetSize(4,4); readyDot:SetPoint("TOPLEFT",638,-14)
+    local readyDot=panel:CreateTexture(nil,"OVERLAY"); readyDot:SetSize(4,4); readyDot:SetPoint("TOPLEFT",S.hud,"TOPLEFT",16,-L.playerFlagsY)
     local nonce=math.random(1,16777215)
-    local sessionDot=panel:CreateTexture(nil,"OVERLAY"); sessionDot:SetSize(4,4); sessionDot:SetPoint("TOPLEFT",648,-14)
+    local sessionDot=panel:CreateTexture(nil,"OVERLAY"); sessionDot:SetSize(4,4); sessionDot:SetPoint("TOPLEFT",S.hud,"TOPLEFT",22,-L.playerFlagsY)
     sessionDot:SetColorTexture(math.floor(nonce/65536)/255,math.floor(nonce/256)%256/255,nonce%256/255,1)
     local specs=ns.spellCatalog.HUNTER.aspects
     for i,spec in ipairs(specs) do spec.x,spec.y=hunter.nativeTile(#S.tiles+i) end
@@ -39,20 +40,20 @@ do
         widget:SetPoint("TOPLEFT",S.hud,"TOPLEFT",spec.x+x,-(spec.y+y))
     end
     for _,spec in ipairs(specs) do
-        spec.icon=panel:CreateTexture(nil,"ARTWORK"); spec.icon:SetSize(24,24); aspectPoint(spec.icon,spec,0,0)
+        spec.icon=panel:CreateTexture(nil,"ARTWORK"); spec.icon:SetSize(L.iconSize,L.iconSize); aspectPoint(spec.icon,spec,0,0)
         spec.icon:SetTexture("Interface\\Icons\\INV_Misc_QuestionMark")
-        local backing=panel:CreateTexture(nil,"ARTWORK"); backing:SetSize(12,12); aspectPoint(backing,spec,0,24)
+        local backing=panel:CreateTexture(nil,"ARTWORK"); backing:SetSize(L.aspectFilterSize,L.aspectFilterSize); aspectPoint(backing,spec,0,L.iconSize)
         backing:SetColorTexture(0,0.25,1,1)
-        spec.learnedDot=panel:CreateTexture(nil,"OVERLAY"); spec.learnedDot:SetSize(4,4); aspectPoint(spec.learnedDot,spec,49,1)
+        spec.learnedDot=panel:CreateTexture(nil,"OVERLAY"); spec.learnedDot:SetSize(4,4); aspectPoint(spec.learnedDot,spec,L.aspectLearnedX,L.learnedY)
         local label=panel:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall"); label:SetPoint("TOPLEFT",spec.x+44,-12); label:SetText(spec.short)
     S.bridgeLabel(label)
         spec.binding=panel:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall"); spec.binding:SetPoint("TOPLEFT",spec.x+44,-26); spec.binding:SetText("--")
         -- Keep the readiness dial above the panel backdrop; the native cooldown draws its swipe above it.
-        spec.dial=panel:CreateTexture(nil,"ARTWORK"); spec.dial:SetSize(22,22); aspectPoint(spec.dial,spec,26,5)
+        spec.dial=panel:CreateTexture(nil,"ARTWORK"); spec.dial:SetSize(22,22); aspectPoint(spec.dial,spec,L.dialX,0)
         spec.cooldown=CreateFrame("Cooldown",nil,panel,"CooldownFrameTemplate"); spec.cooldown:SetAllPoints(spec.dial)
         spec.cooldown:SetDrawEdge(false); spec.cooldown:SetDrawSwipe(true); spec.cooldown:SetSwipeColor(0,0,0,1); spec.cooldown:SetHideCountdownNumbers(true)
-        spec.warning=panel:CreateTexture(nil,"OVERLAY"); spec.warning:SetSize(4,4); aspectPoint(spec.warning,spec,30,28)
-        spec.warningSource=panel:CreateTexture(nil,"OVERLAY"); spec.warningSource:SetSize(4,4); aspectPoint(spec.warningSource,spec,36,28)
+        spec.warning=panel:CreateTexture(nil,"OVERLAY"); spec.warning:SetSize(4,4); aspectPoint(spec.warning,spec,L.signalX+2*L.signalSpacing,L.signalY)
+        spec.warningSource=panel:CreateTexture(nil,"OVERLAY"); spec.warningSource:SetSize(4,4); aspectPoint(spec.warningSource,spec,L.signalX+3*L.signalSpacing,L.signalY)
         ns.features.RangeTracking.initialize(spec.warning,1,.65,0,1)
         ns.features.RangeTracking.initialize(spec.warningSource,1,.65,0,1)
     end
@@ -72,27 +73,28 @@ do
     local ok,err=pcall(function()
         native=CreateFrame("AuraContainer",nil,panel,"CustomAuraContainerTemplate")
         -- Reserve the complete four-pixel header for the desktop reader.
-        native:SetPoint("TOPLEFT",12,-4); native:SetSize(624,24)
-        local layout={elementWidth=24,elementHeight=24,elementSpacing=2,lineSpacing=2}
+        local width=L.auraPitch*24
+        native:SetPoint("TOPLEFT",L.auraX,-L.auraIconY); native:SetSize(width,L.auraSize)
+        local layout={elementWidth=L.auraSize,elementHeight=L.auraSize,elementSpacing=L.auraPitch-L.auraSize,lineSpacing=2}
         native:AddAuraGroup("playerBuffs","HELPFUL",{maxFrameCount=24,candidateFilters={},layout=layout,
             initializeFrame=function(button)
-                button:SetSize(24,24); button:EnableMouse(false)
+                button:SetSize(L.auraSize,L.auraSize); button:EnableMouse(false)
                 local icon=button:CreateTexture(nil,"ARTWORK"); icon:SetAllPoints(button); button:SetIcon(icon)
                 -- Keep the presence marker at its existing sampling position.
-                local dot=button:CreateTexture(nil,"OVERLAY"); dot:SetSize(4,4); dot:SetPoint("TOPRIGHT",button,"TOPRIGHT",0,7); dot:SetColorTexture(0,1,0,1)
+                local dot=button:CreateTexture(nil,"OVERLAY"); dot:SetSize(4,4); dot:SetPoint("TOPRIGHT",button,"TOPRIGHT",0,L.auraIconY-L.auraMarkerY); dot:SetColorTexture(0,1,0,1)
             end})
         native:SetAuraGroupLayout("playerBuffs",layout); native:SetFlowLayoutAnchorPoint("TOPLEFT")
         native:SetFlowLayoutGrowthDirection(AnchorUtil.FlowDirection.Right,AnchorUtil.FlowDirection.Down)
-        native:SetFlowLayoutMaximumLineSize(624); native:SetUnit("player"); native:SetEnabled(true)
+        native:SetFlowLayoutMaximumLineSize(width); native:SetUnit("player"); native:SetEnabled(true)
         filtered=CreateFrame("AuraContainer",nil,panel,"CustomAuraContainerTemplate")
         filtered:SetAllPoints(panel)
         for _,spec in ipairs(specs) do
             local ids={}; for _,id in ipairs(spec.ids) do ids[id]=true end
-            local slotX,slotY=spec.x,hunter.nativeLayout.player-spec.y-24
+            local slotX,slotY=spec.x,L.player-spec.y-L.iconSize
             local signalIndex
             if ns.declareNativeSignalAura then local declared,index=pcall(ns.declareNativeSignalAura,specs,spec.key,"player",nonce,"HELPFUL",1);if declared then signalIndex=index end end
             filtered:AddAuraSlot(spec.key,"HELPFUL",{candidateFilters={includeSpellIDs=ids},initializeFrame=function(button)
-                button:SetSize(12,12); button:SetPoint("TOPLEFT",filtered,"TOPLEFT",slotX,slotY); button:EnableMouse(false)
+                button:SetSize(L.aspectFilterSize,L.aspectFilterSize); button:SetPoint("TOPLEFT",filtered,"TOPLEFT",slotX,slotY); button:EnableMouse(false)
                 local icon=button:CreateTexture(nil,"ARTWORK"); icon:SetAllPoints(button); button:SetIcon(icon)
                 local signal=button:CreateTexture(nil,"OVERLAY"); signal:SetAllPoints(button); signal:SetColorTexture(0,1,0,1)
                 if signalIndex and ns.attachNativeSignalAura then pcall(ns.attachNativeSignalAura,signalIndex,button) end

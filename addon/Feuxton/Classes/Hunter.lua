@@ -2,8 +2,15 @@
 local _, ns = ...
 local S = ns.state
 local H = {
-    denseBridgeLayout={key="hunter-slim-v1",gridPitch=1,gauges=172,units=172,unitHeight=20,activity=14,headerActivity=true,headerTargetAuras=true,resources=172,setup=192,grid=192,roster=192,coreStamp=136,targetStamp=150,guideStamp=156,marker={128/255,1,132/255}},
-    nativeLayout={columns=12,x=4,pitch=55,firstRow=32,rowPitch=38,player=112,target=140,filteredTop=18},
+    denseBridgeLayout={key="hunter-500-v1",width=500,narrowHunter=true,gridPitch=1,
+        gauges=133,units=133,unitHeight=14,activity=14,headerActivity=true,headerTargetAuras=true,resources=133,
+        setup=147,grid=147,roster=147,rosterX=174,rosterPitch=108,rosterColumns=3,
+        nativeVitalsTop=170,nativeVitalsHeight=110,nativeSignalsTop=280,
+        coreStamp=136,targetStamp=150,guideStamp=156,marker={32/255,224/255,116/255}},
+    nativeLayout={width=500,columns=12,x=4,pitch=41,firstRow=32,rowPitch=26,iconSize=16,dialX=18,learnedY=18,
+        signalX=16,signalY=22,signalSpacing=6,aspectLearnedX=12,aspectFilterSize=10,
+        player=84,target=109,auraX=8,auraSize=18,auraPitch=20,auraIconY=6,auraMarkerY=2,
+        filteredTop=18,playerFlagsY=26},
 }
 ns.classes.HUNTER=H
 
@@ -380,8 +387,13 @@ function ns.configureHunterCompact()
     for i,tile in ipairs(S.tiles) do
         local x,y=H.nativeTile(i)
         point(tile,S.hud,x,y);tile:SetSize(L.pitch,L.rowPitch)
+        tile.icon:SetSize(L.iconSize,L.iconSize)
+        point(tile.dial,tile,L.dialX,0)
+        tile.learnedDot:SetSize(4,4);point(tile.learnedDot,tile,0,L.learnedY)
         tile.label:Hide();tile.binding:Hide();tile:EnableMouse(false);tile:Show()
-        for j,dot in ipairs(tile.visualSignals) do point(dot,tile,29+(j-1)*7,33) end
+        for j,dot in ipairs(tile.visualSignals) do
+            dot:SetSize(4,4);point(dot,tile,L.signalX+(j-1)*L.signalSpacing,L.signalY)
+        end
     end
     point(S.playerPanel,S.hud,0,L.player)
     point(S.auraMirror,S.hud,0,L.target)

@@ -104,8 +104,10 @@ do
         -- Separate from target-of-target combat after removing the caption row.
         point(S.playerAlive,narrow and 486 or 656,top+(narrow and 2 or 0))
         -- Keep the absolute Sting budget at its proven 250-pixel precision.
-        point(S.stingBudget,340,top+12)
-        for i,dot in ipairs({S.stingBudgetReady,S.stingBudgetMarkerA,S.stingBudgetMarkerB,S.stingBudgetDamage,S.stingBudgetID,S.stingBudgetDirect}) do point(dot,596+(i-1)*8,top+12) end
+        local stingBarX,stingWitnessX,stingTop=340,596,top+12
+        if profile.narrowHunter then stingBarX,stingWitnessX,stingTop=24,280,top end
+        point(S.stingBudget,stingBarX,stingTop)
+        for i,dot in ipairs({S.stingBudgetReady,S.stingBudgetMarkerA,S.stingBudgetMarkerB,S.stingBudgetDamage,S.stingBudgetID,S.stingBudgetDirect}) do point(dot,stingWitnessX+(i-1)*8,stingTop) end
     end
 end
 

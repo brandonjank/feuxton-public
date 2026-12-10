@@ -544,6 +544,9 @@ end
 local function paladinNativeSupport(S)
  return S.currentBridgeProfile and S.currentBridgeProfile.narrowPaladin
 end
+local function hunterNativeSupport(S)
+ return S.currentBridgeProfile and S.currentBridgeProfile.narrowHunter
+end
 local controlParents={}
 local function positionControlParent(S,parent,top)
  local geometry=ns.paladinTopGeometry
@@ -574,7 +577,9 @@ local function prepareNativeControl(key)
  local S=ns.state
  local narrow=narrowNativeSupport(S)
  local paladin=paladinNativeSupport(S)
- local x,y=paladin and witness.x-264 or narrow and witness.x-310 or witness.x,paladin and 8 or narrow and 134 or 2
+ local hunter=hunterNativeSupport(S)
+ local x=paladin and witness.x-264 or narrow and witness.x-310 or hunter and witness.x-312 or witness.x
+ local y=(paladin or hunter) and 8 or narrow and 134 or 2
  local parent,relativeY=controlParent(S,y)
  witness.ready=false;witness.error=nil
  -- The native aura engine owns filtering and protected visibility. No aura
@@ -617,7 +622,9 @@ function X.native(class,race)
     not S.isSecret(FeuxtonDB.paladinTopStrip) and FeuxtonDB.paladinTopStrip==true then return end
  local narrow=narrowNativeSupport(S)
  local paladin=paladinNativeSupport(S)
- local dialY,stampY=paladin and 122 or narrow and 133 or 1,paladin and 8 or narrow and 134 or 2
+ local hunter=hunterNativeSupport(S)
+ local dialY=paladin and 122 or narrow and 133 or 1
+ local stampY=(paladin or hunter) and 8 or narrow and 134 or 2
  prepareNativeControl("selfMovement")
  if class=="PALADIN" then
   prepareNativeControl("hoverMovement")
@@ -627,21 +634,23 @@ function X.native(class,race)
  if X.tiles then return end
  X.tiles={};X.stamp={};X.ranges={};X.nearbyDots={}
  local stamps,stampTop=controlParent(S,stampY)
- local nearby,nearbyTop=controlParent(S,narrow and 146 or 2)
+ local nearby,nearbyTop=controlParent(S,hunter and 28 or narrow and 146 or 2)
  local dials,dialTop=controlParent(S,dialY)
- X.meleeDot=stamps:CreateTexture(nil,"OVERLAY");X.meleeDot:SetSize(4,4);X.meleeDot:SetPoint("TOPLEFT",paladin and 142 or narrow and 244 or 572,-stampTop);ns.features.RangeTracking.initialize(X.meleeDot,1,.65,0,1)
- for i=1,40 do local p=nearby:CreateTexture(nil,"OVERLAY");p:SetSize(2,2);p:SetPoint("TOPLEFT",(paladin and 52 or narrow and 256 or 580)+(i-1)*2,-nearbyTop);ns.features.RangeTracking.initialize(p,1,.65,0,1);X.nearbyDots[i]=p end
+ X.meleeDot=stamps:CreateTexture(nil,"OVERLAY");X.meleeDot:SetSize(4,4);X.meleeDot:SetPoint("TOPLEFT",paladin and 142 or narrow and 244 or hunter and 388 or 572,-stampTop);ns.features.RangeTracking.initialize(X.meleeDot,1,.65,0,1)
+ for i=1,40 do local p=nearby:CreateTexture(nil,"OVERLAY");p:SetSize(2,2);p:SetPoint("TOPLEFT",(paladin and 52 or narrow and 256 or hunter and 408 or 580)+(i-1)*2,-nearbyTop);ns.features.RangeTracking.initialize(p,1,.65,0,1);X.nearbyDots[i]=p end
  for i=1,4 do
-  local x=paladin and 6+(i-1)*26 or narrow and 48+(i-1)*26 or 350+(i-1)*38;local tile={}
+  local x=paladin and 6+(i-1)*26 or narrow and 48+(i-1)*26 or 350+(i-1)*38
+  if hunter then x=i==4 and 396 or 54+(i-1)*26 end
+  local tile={}
   tile.dial=dials:CreateTexture(nil,"BACKGROUND");tile.dial:SetSize(12,12);tile.dial:SetPoint("TOPLEFT",x,-dialTop)
   tile.cooldown=CreateFrame("Cooldown",nil,dials,"CooldownFrameTemplate");tile.cooldown:SetAllPoints(tile.dial);tile.cooldown:SetDrawEdge(false);tile.cooldown:SetDrawSwipe(true);tile.cooldown:SetSwipeColor(0,0,0,1);tile.cooldown:SetHideCountdownNumbers(true)
   tile.signals={}
   for j=1,4 do local dot=dials:CreateTexture(nil,"OVERLAY");dot:SetSize(4,4);dot:SetPoint("TOPLEFT",x+14+(j-1)%2*5,-dialTop-math.floor((j-1)/2)*5);ns.features.RangeTracking.initialize(dot,1,.65,0,1);tile.signals[j]=dot end
   X.tiles[i]=tile
  end
- for i=1,#X.units do local p=stamps:CreateTexture(nil,"OVERLAY");p:SetSize(4,4);p:SetPoint("TOPLEFT",(paladin and 72 or narrow and 176 or 510)+(i-1)*6,-stampTop);ns.features.RangeTracking.initialize(p,1,.65,0,1);X.ranges[i]=p end
- X.purifyTile=makeCleanseTile(S,paladin and 134 or narrow and 152 or 490,dialY,4)
- for i=1,4 do local p=stamps:CreateTexture(nil,"OVERLAY");p:SetSize(4,4);p:SetPoint("TOPLEFT",(paladin and 116 or narrow and 220 or 550)+(i-1)*6,-stampTop);X.stamp[i]=p end
+ for i=1,#X.units do local p=stamps:CreateTexture(nil,"OVERLAY");p:SetSize(4,4);p:SetPoint("TOPLEFT",(paladin and 72 or narrow and 176 or hunter and 320 or 510)+(i-1)*6,-stampTop);ns.features.RangeTracking.initialize(p,1,.65,0,1);X.ranges[i]=p end
+ if not hunter then X.purifyTile=makeCleanseTile(S,paladin and 134 or narrow and 152 or 490,dialY,4) end
+ for i=1,4 do local p=stamps:CreateTexture(nil,"OVERLAY");p:SetSize(4,4);p:SetPoint("TOPLEFT",(paladin and 116 or narrow and 220 or hunter and 364 or 550)+(i-1)*6,-stampTop);X.stamp[i]=p end
 end
 local function selfCleanseReading(S,G,F,spec,class,tile)
  if not spec then return {id=0},0,0,0,false end

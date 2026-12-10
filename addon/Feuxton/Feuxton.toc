@@ -2,7 +2,7 @@
 ## Title: Feuxton
 ## Notes: Modular HUD and pixel data bridge for Feuxton.
 ## Author: Feuxton
-## Version: 1.183.0
+## Version: 1.184.0
 ## SavedVariables: FeuxtonDB
 
 Feuxton.lua

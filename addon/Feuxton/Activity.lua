@@ -11,7 +11,7 @@ do
     local bg=panel:CreateTexture(nil,"BACKGROUND"); bg:SetAllPoints(); bg:SetColorTexture(0,0,0,1)
     local hunterStance
     ns.configureHeaderActivity=function(profile)
-        hunterStance=profile and ns.bridgeLayouts.HUNTER and profile.key==ns.bridgeLayouts.HUNTER.key
+        hunterStance=profile and profile.narrowHunter
         local packed=profile and profile.headerActivity
         if packed then bg:Hide();panel:SetHeight(12) else bg:Show();panel:SetHeight(40) end
         local function point(widget,x,y) widget:ClearAllPoints();widget:SetPoint("TOPLEFT",panel,"TOPLEFT",x,-y) end

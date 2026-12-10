@@ -1,28 +1,30 @@
 -- Target aura row and native target / target-of-target frames.
 local _, ns = ...
 local S = ns.state
+local hunterLayout=ns.classes.HUNTER.nativeLayout
 
 -- Mirror only already-rendered target-frame aura textures. Never identify an
 -- aura by comparing secret IDs; the desktop reader recognizes rendered pixels.
 S.auraMirror = CreateFrame("Frame", nil, S.hud)
-S.auraMirror:SetSize(668, 46)
+S.auraMirror:SetSize(hunterLayout.width,ns.classes.HUNTER.denseBridgeLayout.gauges-hunterLayout.target)
 S.auraMirror:SetPoint("TOPLEFT", S.hud, "BOTTOMLEFT", 0, -4)
 S.auraBackground = S.auraMirror:CreateTexture(nil, "BACKGROUND")
 S.auraBackground:SetAllPoints(); S.auraBackground:SetColorTexture(0, 0, 0, 1)
 S.auraSlots = {}
 for index = 1, 24 do
     local slot = {}
+    local x=hunterLayout.auraX+(index-1)*hunterLayout.auraPitch
     slot.icon = S.auraMirror:CreateTexture(nil, "ARTWORK")
-    slot.icon:SetSize(24, 24)
-    slot.icon:SetPoint("TOPLEFT", 12 + (index - 1) * 26, -20)
+    slot.icon:SetSize(hunterLayout.auraSize,hunterLayout.auraSize)
+    slot.icon:SetPoint("TOPLEFT",x,-hunterLayout.auraIconY)
     slot.dot = S.auraMirror:CreateTexture(nil, "OVERLAY")
     slot.dot:SetSize(4, 4)
-    slot.dot:SetPoint("TOPLEFT", 32 + (index - 1) * 26, -15)
+    slot.dot:SetPoint("TOPLEFT",x+hunterLayout.auraSize-4,-hunterLayout.auraMarkerY)
     S.auraSlots[index] = slot
 end
 for index, color in ipairs({ {1,0.5,0}, {0,0.5,1}, {0.5,1,0} }) do
     local marker = S.auraMirror:CreateTexture(nil, "OVERLAY")
-    marker:SetSize(4,4); marker:SetPoint("TOPRIGHT", -4 - (index - 1) * 6, -3)
+    marker:SetSize(4,4); marker:SetPoint("TOPLEFT",4+(index-1)*6,0)
     marker:SetColorTexture(color[1],color[2],color[3],1)
 end
 S.auraDiagnostic = "not refreshed"
@@ -139,7 +141,7 @@ S.unitHud:SetScript("OnUpdate",function(self,elapsed)
     pcall(S.refreshUnitDisplays)
 end)
 S.auraGenerationPixel = S.auraMirror:CreateTexture(nil,"OVERLAY")
-S.auraGenerationPixel:SetSize(4,4); S.auraGenerationPixel:SetPoint("TOPRIGHT",-4,-9)
+S.auraGenerationPixel:SetSize(4,4); S.auraGenerationPixel:SetPoint("TOPLEFT",hunterLayout.width-10,-hunterLayout.auraMarkerY)
 function S.clearAuraMirror()
     for _, slot in ipairs(S.auraSlots) do
         slot.icon:SetTexture(nil); S.drawFlag(slot.dot,nil)
