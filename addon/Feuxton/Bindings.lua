@@ -11,6 +11,12 @@ local M={entries={},reserved={},deliveries={},playerMappings={},nextSlot=200,rev
     keys=banks.spell,extendedKeys=banks.spellOverflow,itemKeys=banks.recovery,
     divineShieldCancelFamily="Feuxton Remove Divine Shield"}
 S.managedSpells=M
+local combatBlessingSlots={
+    ["paladin.blessingMight"]="Might",
+    ["paladin.blessingWisdom"]="Wisdom",
+    ["paladin.blessingKings"]="Kings",
+}
+local combatBlessingEntries={}
 local function bindingAction(key,overrides)
     return S.readableCall(GetBindingAction,key,overrides)
 end
@@ -86,6 +92,16 @@ function M.deliveryCode(class,family)
     if not S.bindingsValid then return 0 end
     local entry=M.delivery(class,family)
     return entry and S.compactBindingCode(entry.key) or 0
+end
+function M.combatBlessing(spec)
+    if not S.bindingsValid or M.deliveryClass~="PALADIN" or not spec or
+        S.readableCall(InCombatLockdown)~=true then return nil end
+    local slot=combatBlessingSlots[spec.key]
+    local entry=slot and combatBlessingEntries[slot]
+    if not entry or not entry.id or entry.name~=spec.name then return nil end
+    local player=entry.player
+    if player and player.id==entry.id and playerMappingCurrent(player) then return player end
+    if entry.key and M.auxiliaryCurrent(entry.family,entry.buttonName,entry.key) then return entry end
 end
 local function known(id)
     local value=S.readableCall(S.bookAPI.IsSpellKnown,id)
@@ -261,6 +277,84 @@ local function allocationOrder(candidates)
     for _,candidate in ipairs(ordinary) do ordered[#ordered+1]=candidate end
     return ordered
 end
+local function combatBlessingPlayer(entry)
+    for _,mapping in ipairs(M.playerMappings) do
+        if mapping.id==entry.id and mapping.kind=="macro candidate" then
+            -- A stock helpful button follows the live target at the instant
+            -- of the click. Only an explicit self-only macro can replace this
+            -- dedicated path, even when the sampled target is hostile.
+            local player={}
+            for key,value in pairs(mapping) do player[key]=value end
+            player.unit="player";player.playerDirectSelf=true
+            player.selfMacroSpell=entry.name;player.selfMacroTarget="explicit-self"
+            if playerMappingCurrent(player) then return player end
+        end
+    end
+end
+local function armCombatBlessing(entry,candidate)
+    local button=entry.button
+    if not button then
+        button=CreateFrame("Button",entry.buttonName,UIParent,"SecureActionButtonTemplate,SecureHandlerBaseTemplate")
+        entry.button=button
+        button:SetSize(1,1);button:SetPoint("TOPLEFT",UIParent,"TOPLEFT",-10000,10000);button:SetAlpha(0)
+        button:RegisterForClicks("AnyDown","AnyUp");button:SetAttribute("useOnKeyDown",true)
+        button:SetAttribute("checkselfcast",false);button:SetAttribute("checkfocuscast",false);button:SetAttribute("checkmouseovercast",false)
+        button:SetAttribute("unit","player")
+    end
+    if not entry.secure then
+        SecureHandlerWrapScript(button,"OnClick",button,[[
+            local allowed = self:GetAttribute("hh-combat-blessing") and SecureCmdOptionParse("[combat,@player,help,nodead]1;0") == "1"
+            self:SetAttribute("type",allowed and "spell" or nil)
+        ]])
+        entry.secure=true
+        local spec={buff=true,directSelf=true,abilityKey=candidate.abilityKey,name=candidate.name}
+        button:SetScript("PreClick",function(self,_,down)
+            local healing=ns.features.Healing
+            if healing and entry.key and M.auxiliaryCurrent(entry.family,entry.buttonName,entry.key) and
+                S.readableCall(InCombatLockdown)==true then healing.track(self,spec,down) end
+        end)
+    end
+    button:SetAttribute("spell",candidate.id)
+    button.hhSpellID=candidate.id
+    local key=M.claimAuxiliaryBinding(entry.family,entry.buttonName)
+    button:SetAttribute("hh-combat-blessing",key~=nil)
+    return key
+end
+local function refreshCombatBlessings(candidates,class)
+    -- A retired chord stays reserved to its original alias. Do not leave an
+    -- old secure rank armed after it disappears or a player binding takes over.
+    for _,entry in pairs(combatBlessingEntries) do
+        entry.id=nil;entry.key=nil;entry.player=nil
+        if entry.button then
+            entry.button:SetAttribute("hh-combat-blessing",false)
+            entry.button:SetAttribute("type",nil)
+        end
+    end
+    if class~="PALADIN" then return end
+    local catalog=ns.buffCatalog and ns.buffCatalog.byAbility
+    if not catalog then return end
+    for _,candidate in ipairs(candidates) do
+        local slot=combatBlessingSlots[candidate.abilityKey]
+        local effect=slot and catalog[candidate.abilityKey]
+        local exact=false
+        for _,id in ipairs(effect and effect.spellIDs or {}) do
+            if id==candidate.id then exact=true;break end
+        end
+        if exact then
+            local entry=combatBlessingEntries[slot]
+            if not entry then
+                entry={family="paladin.combatSelfBlessing."..slot,buttonName="FeuxtonCombatSelfBlessing"..slot,managed=true,unit="player"}
+                combatBlessingEntries[slot]=entry
+            end
+            entry.id=candidate.id;entry.name=candidate.name
+            entry.player=combatBlessingPlayer(entry)
+            if not entry.player and type(SecureHandlerWrapScript)=="function" then
+                local ok,key=pcall(armCombatBlessing,entry,candidate)
+                if ok then entry.key=key end
+            end
+        end
+    end
+end
 function M.refresh()
     if not M.available() or S.readableCall(InCombatLockdown)~=false or M.refreshing then return false end
     M.refreshing=true
@@ -390,6 +484,7 @@ function M.refresh()
         -- Never retain one invalidated by a preceding binding/macro event.
         for _,candidate in ipairs(candidates) do local family=class..":"..(candidate.managedName or candidate.name);M.deliveries[family]=selected[family] or M.entries[family] end
     end
+    refreshCombatBlessings(candidates,class)
     M.deliveryCandidates=candidates;M.deliveryClass=class
     M.refreshing=false
     return true
@@ -697,6 +792,9 @@ function S.discoverBindings()
         for _,candidate in ipairs(M.deliveryCandidates)do
             local family=class..":"..(candidate.managedName or candidate.name)
             M.deliveries[family]=selectPlayerMapping(candidate,M.playerMappings,class)or M.entries[family]
+        end
+        for _,entry in pairs(combatBlessingEntries) do
+            entry.player=class=="PALADIN" and entry.id and combatBlessingPlayer(entry) or nil
         end
         local tiles={};for _,tile in ipairs(S.tiles)do tiles[#tiles+1]=tile end;for _,tile in ipairs(ns.playerBuffSpecs or {})do tiles[#tiles+1]=tile end
         M.export(tiles);S.bindingsValid=true

@@ -12,6 +12,75 @@ function T.current(e)
  return not reason(e.key) and ns.state.compactBindingCode(e.key)>0
   and action(e.key,true)==e.action and (e.existing or action(e.key,false)=="")
 end
+local function targetButton(name,unit)
+ local button=CreateFrame("Button",name,UIParent,"SecureActionButtonTemplate")
+ button:SetSize(1,1);button:SetPoint("TOPLEFT",UIParent,"TOPLEFT",-10000,10000);button:SetAlpha(0)
+ button:RegisterForClicks("AnyDown","AnyUp");button:SetAttribute("useOnKeyDown",true)
+ button:SetAttribute("checkselfcast",false);button:SetAttribute("checkfocuscast",false);button:SetAttribute("checkmouseovercast",false)
+ button:SetAttribute("type","target");button:SetAttribute("unit",unit)
+ return button
+end
+local function assignManaged(e,restoreLast)
+ if restoreLast and type(SetOverrideBinding)~="function" then return end
+ for _,key in ipairs(ns.wire.managedKeys.recipient) do
+  if not T.reserved[key] and not ns.keyPolicy.managedReason(key) and action(key,false)=="" and action(key,true)=="" then
+   local ok
+   if restoreLast then ok=pcall(SetOverrideBinding,e.owner,false,key,e.action)
+   else ok=pcall(SetOverrideBindingClick,e.owner,false,key,e.name,"LeftButton") end
+   if ok and action(key,true)==e.action then T.reserved[key]=true;e.key=key;return end
+   -- A rejected stock action cannot be repaired by spending more keys.
+   if restoreLast then ClearOverrideBindings(e.owner);return end
+   T.reserved[key]=true
+  end
+ end
+end
+function T.raidHeld(unit,guid,now)
+ local e=T.raid
+ return e and e.unit==unit and e.identity==guid and e.pinUntil and now<e.pinUntil
+end
+local function disarmRaid(e)
+ if e.buttonUnit then e.button:SetAttribute("type",nil);e.buttonUnit=nil end
+end
+function T.raidSelector(unit,guid,now)
+ local S=ns.state
+ if not S.managedSpells.available() or S.readableCall(InCombatLockdown)~=false then return end
+ local e=T.raid
+ if not e then
+  local name="FeuxtonRecipientRaid"
+  e={name=name,action="CLICK "..name..":LeftButton",owner=CreateFrame("Frame",nil,UIParent),button=targetButton(name,"none")}
+  T.raid=e
+  e.button:SetAttribute("type",nil)
+  e.button:SetScript("PreClick",function(_,mouse,down)
+   if down==false or S.readableCall(InCombatLockdown)~=false then return end
+   local at=S.readableCall(GetTime)
+   local valid=T.current(e) and type(at)=="number" and e.activeUntil and at<=e.activeUntil and S.readableCall(IsInRaid)==true and
+    S.readableCall(UnitAffectingCombat,"player")==false and S.readableCall(UnitGUID,e.unit)==e.identity and
+    S.readableCall(UnitIsDeadOrGhost,e.unit)==false and S.readableCall(UnitIsConnected,e.unit)==true and
+    S.readableCall(UnitCanAssist,"player",e.unit)==true and S.readableCall(UnitAffectingCombat,e.unit)==false
+   if not valid then disarmRaid(e);return end
+   e.pinUntil=at+3
+  end)
+ end
+ if not T.current(e) and (not e.nextScan or now>=e.nextScan) then
+  e.nextScan=now+1
+  if not e.key then assignManaged(e,false)
+  elseif action(e.key,false)=="" and action(e.key,true)=="" and not ns.keyPolicy.managedReason(e.key) then
+   pcall(SetOverrideBindingClick,e.owner,false,e.key,e.name,"LeftButton")
+  end
+ end
+ if not T.current(e) then return end
+ if e.unit~=unit or e.identity~=guid then
+  -- Do not let a recently published chord select the next raid member.
+  disarmRaid(e)
+  if e.activeUntil and now<=e.activeUntil then return end
+  e.unit=unit;e.identity=guid;e.pinUntil=nil
+ end
+ if e.buttonUnit~=unit then
+  e.button:SetAttribute("unit",unit);e.button:SetAttribute("type","target");e.buttonUnit=unit
+ end
+ e.activeUntil=now+.75
+ return S.compactBindingCode(e.key)
+end
 function T.refresh()
  local S=ns.state
  if S.readableCall(InCombatLockdown)~=false or not S.managedSpells.available() then return end
@@ -47,25 +116,9 @@ function T.refresh()
     e.action=command
    elseif not e.button then
     e.name="FeuxtonRecipient"..i;e.action="CLICK "..e.name..":LeftButton"
-    e.button=CreateFrame("Button",e.name,UIParent,"SecureActionButtonTemplate")
-    e.button:SetSize(1,1);e.button:SetPoint("TOPLEFT",UIParent,"TOPLEFT",-10000,10000);e.button:SetAlpha(0)
-    e.button:RegisterForClicks("AnyDown","AnyUp");e.button:SetAttribute("useOnKeyDown",true)
-    e.button:SetAttribute("checkselfcast",false);e.button:SetAttribute("checkfocuscast",false);e.button:SetAttribute("checkmouseovercast",false)
-    e.button:SetAttribute("type","target");e.button:SetAttribute("unit",unit=="clear" and "none" or unit)
+    e.button=targetButton(e.name,unit=="clear" and "none" or unit)
    end
-   if not restoreLast or type(SetOverrideBinding)=="function" then
-    for _,key in ipairs(ns.wire.managedKeys.recipient) do
-     if not T.reserved[key] and not ns.keyPolicy.managedReason(key) and action(key,false)=="" and action(key,true)=="" then
-      local ok
-      if restoreLast then ok=pcall(SetOverrideBinding,e.owner,false,key,e.action)
-      else ok=pcall(SetOverrideBindingClick,e.owner,false,key,e.name,"LeftButton") end
-      if ok and action(key,true)==e.action then T.reserved[key]=true;e.key=key;break end
-      -- A rejected stock action cannot be repaired by spending more keys.
-      if restoreLast then ClearOverrideBindings(e.owner);break end
-      T.reserved[key]=true
-     end
-    end
-   end
+   assignManaged(e,restoreLast)
    T.entries[i]=e
   end
   signature[i]=T.current(e) and e.key..":"..e.action or ""

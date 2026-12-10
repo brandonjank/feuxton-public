@@ -1,9 +1,11 @@
--- Optional, bounded public OOC benefit pages. No gameplay commands or raw
+-- Optional, bounded public benefit pages. Only a complete Paladin self scan
+-- can produce a combat page. No gameplay commands or raw
 -- restricted values are retained; loss of this page never removes core data.
 local _,ns=...
 local B={cursor=0,identities={},urgentBurst=0}
 ns.features.BuffCoverage=B
 local units={"player","party1","party2","party3","party4","focus","target","mouseover"}
+local raidPage=9
 local function number(value,low,high)
  return not ns.state.isSecret(value) and type(value)=="number" and value==value and value~=math.huge and value~=-math.huge and value>=low and value<=high and value or nil
 end
@@ -102,17 +104,25 @@ local function familyMatch(auraID,name,wanted)
  if named and named.sourceKind=="class" and named.familyKey==wanted.familyKey then return true,nil end
  return false
 end
+local function combatSelf(F,G)
+ return F.classKey=="PALADIN" and G.player("combat").value==true
+end
 function B.scan(unit,guid,now)
  local F=ns.features.Healing;local G=ns.features.GroupContext;local S=ns.state
  local unknown={{},{},{}}
- if S.readableCall(InCombatLockdown)~=false or type(now)~="number" then return unknown,nil,{} end
+ local lockdown=S.readableCall(InCombatLockdown)
+ local combat=lockdown==true
+ if type(now)~="number" or lockdown~=false and (not combat or unit~="player" or not combatSelf(F,G)) then return unknown,nil,{} end
  local cached=F.cache[unit]
- if cached and cached.identity==guid and cached.buffEntries and now>=cached.at and now-cached.at<.25 then return cached.values,cached.at,cached.buffEntries end
+ if cached and cached.identity==guid and cached.session==S.setupSession and cached.combat==combat and cached.buffEntries and now>=cached.at and now-cached.at<.25 then
+  if cached.incomplete then return unknown,nil,{} end
+  return cached.values,cached.at,cached.buffEntries
+ end
  local definitions=specs();local result,values={},{{},{},{}};local protected,protectedUnknown=false,false
  for _,spec in ipairs(definitions)do result[spec.key]={}end
- local api=type(C_UnitAuras)=="table" and C_UnitAuras or {};local complete=false
+ local api=type(C_UnitAuras)=="table" and C_UnitAuras or {};local complete,unqualified=false,false
  if type(api.GetAuraDataByIndex)=="function" then
-  for index=1,80 do
+  for index=1,combat and 40 or 80 do
    local ok,aura=pcall(api.GetAuraDataByIndex,unit,index,"HELPFUL")
    if not ok or S.isSecret(aura)then break end
    if aura==nil then complete=true;break end
@@ -120,10 +130,12 @@ function B.scan(unit,guid,now)
    if name==""then break end
    local spell=G.field(aura,"spellId");local auraID=spell.status=="observed" and number(spell.value,1,2147483647)
    if auraID and auraID~=math.floor(auraID)then auraID=nil end
+   if combat and not auraID then break end
    local catalog=ns.buffCatalog;local exact=catalog and catalog.auraIndex and catalog.auraIndex[auraID];local named=nameIndex[name]
-   if exact and exact.protectedEffect then
+   if exact and exact.protectedEffect or combat and named and named.protectedEffect then
     local source=G.text(G.field(aura,"sourceUnit"),16);local owns=source~="" and G.read(UnitIsUnit,1,source,"player")or {}
-    if owns.status=="observed" and owns.value==true then protected=true elseif owns.status~="observed"then protectedUnknown=true end
+    if owns.status=="observed" and owns.value==true then protected=true
+    elseif owns.status~="observed" or combat and owns.value~=false then protectedUnknown=true end
    end
    for i,spec in ipairs(definitions)do
     local definition=family(spec);local matches,known=false,nil
@@ -136,6 +148,7 @@ function B.scan(unit,guid,now)
      local row=result[spec.key];row.present=observed(true)
      local source=G.text(G.field(aura,"sourceUnit"),16);local owns=source~="" and G.read(UnitIsUnit,1,source,"player") or {}
      local mine;if owns.status=="observed"then mine=owns.value end
+     if combat and (not known or mine~=true and mine~=false) then unqualified=true end
      local ordinary=not known or known.sourceKind~="camp"
      if ordinary then
       local legacy=values[i];legacy.present=observed(true)
@@ -153,6 +166,12 @@ function B.scan(unit,guid,now)
    end
   end
  end
+ if combat and (not complete or protectedUnknown or unqualified) then
+  -- The roster and optional page may ask for this same sample in one update.
+  -- Remember only that the scan failed, never a partial or restricted value.
+  F.cache[unit]={identity=guid,session=S.setupSession,combat=true,at=now,buffEntries={},incomplete=true}
+  return unknown,nil,{}
+ end
  for i,spec in ipairs(definitions)do
   local row=result[spec.key]
   if complete and not row.present then row.present=observed(false)end
@@ -165,7 +184,7 @@ function B.scan(unit,guid,now)
    elseif complete and not legacy.unknownOwner and(legacy.own or legacy.other)then legacy.own=legacy.own or observed(false);legacy.other=legacy.other or observed(false)end
   end
  end
- F.cache[unit]={identity=guid,at=now,values=values,buffEntries=result,slotProtected=protected and observed(true)or complete and not protectedUnknown and observed(false)or {}};return values,now,result
+ F.cache[unit]={identity=guid,session=S.setupSession,combat=combat,at=now,values=values,buffEntries=result,slotProtected=protected and observed(true)or complete and not protectedUnknown and observed(false)or {}};return values,now,result
 end
 local function choose()
  local F=ns.features.Healing
@@ -182,18 +201,63 @@ local function choose()
  local maximum=F.druid and 6 or 8
  for unused=1,maximum do B.cursor=B.cursor%maximum+1;local guid=identity(units[B.cursor]);if guid~=""then return B.cursor,guid end end
 end
+local function raidRecipient(unit)
+ local G=ns.features.GroupContext
+ if G.read(UnitIsUnit,1,unit,"player").value~=false then return end
+ local combat=G.read(UnitAffectingCombat,1,unit)
+ if G.code(combat)~=1 then return end
+ local guid=identity(unit)
+ if guid~="" then return guid end
+end
+local function chooseRaid(now,advance)
+ local G=ns.features.GroupContext;local T=ns.features.RecipientTargeting
+ local count=number(G.read(GetNumGroupMembers,1).value,1,40)
+ if not count or count~=math.floor(count) then B.raid=nil;return end
+ local previous=B.raid
+ if previous and previous.index<=count and now>=previous.at and now-previous.at<4 and raidRecipient(previous.unit)==previous.guid then
+  local selected=G.text(G.read(UnitGUID,1,"target"),40)==previous.guid
+  local held=T.raidHeld(previous.unit,previous.guid,now)
+  -- Keep the same ticket through selection, spell confirmation and restore.
+  -- Manual retargets or an expired hold let the other raid members progress.
+  if not previous.selected or selected then
+   previous.selected=selected
+   if held or selected then return previous,true end
+   if now-previous.at<1.2 then return advance and previous or nil end
+  end
+ end
+ B.raid=nil
+ if not advance then return end
+ for unused=1,math.min(4,count) do
+  B.raidCursor=(B.raidCursor or 0)%count+1
+  local unit="raid"..B.raidCursor
+  local guid=raidRecipient(unit)
+  if guid then B.raid={unit=unit,guid=guid,index=B.raidCursor,at=now};return B.raid end
+ end
+end
 function B.packet(now,tick)
  B.invalidateNativeCosts()
  local S=ns.state;local G=ns.features.GroupContext;local F=ns.features.Healing
- local definitions=specs();if #definitions==0 or S.readableCall(InCombatLockdown)~=false then return nil end
+ local definitions=specs();local lockdown=S.readableCall(InCombatLockdown);local combat=lockdown==true
+ if #definitions==0 or lockdown~=false and (not combat or not combatSelf(F,G)) then return nil end
  B.initialize()
- B.pages=(B.pages or 0)+1
- local urgent=false
- if not F.druid then for i=7,8 do local guid=identity(units[i]);if guid~=""and guid~=B.identities[i]then urgent=true;break end end end
- local C=ns.features.BuffCoordination
- if not urgent and B.pages%4==0 and C and type(C.packet)=="function"then local peer=C.packet(now,tick);if peer then return peer end end
- local index,guid=choose();if not index then return nil end
- local unit=units[index];local values,at,coverage=B.scan(unit,guid,now)
+ local index,guid,unit,raid,held
+ if combat then
+  B.raid=nil
+  index,unit=1,"player";guid=identity(unit)
+  if guid=="" then return nil end
+ else
+  B.pages=(B.pages or 0)+1
+  local urgent=false
+  if not F.druid then for i=7,8 do local candidate=identity(units[i]);if candidate~=""and candidate~=B.identities[i]then urgent=true;break end end end
+  if F.classKey=="PALADIN" and S.readableCall(IsInRaid)==true and G.read(UnitAffectingCombat,1,"player").value==false then
+   raid,held=chooseRaid(now,not urgent and B.pages%2==0)
+  else B.raid=nil end
+  local C=ns.features.BuffCoordination
+  if not held and not urgent and B.pages%4==0 and C and type(C.packet)=="function"then local peer=C.packet(now,tick);if peer then return peer end end
+  if raid then index,guid,unit=raidPage,raid.guid,raid.unit
+  else index,guid=choose();if not index then return nil end;unit=units[index] end
+ end
+ local _,at,coverage=B.scan(unit,guid,now)
  if not at or now<at or now-at>1 then return nil end
  local roster=S.transportPackets[ns.wire.ids.rosterFirst];if not roster then return nil end
  local rosterTick=0;for i=0,3 do rosterTick=rosterTick+roster.packet:byte(9+i)*256^i end
@@ -206,11 +270,20 @@ function B.packet(now,tick)
  end
  local level=G.read(UnitLevel,1,unit);level=level.status=="observed" and number(level.value,1,100) or 255
  if level~=math.floor(level)then level=255 end
- local packet=ns.wire.schemas.buffCoverage..S.bytes(S.setupSession,4)..S.bytes(tick,4)..S.bytes(index-1,1)..S.bytes(rosterTick,4)..S.bytes(F.revision,4)..S.bytes(level,1)..S.bytes(math.floor((now-at)*1000),2)..S.bytes(G.code(F.cache[unit]and F.cache[unit].slotProtected),1)..S.bytes(#guid,1)..guid..S.bytes(#definitions,1)
- local costReadings={}
+ local protection=G.code(F.cache[unit]and F.cache[unit].slotProtected)+(combat and 4 or 0)
+ local packet=ns.wire.schemas.buffCoverage..S.bytes(S.setupSession,4)..S.bytes(tick,4)..S.bytes(index-1,1)..S.bytes(rosterTick,4)..S.bytes(F.revision,4)..S.bytes(level,1)..S.bytes(math.floor((now-at)*1000),2)..S.bytes(protection,1)..S.bytes(#guid,1)..guid..S.bytes(#definitions,1)
+ local costReadings={};local raidRange=false;local combatKeys={}
+ local managed=S.managedSpells
  for i,spec in ipairs(definitions)do
-  local sample=F.spell(spec,unit);local delivery=F.delivery(spec);local id=delivery and delivery.id or 0
+  local sample=F.spell(spec,unit)
+  local entry=combat and F.receiptsAvailable and managed and managed.combatBlessing and managed.combatBlessing(spec)
+  local delivery=entry or F.delivery(spec);local id=delivery and delivery.id or 0
   costReadings[i]={id=id,learned=id>0 and sample.id==id and sample.learned.value==true}
+  if combat then
+   local code=entry and costReadings[i].learned and S.compactBindingCode(entry.key) or 0
+   combatKeys[i]=S.bytes(code>0 and code<=2047 and code+(entry.playerOwned==true and 32768 or 0) or 0,2)
+  end
+  if raid and costReadings[i].learned and sample.range.value~=false then raidRange=true end
   local flags=0
   for n,v in ipairs({sample.learned,sample.usable,sample.mana,sample.ready,sample.range})do flags=flags+G.code(v)*4^(n-1)end
   flags=flags+S.spellUseCode(spec.key)*1024
@@ -226,7 +299,16 @@ function B.packet(now,tick)
   local slot=F.druid and spec.deliverySlot or i==3 and 3 or i-1
   packet=packet..S.bytes(slot,1)..S.bytes(id,4)..S.bytes(flags,2)..S.bytes(aura.auraID or aura.relatedID or 0,4)..S.bytes(cover,1)..S.bytes(aura.remainingSeconds or 65535,2)
  end
- packet=packet..S.bytes(S.adler32(packet),4);assert(#packet<=113,"Optional buff page capacity")
+ if raid then
+  if not held and not raidRange then B.raid=nil;return end
+  if raidRecipient(unit)~=guid then return end
+  local selector=ns.features.RecipientTargeting.raidSelector(unit,guid,now)
+  if not selector or selector==0 then return end
+  packet=packet..S.bytes(raid.index,1)..S.bytes(selector,2)..S.bytes(1,1)
+ elseif combat then
+  packet=packet..table.concat(combatKeys)
+ end
+ packet=packet..S.bytes(S.adler32(packet),4);assert(#packet<=(combat and 119 or raid and 117 or 113),"Optional buff page capacity")
  renderNativeCosts(packet,costReadings)
  return packet
 end

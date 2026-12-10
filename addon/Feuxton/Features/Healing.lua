@@ -103,8 +103,8 @@ local function blessing(name)
 end
 function F.scan(unit,identity,now)
     local G=ns.features.GroupContext;local S=ns.state
-    if S.readableCall(InCombatLockdown)~=false then return {{},{},{}} end
     if ns.features.BuffCoverage then return ns.features.BuffCoverage.scan(unit,identity,now) end
+    if S.readableCall(InCombatLockdown)~=false then return {{},{},{}} end
     local cached=F.cache[unit]
     if cached and cached.identity==identity and now-cached.at>=0 and now-cached.at<.25 then return cached.values,cached.at end
     local values={{},{},{}};local complete=false

@@ -58,7 +58,11 @@ local function checkedStockMode(slots)
 end
 
 function H.observePetStance()
-    if S.readableCall(UnitExists,"pet")~=true then return end
+    local exists=S.readableCall(UnitExists,"pet")
+    if exists~=true then
+        if exists~=false and passiveHeld then return nil,nil,true end
+        return
+    end
     local identity=S.readableCall(UnitGUID,"pet")
     if type(identity)=="string" and identity~="" then
         if petIdentity and identity~=petIdentity then passiveHeld=false end
@@ -73,7 +77,7 @@ function H.observePetStance()
             elseif token==true and petModes[name] then
                 local mode=petModes[name]
                 local flag=activeFlag(active)
-                if mode==4 and flag==true then passiveHeld=true;return nil,4 end
+                if mode==4 and flag==true then passiveHeld=true;return nil,4,true end
                 if slots[mode] then ambiguous=true end
                 slots[mode]=slot
                 states[mode]=flag
@@ -83,25 +87,29 @@ function H.observePetStance()
     end
     local mode=activeMode(states,uncertain or ambiguous)
     if not mode and not ambiguous and slots[4] then mode=checkedStockMode(slots) end
-    if mode==4 then passiveHeld=true;return nil,4 end
+    if mode==4 then passiveHeld=true;return nil,4,true end
     if mode then passiveHeld=false;return mode,mode end
-    if not passiveHeld then return 0 end
+    if passiveHeld then return nil,nil,true end
+    return 0
 end
 
-function H.petAttackPacket(tick,mode)
-    if S.readableCall(UnitExists,"target")~=true or S.readableCall(UnitCanAttack,"player","target")~=true
-        or S.readableCall(UnitIsDeadOrGhost,"target")~=false then return end
-    local speed=S.readableCall(GetUnitSpeed,"target")
+function H.petAttackPacket(tick,mode,passive)
+    local target=S.readableCall(UnitExists,"target")==true and S.readableCall(UnitCanAttack,"player","target")==true
+        and S.readableCall(UnitIsDeadOrGhost,"target")==false
+    if not target and not passive then return end
+    local speed=target and S.readableCall(GetUnitSpeed,"target")
     local moving=0
     if type(speed)=="number" and speed>=0 and speed<math.huge then moving=speed>0 and 2 or 1 end
     local binding=0
-    if mode~=nil and S.bindingsValid and S.readableCall(UnitIsDeadOrGhost,"pet")==false
+    if target and not passive and mode~=nil and S.bindingsValid and S.readableCall(UnitIsDeadOrGhost,"pet")==false
         and S.readableCall(UnitIsUnit,"pettarget","target")~=true then
         local entry=S.managedSpells.delivery("HUNTER",petCommandName)
         binding=entry and entry.petCommand and entry.id==0 and S.compactBindingCode(entry.key) or 0
     end
-    if binding==0 and moving==0 then return end
-    local flags=(binding~=0 and mode or 0)+moving*4
+    if binding==0 and moving==0 and not passive then return end
+    -- Carry a retained hold independently of selected-target motion or a key.
+    -- The activity dots still report only the currently observed raw stance.
+    local flags=(binding~=0 and mode or 0)+moving*4+(passive and 16 or 0)
     local body=ns.wire.schemas.hunterPetAttack..S.bytes(S.setupSession,4)..S.bytes(tick,4)..S.bytes(S.auraGeneration,1)
         ..S.bytes(flags,1)..S.bytes(binding,2)
     return body..S.bytes(S.adler32(body),4)
