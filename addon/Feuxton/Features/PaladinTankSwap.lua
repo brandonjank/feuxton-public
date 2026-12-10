@@ -9,6 +9,7 @@ local request,requestSequence
 local episodes,episodeCount,episodeSequence={},0,0
 local requestLifetime=8
 local maxUInt32=4294967295
+local raidTankUnits
 
 local function read(fn,...)
     return S.readableCall(fn,...)
@@ -112,15 +113,47 @@ function T.command(message)
     return true
 end
 
+local function assignedTank(unit)
+    return read(UnitGroupRolesAssigned,unit)=="TANK" or read(GetPartyAssignment,"MAINTANK",unit)==true
+end
+
+local function anotherTankHasSecureThreat()
+    if not raidTankUnits then
+        local count=read(GetNumGroupMembers)
+        if not integer(count,1,40) then return false end
+        raidTankUnits={}
+        for index=1,count do
+            local unit="raid"..index
+            if assignedTank(unit) then raidTankUnits[#raidTankUnits+1]=unit end
+        end
+    end
+    local found=false
+    for _,unit in ipairs(raidTankUnits) do
+        if read(UnitExists,unit)==true and read(UnitIsUnit,unit,"player")==false and read(UnitIsDeadOrGhost,unit)==false and
+                assignedTank(unit) and read(UnitThreatSituation,unit,"target")==3 then
+            if found then return false end
+            found=true
+        end
+    end
+    return found
+end
+
 local events=CreateFrame("Frame")
 events:RegisterEvent("PLAYER_TARGET_CHANGED")
 events:RegisterEvent("PLAYER_ENTERING_WORLD")
 events:RegisterEvent("PLAYER_LEAVING_WORLD")
 events:RegisterEvent("PLAYER_DEAD")
+events:RegisterEvent("GROUP_ROSTER_UPDATE")
+pcall(events.RegisterEvent,events,"PLAYER_ROLES_ASSIGNED")
 events:SetScript("OnEvent",function(_,event)
+    if event=="GROUP_ROSTER_UPDATE" or event=="PLAYER_ROLES_ASSIGNED" then
+        raidTankUnits=nil
+        return
+    end
     request=nil
     if event=="PLAYER_ENTERING_WORLD" or event=="PLAYER_LEAVING_WORLD" then
         episodes,episodeCount={},0
+        raidTankUnits=nil
     end
 end)
 
@@ -200,6 +233,11 @@ function T.packet(now,tick)
         owner,holder=victim()
         local status=read(UnitThreatSituation,"player","target")
         if integer(status,0,3) then threat=status end
+        if owner==0 and threat<=1 and anotherTankHasSecureThreat() then
+            -- Enough for the non-taunting seal. A swap-rule episode still
+            -- requires an exact, readable targettarget holder below.
+            owner=2
+        end
         local enemy=holder and unitGUID("target")
         local rule=selectedRule(enemy)
         local holderGUID=rule and unitGUID(holder)

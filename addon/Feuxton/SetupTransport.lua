@@ -606,12 +606,36 @@ local function setupFieldHeader(value)
     local checksum=S.adler32(value)
     return string.format("%04x%04x%04x",#value,math.floor(checksum/65536),checksum%65536)
 end
+local paladinTalentIdentity
+local function talentGroupConfig(group)
+    if group and type(C_SpecializationInfo)=="table" then
+        return S.setupNumber(S.readableCall(C_SpecializationInfo.GetCombatConfigIDForSpecGroup,group))
+    end
+end
+local function talentPlayerGuid()
+    local guid=S.setupString(S.readableCall(UnitGUID,"player"))
+    return guid and guid~="" and guid or nil
+end
+local function paladinTalentIdentityMatches()
+    local previous=paladinTalentIdentity
+    local equipment=ns.features.Equipment
+    if not previous or not equipment or talentPlayerGuid()~=previous.guid then return false end
+    local group=equipment.activeTalentGroup()
+    return group==previous.group and talentGroupConfig(group)==previous.config
+end
+local function invalidatePaladinTalentMode()
+    if S.paladinTalentModeKnown then S.paladinProtectionPending=true end
+    S.paladinProtectionActive=false
+    S.paladinRetributionActive=false
+    paladinTalentIdentity=nil
+end
 function S.collectSetup(performance,lead)
     local group=ns.features.GroupContext
     local class=S.setupString(group.player("class").value)
     local equipment=class and ns.spellCatalog and ns.spellCatalog[class] and ns.features.Equipment
     local equipmentGroup=equipment and equipment.activeTalentGroup()
     local equipmentConfigMatches=false
+    local confirmedTalentConfig
     local className=S.setupString(group.player("className").value)
     local level=S.setupNumber(group.player("level").value)
     local specIndex=S.setupNumber(S.readableCall(GetSpecialization))
@@ -735,17 +759,17 @@ function S.collectSetup(performance,lead)
         end
     elseif type(C_ClassTalents)=="table" and type(C_Traits)=="table" then
         local configID=S.setupNumber(S.readableCall(C_ClassTalents.GetActiveConfigID))
-        local groupConfig=equipmentGroup and type(C_SpecializationInfo)=="table"
-            and S.setupNumber(S.readableCall(C_SpecializationInfo.GetCombatConfigIDForSpecGroup,equipmentGroup))
+        local groupConfig=talentGroupConfig(equipmentGroup)
         -- The generic active config can briefly lag the selected talent
         -- group. For this transition, read the confirmed group's config.
         local transition=equipment and equipment.transition
         if transition and transition.group==equipmentGroup and groupConfig and groupConfig>0 then configID=groupConfig end
         if not configID and type(C_SpecializationInfo)=="table" then
             local group=equipmentGroup or S.setupNumber(S.readableCall(C_SpecializationInfo.GetActiveSpecGroup))
-            configID=groupConfig or group and S.setupNumber(S.readableCall(C_SpecializationInfo.GetCombatConfigIDForSpecGroup,group))
+            configID=groupConfig or talentGroupConfig(group)
         end
         equipmentConfigMatches=groupConfig and groupConfig>0 and groupConfig==configID or false
+        if equipmentConfigMatches then confirmedTalentConfig=configID end
         local config=configID and S.readableCall(C_Traits.GetConfigInfo,configID) or nil
         local treeIDs=S.safeField(config,"treeIDs")
         if type(treeIDs)=="table" and not S.isSecret(treeIDs) then
@@ -832,17 +856,16 @@ function S.collectSetup(performance,lead)
     S.setupTalentsAvailable=talentAvailable
     -- Publish only committed, complete totals. The fast Paladin frame can
     -- follow a spec swap before the multi-page spellbook transfer finishes.
-    S.paladinProtectionActive=false
-    S.paladinRetributionActive=false
-    S.paladinProtectionPending=false
-    S.paladinTalentModeKnown=false
-    if class=="PALADIN" and talentAvailable and #trees==3 then
-        local holy,protection,ret=unpack(S.setupTalentPoints,1,3)
-        if holy and protection and ret then
-            S.paladinTalentModeKnown=true
-            S.paladinProtectionActive=protection>holy and protection>ret
-            S.paladinRetributionActive=ret>holy and ret>protection
-        end
+    local holy,protection,ret=unpack(S.setupTalentPoints,1,3)
+    if class=="PALADIN" and talentAvailable and #trees==3 and holy and protection and ret then
+        S.paladinTalentModeKnown=true
+        S.paladinProtectionPending=false
+        S.paladinProtectionActive=protection>holy and protection>ret
+        S.paladinRetributionActive=ret>holy and ret>protection
+        local guid=confirmedTalentConfig and equipment.activeTalentGroup()==equipmentGroup and talentPlayerGuid()
+        paladinTalentIdentity=guid and {guid=guid,group=equipmentGroup,config=confirmedTalentConfig} or nil
+    else
+        invalidatePaladinTalentMode()
     end
     -- Forever's specialization API may return the localized class name. The
     -- committed branch totals identify the build without any class-name map.
@@ -983,13 +1006,17 @@ S.setupEvents=CreateFrame("Frame")
 for _,event in ipairs({"PLAYER_LOGIN","PLAYER_ENTERING_WORLD","PLAYER_LEVEL_UP","ZONE_CHANGED","ZONE_CHANGED_INDOORS","ZONE_CHANGED_NEW_AREA","REALM_LIST_UPDATED","SPELLS_CHANGED","UPDATE_BINDINGS","UPDATE_MACROS","ACTIONBAR_SLOT_CHANGED","ACTIONBAR_PAGE_CHANGED","PLAYER_TALENT_UPDATE","TRAIT_CONFIG_UPDATED","ACTIVE_TALENT_GROUP_CHANGED","PLAYER_REGEN_ENABLED","PET_BAR_UPDATE","PET_BAR_UPDATE_USABLE","UNIT_PET","PLAYER_EQUIPMENT_CHANGED","SPELL_POWER_CHANGED","UNIT_STATS","UNIT_AURA","UNIT_SPELL_HASTE"}) do
     pcall(S.setupEvents.RegisterEvent,S.setupEvents,event)
 end
-S.setupEvents:SetScript("OnEvent",function(_,event,unit)
+S.setupEvents:SetScript("OnEvent",function(_,event,unit,reloadingUi)
     local equipment=ns.features.Equipment
     if event=="ACTIVE_TALENT_GROUP_CHANGED" and equipment then equipment.talentGroupChanged() end
-    if event=="ACTIVE_TALENT_GROUP_CHANGED" or event=="PLAYER_TALENT_UPDATE" or event=="TRAIT_CONFIG_UPDATED" or event=="PLAYER_ENTERING_WORLD" then
-        if S.paladinTalentModeKnown then S.paladinProtectionPending=true end
-        S.paladinProtectionActive=false
-        S.paladinRetributionActive=false
+    if event=="ACTIVE_TALENT_GROUP_CHANGED" or event=="PLAYER_TALENT_UPDATE" or event=="TRAIT_CONFIG_UPDATED" then
+        invalidatePaladinTalentMode()
+    elseif event=="PLAYER_ENTERING_WORLD" then
+        -- Combat can start before setup can scan again. Keep the proven mode
+        -- across ordinary zoning only for the same player and talent config.
+        if S.isSecret(unit) or S.isSecret(reloadingUi) or unit~=false or reloadingUi~=false or not paladinTalentIdentityMatches() then
+            invalidatePaladinTalentMode()
+        end
     end
     if event=="UNIT_STATS" or event=="UNIT_AURA" or event=="UNIT_SPELL_HASTE" then
         if S.isSecret(unit) or unit~="player" then return end
