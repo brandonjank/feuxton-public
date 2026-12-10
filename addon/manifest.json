@@ -1,9 +1,9 @@
 {
     "schemaVersion":  1,
-    "addonVersion":  "1.176.0",
+    "addonVersion":  "1.176.1",
     "interfaceVersion":  16001,
     "contract":  "feuxton-dense-v94",
-    "sourceRevision":  "2cfdd9e12ce38ee52aecb57413d1d2962f5be3f0",
+    "sourceRevision":  "012212ef69575bc1d1ad8182b2b9b9cd9180aad7",
     "files":  [
                   {
                       "path":  "Activity.lua",
@@ -157,8 +157,8 @@
                   },
                   {
                       "path":  "Features/PaladinTankSwap.lua",
-                      "sha256":  "41B77806955AA04A27392362297AC513D9FD021B1A2041675CF83A6700E99A3A",
-                      "size":  9414
+                      "sha256":  "85E4124511B80D434669772A5AA5C1EF2C3B55F31B1303CA879D8174C0D69D02",
+                      "size":  10830
                   },
                   {
                       "path":  "Features/PetSupport.lua",
@@ -212,12 +212,12 @@
                   },
                   {
                       "path":  "Feuxton.lua",
-                      "sha256":  "FBD180C2BDECFC44FC67DD125EAAEAA74EF94718DF9B2DE3F17E6EF5A568F27F",
+                      "sha256":  "66A7B038A9C7FE931A8C79F82481B01D2E98A5F79D66F2D3FCEB61CE4D551CD9",
                       "size":  6298
                   },
                   {
                       "path":  "Feuxton.toc",
-                      "sha256":  "4C0C1AC3A9ED7E308560C3FA9113E7131309BF51C68CAC17D1C58285E690FB37",
+                      "sha256":  "5AAA8B8D2E996CE39CBDE6DA8FBFDB07B0DB91A08B1322861094ADBC0B105A3E",
                       "size":  1413
                   },
                   {
@@ -267,8 +267,8 @@
                   },
                   {
                       "path":  "SetupTransport.lua",
-                      "sha256":  "67B12CC2BD3C1A16C526FF9865FA9CBAFC1BA57D993623DDD554EFC00889F66C",
-                      "size":  62227
+                      "sha256":  "7A777F41B470351EE6713209C874F26EB69BB5EBB3D2D34F7CD0E427E3275A14",
+                      "size":  63495
                   },
                   {
                       "path":  "SpellCatalog.lua",
