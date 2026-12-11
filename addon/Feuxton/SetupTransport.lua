@@ -380,11 +380,13 @@ function S.denseStatePacket(now,tick)
         stanceRead,petStance,observedMode,passiveHold,nativeStance=pcall(hunter.observePetStance)
         if S.paintHunterPetStance then S.paintHunterPetStance(stanceRead and observedMode or nil,stanceRead and nativeStance or nil) end
     end
-    if stanceRead~=nil and count<limit and liveBytes+courtesyBudget+setupBudget+hunter.petAttackPackedSize<=2304 then
-        local ok,page=pcall(hunter.petAttackPacket,tick,stanceRead and petStance or nil,stanceRead and observedMode or nil,stanceRead and passiveHold or nil)
+    local petBudget=2304-liveBytes-courtesyBudget-setupBudget
+    if stanceRead~=nil and count<limit and petBudget>=hunter.petAttackPackedSize then
+        local ok,page=pcall(hunter.petAttackPacket,tick,stanceRead and petStance or nil,stanceRead and observedMode or nil,stanceRead and passiveHold or nil,
+            petBudget>=hunter.petFollowPackedSize)
         if ok and page then
             local chunk=sourceChunk(source.hunterPetAttack,0,packedSource(source.hunterPetAttack,page,classID))
-            if #chunk==hunter.petAttackPackedSize then
+            if #chunk<=petBudget and (#chunk==hunter.petAttackPackedSize or #chunk==hunter.petFollowPackedSize) then
                 chunks[#chunks+1]=chunk;count=count+1;liveBytes=liveBytes+#chunk;optionalSlotLimit=limit
             end
         end
@@ -451,11 +453,12 @@ function S.denseStatePacket(now,tick)
     end
     -- Confirm Feign Death and sample the hover after gameplay, social and
     -- setup capacity has been reserved. Both use the Hunter core wrapper.
+    local nativeFeign=false
     if coreIndex and hunter and hunter.mouseoverStingPacket and source.hunterMouseoverSting
         and wire.sourceSchema(classID,source.hunterMouseoverSting) then
         local remaining=2304-liveBytes
         local codes=hunter.mouseoverStingStatus
-        local feigning=hunter.feignDeath()
+        local feigning,restrictedFeign=hunter.feignDeath()
         local status
         if feigning==true then status=wire.hunterFeignDeath.active
         else
@@ -472,7 +475,11 @@ function S.denseStatePacket(now,tick)
                     status=codes.packed
                 end
             end
-            if feigning==nil then status=wire.hunterFeignDeath.unknown
+            if feigning==nil then
+                -- The wrapper only advertises a successful render. The native
+                -- witness is authenticated separately against this envelope.
+                nativeFeign=hunter.paintRestrictedFeignDeath(restrictedFeign)
+                status=nativeFeign and wire.hunterFeignDeath.native or wire.hunterFeignDeath.unknown
             elseif not ok or not status or status==codes.packed and not page then status=codes.producerError end
         end
         -- Only the high age nibble changes. The checksum and native stamp of
@@ -516,7 +523,7 @@ function S.denseStatePacket(now,tick)
     local payload=table.concat(chunks)
     local packet=ns.wire.schemas.dense..S.bytes(S.setupSession,4)..S.bytes(tick,4)..S.bytes(classID,1)..S.bytes(S.updateRateMs,2)..S.bytes(S.auraGeneration,1)..S.bytes(count,1)..S.bytes(#payload,2)..payload
     packet=packet..S.bytes(S.adler32(packet),4);assert(#packet<=2304,"dense packet capacity exceeded: "..#packet)
-    return packet
+    return packet,nativeFeign
 end
 function S.refreshTransportPacketState(now)
     if S.packetUpdateActive then return end

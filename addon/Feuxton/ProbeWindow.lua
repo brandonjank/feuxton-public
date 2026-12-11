@@ -73,6 +73,9 @@ function ns.initializeDenseBridge()
         for i,p in ipairs(bridge.coreStamp) do point(p,profile.coreStamp+(i-1)*6,18) end
         point(S.denseTargetStamp,profile.targetStamp,18)
         for i,p in ipairs(bridge.guideStamp) do point(p,(profile.guideStamp or 156)+(i-1)*6,18) end
+        if profile.narrowHunter and not bridge.hunterFeignStamp then
+            bridge.hunterFeignStamp={stampPatch(S.hud,34,26),stampPatch(S.hud,40,26)}
+        end
         local columns=profile.rosterColumns or 2
         for i,cells in ipairs(bridge.rosterStamps) do
             local x=(profile.rosterX or 408)+((i-1)%columns)*(profile.rosterPitch or 132)
@@ -106,8 +109,17 @@ function ns.initializeDenseBridge()
     local profileSignals=S.profileFunction(publishSignals,"native timing footer (FHS3)")
     function bridge.publishState(now)
         bridge.tick=(bridge.tick+1)%4294967296
-        local packet=S.denseStatePacket(now,bridge.tick);bridge.lastStatePacket=packet
+        local feignStamp=bridge.hunterFeignStamp
+        if feignStamp and bridge.hunterFeignPublished then
+            stamp(feignStamp,nil)
+            bridge.hunterFeignPublished=false
+        end
+        local packet,nativeFeign=S.denseStatePacket(now,bridge.tick);bridge.lastStatePacket=packet
         bridge.paint(bridge.stateCells,packet,24);bridge.errors.state=nil
+        if feignStamp and nativeFeign then
+            stamp(feignStamp,packet)
+            bridge.hunterFeignPublished=true
+        end
         -- Numeric native fields are an independently stamped extension of this
         -- exact completed envelope. A footer failure cannot blank HHD3.
         local profiling=S.performance.enabled
@@ -124,6 +136,11 @@ function ns.initializeDenseBridge()
         bridge.enabled=enabled;S.denseBridgeActive=enabled
         for _,cells in ipairs({bridge.coreStamp,unpack(bridge.rosterStamps)}) do for _,p in ipairs(cells) do if enabled then p:Show() else p:Hide() end end end
         for _,p in ipairs(bridge.guideStamp) do if enabled and bridge.profile and bridge.profile.guideStamp then p:Show() else p:Hide() end end
+        if bridge.hunterFeignStamp then
+            stamp(bridge.hunterFeignStamp,nil)
+            bridge.hunterFeignPublished=false
+            for _,p in ipairs(bridge.hunterFeignStamp) do if enabled and bridge.profile.narrowHunter then p:Show() else p:Hide() end end
+        end
         if enabled then frame:Show();S.denseTargetStamp:Show();S.refreshFlags();S.renderSetupPage();S.refreshTransportPacketState()
         else
             frame:Hide();S.denseTargetStamp:Hide()

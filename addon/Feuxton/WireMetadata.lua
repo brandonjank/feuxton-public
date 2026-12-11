@@ -1,6 +1,6 @@
 -- Generated from shared/wire-metadata.json.
 local _, ns = ...
-ns.contractRevision = 98
+ns.contractRevision = 99
 local ids = { rosterFirst = 16, rosterLast = 21,
     core = 1,
     guide = 2,
@@ -134,7 +134,7 @@ local managedKeys = {
     recipient = { "SHIFT-7", "SHIFT-8", "SHIFT-9", "SHIFT-0", "CTRL-J", "CTRL-K", "CTRL-N", "CTRL-U", "CTRL-B", "CTRL-F", "CTRL-H", "CTRL-I", "CTRL-L", "CTRL-M", "CTRL-O", "CTRL-P", "CTRL-R", "CTRL-T", "CTRL-Y", "CTRL-Z" },
     rest = { "SHIFT-F1", "SHIFT-F2", "SHIFT-F3", "SHIFT-F4", "SHIFT-F5", "SHIFT-F6", "SHIFT-F7", "SHIFT-F8", "SHIFT-F9", "SHIFT-F11", "SHIFT-F12", "CTRL-F1", "CTRL-F2", "CTRL-F3", "CTRL-F5", "CTRL-F6", "CTRL-F7", "CTRL-F8", "CTRL-F9", "CTRL-F10", "CTRL-F11" },
 }
-local hunterFeignDeath = { active = 13, unknown = 14 }
+local hunterFeignDeath = { active = 13, unknown = 14, native = 15 }
 ns.wire = { ids = ids, schemas = schemas, managedKeys = managedKeys, hunterFeignDeath = hunterFeignDeath, sourceSchema = sourceSchema, previewByClass = {
     [1] = ids.guide,
     [7] = ids.paladinPreview,

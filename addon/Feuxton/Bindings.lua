@@ -254,7 +254,7 @@ local function freeManagedKey(pool)
     end
 end
 local function fallbackKeys(candidate)
-    return candidate.itemID~=nil or candidate.stopCasting or candidate.cancelForm or candidate.cancelFury or candidate.cancelAura or candidate.skull or candidate.petCommand
+    return candidate.itemID~=nil or candidate.stopCasting or candidate.cancelForm or candidate.cancelFury or candidate.cancelAura or candidate.skull or candidate.petCommand or candidate.petFollow
 end
 local paladinSelfSeals={
     ["paladin.sealCommand"]=true,["paladin.sealRighteousness"]=true,
@@ -388,7 +388,7 @@ function M.refresh()
     for _,candidate in ipairs(candidates) do
         local family=class..":"..(candidate.managedName or candidate.name)
         local player=selectPlayerMapping(candidate,M.playerMappings,class);selected[family]=player
-        signature[#signature+1]=(candidate.managedName or candidate.name)..":"..candidate.id..":"..candidate.unit..":"..tostring(candidate.startAttack==true)..":"..tostring(candidate.petAttack==true)..":"..tostring(candidate.petCommand==true)..":"..tostring(candidate.itemID or 0)..":"..tostring(candidate.cancelForm==true)..":"..tostring(candidate.noToggle==true)..":"..tostring(candidate.groundAtCursor==true)..":"..tostring(candidate.stopAttack==true)..":"..tostring(candidate.harmfulOnly==true)..":"..tostring(candidate.petActionSlot or 0)..":"..(candidate.petIdentity or "")..":"..(candidate.cancelAura or "")..":"..(candidate.combatMouseoverSpell or "")..":"..(player and (player.action..":"..player.slot..":"..player.id..":"..player.key..":"..player.kind) or "managed")
+        signature[#signature+1]=(candidate.managedName or candidate.name)..":"..candidate.id..":"..candidate.unit..":"..tostring(candidate.startAttack==true)..":"..tostring(candidate.petAttack==true)..":"..tostring(candidate.petCommand==true)..":"..tostring(candidate.petFollow==true)..":"..tostring(candidate.itemID or 0)..":"..tostring(candidate.cancelForm==true)..":"..tostring(candidate.noToggle==true)..":"..tostring(candidate.groundAtCursor==true)..":"..tostring(candidate.stopAttack==true)..":"..tostring(candidate.harmfulOnly==true)..":"..tostring(candidate.petActionSlot or 0)..":"..(candidate.petIdentity or "")..":"..(candidate.cancelAura or "")..":"..(candidate.combatMouseoverSpell or "")..":"..(player and (player.action..":"..player.slot..":"..player.id..":"..player.key..":"..player.kind) or "managed")
     end
     signature=table.concat(signature,"|")
     local changed=signature~=M.signature
@@ -436,6 +436,7 @@ function M.refresh()
                 end
                 entry.id=candidate.id;entry.spellID=candidate.id;entry.name=candidate.name;entry.unit=candidate.unit;entry.invalidated=nil;entry.stopAttack=candidate.stopAttack;entry.startAttack=candidate.startAttack;entry.stopCasting=candidate.stopCasting;entry.cancelForm=candidate.cancelForm;entry.cancelFury=candidate.cancelFury;entry.petAttack=candidate.petAttack;entry.friendly=candidate.friendly;entry.itemID=candidate.itemID;entry.skull=candidate.skull;entry.petCommand=candidate.petCommand
                 entry.petAbility=candidate.petAbility;entry.petActionSlot=candidate.petActionSlot;entry.petIdentity=candidate.petIdentity
+                entry.petFollow=candidate.petFollow
                 entry.harmfulOnly=candidate.harmfulOnly
                 entry.combatMouseoverKey=candidate.combatMouseoverSpell and candidate.abilityKey or nil
                 entry.actionTargetArcane=candidate.actionTargetSpell~=nil
@@ -448,6 +449,7 @@ function M.refresh()
                 -- also covers target changes while Mark is rate-limited; the
                 -- app never waits for pet arrival or a separate pet receipt.
                 local macro=candidate.petCommand and "/petattack [@target,harm,nodead]"
+                    or candidate.petFollow and "/petfollow"
                     or candidate.actionTargetSpell and ("/stopmacro [@target,exists][nocombat]\n/cast [@softenemy,harm,nodead] "..candidate.actionTargetSpell)
                     or candidate.combatMouseoverSpell and ("/cast [combat,@mouseover,harm,nodead] "..candidate.combatMouseoverSpell)
                     or candidate.unit=="mouseover" and not candidate.mouseoverDispel and
@@ -776,7 +778,7 @@ selectPlayerMapping=function(candidate,mappings,class)
     local wrath=candidate.abilityKey=="paladin.hammerWrath"
     local selfMacroTarget=explicitSelf and "explicit-self" or (isSelfSeal(candidate) or isSelfBulwark(candidate)) and "self"
     if (candidate.unit~="target" and not selfAction and not explicitSelf) or candidate.healing or candidate.support or candidate.buff or candidate.pinnedSpellID or candidate.managedName or
-        candidate.itemID or candidate.startAttack and not wrath or candidate.petAttack or candidate.noToggle or candidate.groundAtCursor or candidate.stopAttack or candidate.petCommand or candidate.petAbility then return nil end
+        candidate.itemID or candidate.startAttack and not wrath or candidate.petAttack or candidate.noToggle or candidate.groundAtCursor or candidate.stopAttack or candidate.petCommand or candidate.petAbility or candidate.petFollow then return nil end
     local chosen
     for _,mapping in ipairs(mappings or {})do
         if mapping.id==candidate.id and not mapping.specialIndex and playerMappingCurrent(mapping) and

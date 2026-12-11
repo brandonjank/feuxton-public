@@ -10,7 +10,7 @@ local H = {
     nativeLayout={width=500,columns=12,x=4,pitch=41,firstRow=32,rowPitch=26,iconSize=16,dialX=18,learnedY=18,
         signalX=16,signalY=22,signalSpacing=6,aspectLearnedX=12,aspectFilterSize=10,
         player=84,target=109,auraX=8,auraSize=18,auraPitch=20,auraIconY=6,auraMarkerY=2,
-        filteredTop=18,playerFlagsY=26},
+        filteredTop=18,playerFlagsY=26,feignX=28},
 }
 ns.classes.HUNTER=H
 
@@ -21,8 +21,10 @@ local mouseoverStatus={outOfCombat=1,bindingUnavailable=2,noMouseover=3,existenc
     restricted=5,guidUnavailable=6,guidInvalid=7,byteLimit=8,slotLimit=9,hoverChanged=10,producerError=11,packed=12}
 H.mouseoverStingStatus=mouseoverStatus
 local petCommandName="Feuxton Hunter Pet Attack"
+local petFollowCommandName="Feuxton Pet Follow"
 local petModes={PET_MODE_ASSIST=1,PET_MODE_DEFENSIVE=2,PET_MODE_DEFENSIVEASSIST=2,PET_MODE_AGGRESSIVE=3,PET_MODE_PASSIVE=4}
 H.petAttackPackedSize=17
+H.petFollowPackedSize=19
 local petIdentity,passiveHeld
 
 local function activeFlag(value)
@@ -155,11 +157,20 @@ function H.observePetStance()
     return 0,nil,nil,native
 end
 
-function H.petAttackPacket(tick,mode,observedMode,passive)
+local function petFollowBinding()
+    if not S.bindingsValid then return 0 end
+    local entry=S.managedSpells.delivery("HUNTER",petFollowCommandName)
+    if not entry or entry.petFollow~=true or entry.id~=0 or entry.unit~="pet"
+        or S.readableCall(UnitExists,"pet")~=true or S.readableCall(UnitIsDeadOrGhost,"pet")~=false then return 0 end
+    return S.compactBindingCode(entry.key)
+end
+
+function H.petAttackPacket(tick,mode,observedMode,passive,includeFollow)
     local target=S.readableCall(UnitExists,"target")==true and S.readableCall(UnitCanAttack,"player","target")==true
         and S.readableCall(UnitIsDeadOrGhost,"target")==false
     local aggressive=observedMode==3
-    if not target and not passive and not aggressive then return end
+    local follow=includeFollow and petFollowBinding() or 0
+    if not target and not passive and not aggressive and follow==0 then return end
     local speed=target and S.readableCall(GetUnitSpeed,"target")
     local moving=0
     if type(speed)=="number" and speed>=0 and speed<math.huge then moving=speed>0 and 2 or 1 end
@@ -171,23 +182,43 @@ function H.petAttackPacket(tick,mode,observedMode,passive)
         local entry=S.managedSpells.delivery("HUNTER",petCommandName)
         binding=entry and entry.petCommand and entry.id==0 and S.compactBindingCode(entry.key) or 0
     end
-    if binding==0 and moving==0 and not passive and not aggressive then return end
+    if binding==0 and moving==0 and not passive and not aggressive and follow==0 then return end
     -- A historical hold advertises an exact key lease only for the desktop's
     -- independent native stance check. Confirmed current Passive has no key.
-    local flags=(binding~=0 and mode or aggressive and 3 or 0)+moving*4+(passive and 16 or 0)+(nativeRequired and 32 or 0)
+    local flags=(binding~=0 and mode or aggressive and 3 or 0)+moving*4+(passive and 16 or 0)+(nativeRequired and 32 or 0)+(follow~=0 and 64 or 0)
     local body=ns.wire.schemas.hunterPetAttack..S.bytes(S.setupSession,4)..S.bytes(tick,4)..S.bytes(S.auraGeneration,1)
         ..S.bytes(flags,1)..S.bytes(binding,2)
+    if follow~=0 then body=body..S.bytes(follow,2) end
     return body..S.bytes(S.adler32(body),4)
 end
 
 function H.feignDeath()
-    local feigning=S.readableCall(UnitIsFeignDeath,"player")
-    if feigning==true then return true end
+    local ok,feigning=pcall(UnitIsFeignDeath,"player")
+    local restricted=ok and S.isSecret(feigning)
+    if ok and not restricted and feigning==true then return true end
     -- A readable exact aura can confirm Feign Death when the unit query
     -- does not. Missing or restricted aura data cannot prove it cleared.
     local auras=C_UnitAuras
     if type(auras)=="table" and S.safeField(S.readableCall(auras.GetPlayerAuraBySpellID,5384),"spellId")==5384 then return true end
-    if feigning==false then return false end
+    if restricted then return nil,feigning end
+    if ok and feigning==false then return false end
+end
+
+local feignDot
+local feignActive,feignClear={0,1,0,1},{.2,.2,.2,1}
+function H.paintRestrictedFeignDeath(value)
+    if not S.isSecret(value) or not S.playerPanel then return false end
+    local range=ns.features.RangeTracking
+    if not feignDot then
+        feignDot=S.playerPanel:CreateTexture(nil,"OVERLAY")
+        feignDot:SetSize(4,4)
+        feignDot:SetPoint("TOPLEFT",S.hud,"TOPLEFT",H.nativeLayout.feignX,-H.nativeLayout.playerFlagsY)
+        range.initialize(feignDot,1,.65,0,1)
+    end
+    local ok,painted=pcall(range.paintBoolean,feignDot,value,feignActive,feignClear)
+    if ok and painted==true then return true end
+    range.paintColor(feignDot,1,.65,0,1)
+    return false
 end
 
 function H.stingSpec()
@@ -198,6 +229,12 @@ end
 
 function H.extraCandidates(candidates)
     local extra={{id=0,name=petCommandName,unit="target",petCommand=true,abilityKey="hunter.petAttack"}}
+    for _,candidate in ipairs(candidates) do
+        if candidate.abilityKey=="hunter.feignDeath" then
+            extra[#extra+1]={id=0,name=petFollowCommandName,unit="pet",petFollow=true,abilityKey="hunter.petFollow"}
+            break
+        end
+    end
     local _,spec=H.stingSpec()
     if not spec or not spec.ids then return extra end
     for _,candidate in ipairs(candidates) do
