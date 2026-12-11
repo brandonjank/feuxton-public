@@ -135,7 +135,7 @@ local managedKeys = {
     rest = { "SHIFT-F1", "SHIFT-F2", "SHIFT-F3", "SHIFT-F4", "SHIFT-F5", "SHIFT-F6", "SHIFT-F7", "SHIFT-F8", "SHIFT-F9", "SHIFT-F11", "SHIFT-F12", "CTRL-F1", "CTRL-F2", "CTRL-F3", "CTRL-F5", "CTRL-F6", "CTRL-F7", "CTRL-F8", "CTRL-F9", "CTRL-F10", "CTRL-F11" },
 }
 local hunterFeignDeath = { active = 13, unknown = 14, native = 15 }
-ns.wire = { ids = ids, schemas = schemas, managedKeys = managedKeys, hunterFeignDeath = hunterFeignDeath, sourceSchema = sourceSchema, previewByClass = {
+ns.wire = { ids = ids, schemas = schemas, managedKeys = managedKeys, hunterFeignDeath = hunterFeignDeath, hunterMouseoverToken = "~mouseover", sourceSchema = sourceSchema, previewByClass = {
     [1] = ids.guide,
     [7] = ids.paladinPreview,
     [2] = ids.shamanPreview,

@@ -357,29 +357,38 @@ do
         for _,stamp in ipairs(state.stamp) do stamp:SetVertexColor(0,0,0,1) end
         state.packet=nil
         local rows={}
+        local hunter=classID==1 and ns.classes.HUNTER
         for index,row in ipairs(state.rows) do
             local unit=row.unit;local generationBefore=number(S.auraGeneration,255)
             local exists=query(UnitExists,unit)
             local flags=tri(exists)+tri(query(UnitIsVisible,unit))*4+tri(query(UnitIsDeadOrGhost,unit))*16
-            local guid=exists==true and guidFor(unit) or ""
+            local hunterHover=hunter and unit=="mouseover" and mouseoverGeneration~=0
+            local guid=""
+            if exists==true then
+                if hunterHover then guid=hunter.mouseoverIdentity() or "" else guid=guidFor(unit) end
+            end
             -- The selected target can be owned by this exact rendered frame's
             -- public target generation when combat hides its GUID. This scope
             -- is never a GUID, alias identity, or friendly-delivery proof.
             local identityKind=guid~="" and 1 or unit=="target" and exists==true and generationBefore==targetGeneration and 2 or 0
-            local powerType=exists==true and identityKind~=0 and number(query(UnitPowerType,unit),254) or nil
+            local ownsPower=exists==true and identityKind~=0 and guid~=ns.wire.hunterMouseoverToken
+            local powerType=ownsPower and number(query(UnitPowerType,unit),254) or nil
             local values,mask={},0
             for col,text in ipairs(row.fields) do
                 local value,valid=nativeNumber(text,_G[productionGetters[col]],unit,exists==true and identityKind~=0 and (col<=3 or powerType~=nil),col>3 and powerType or nil)
                 values[col]=value;if valid then mask=mask+2^(col-1) end
             end
-            local powerAfter=exists==true and identityKind~=0 and number(query(UnitPowerType,unit),254) or nil
+            local powerAfter=ownsPower and number(query(UnitPowerType,unit),254) or nil
             if powerType==nil or powerAfter~=powerType then
                 -- Form/resource changes invalidate only the typed power pair.
                 -- Health numbers are independent of the current power type.
                 powerType=nil;mask=mask%8
                 for col=4,5 do clearText(row.fields[col]);values[col]={status=0,value=0} end
             end
-            local existsAfter=query(UnitExists,unit);local guidAfter=guidFor(unit)
+            local existsAfter=query(UnitExists,unit);local guidAfter=""
+            if existsAfter==true then
+                if hunterHover then guidAfter=hunter.mouseoverIdentity() or "" else guidAfter=guidFor(unit) end
+            end
             -- A unit token may change recipient during a native getter batch.
             -- Never downgrade a changed/known GUID to generation ownership.
             local identityStable=existsAfter==true and (identityKind==1 and guidAfter==guid or identityKind==2 and guidAfter==""

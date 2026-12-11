@@ -268,9 +268,10 @@ local function publicMouseover(fn)
     return value
 end
 
-local function mouseoverGUID()
+function H.mouseoverIdentity()
     local guid,restricted=publicMouseover(UnitGUID)
-    if restricted then return nil,mouseoverStatus.restricted end
+    -- A local token owns this hover generation without identifying the NPC.
+    if restricted then return ns.wire.hunterMouseoverToken end
     if type(guid)~="string" then return nil,mouseoverStatus.guidUnavailable end
     if #guid==0 or #guid>64 or guid:find("[^%w%-]") then return nil,mouseoverStatus.guidInvalid end
     return guid
@@ -359,7 +360,7 @@ function H.mouseoverStingPacket(tick,budget,noFreeSlot)
     local read=S.readableCall
     local exists,restricted=publicMouseover(UnitExists)
     local identity,status
-    if exists==true then identity,status=mouseoverGUID()
+    if exists==true then identity,status=H.mouseoverIdentity()
     else status=restricted and mouseoverStatus.restricted or exists==false and mouseoverStatus.noMouseover or mouseoverStatus.existenceUnavailable end
     if not identity then
         if hover and hover.identity then changeHover(nil) end
@@ -403,7 +404,9 @@ function H.mouseoverStingPacket(tick,budget,noFreeSlot)
             end
         end
     end
-    if mouseoverGUID()~=identity or generation~=hover.generation or targetGeneration~=S.auraGeneration then return nil,mouseoverStatus.hoverChanged end
+    if publicMouseover(UnitExists)~=true or H.mouseoverIdentity()~=identity or generation~=hover.generation or targetGeneration~=S.auraGeneration then
+        return nil,mouseoverStatus.hoverChanged
+    end
     local flags=tri(exists)+tri(dead)*4+tri(attackable)*16+tri(visible)*64+tri(sameAsTarget)*256+tri(enemyCombat)*1024+tri(aura)*4096+tri(inRange)*16384
     local packet=ns.wire.schemas.hunterMouseoverSting..S.bytes(S.setupSession,4)..S.bytes(tick,4)..S.bytes(targetGeneration,1)
         ..S.bytes(generation,4)..S.bytes(rank,4)..S.bytes(key,2)..S.bytes(use,1)..S.bytes(flags,2)
