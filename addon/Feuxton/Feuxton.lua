@@ -1,7 +1,7 @@
 -- Shared addon namespace. Keep this file first in the TOC.
 local addonName, ns = ...
 ns.addonName = addonName
-ns.version = "1.186.0"
+ns.version = "1.188.0"
 ns.state = {bridgeLabels={}}
 function ns.state.bridgeLabel(label) ns.state.bridgeLabels[#ns.state.bridgeLabels+1]=label end
 function ns.state.spellRankMatches(spec,id)
@@ -102,6 +102,7 @@ function K.reason(key) return bindingReason(K.parts(key)) end
 function K.managedReason(key)
     local base,mask=K.parts(key)
     if mask and mask%2==1 then return "Feuxton-assigned shortcuts do not use Alt" end
+    if base=="0" and mask==6 then return "Windows input language shortcut" end
     return bindingReason(base,mask)
 end
 

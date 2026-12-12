@@ -288,6 +288,7 @@ local noProbeNames={}
 local effectKeys={"movement","forsaken","stun","curse","stoneform"}
 local inRangeColor,outOfRangeColor,unknownRangeColor={0,1,0,1},{1,0,0,1},{1,.65,0,1}
 local protectionPackRangeColor={0,1,1,1}
+local hunterMeleeItem=8149
 -- A lower bound from available nameplate units, never a complete world count.
 -- Public eligibility is required before a secret range value can be rendered.
 function X.nearbyProbe()
@@ -425,12 +426,16 @@ function X.nearby(aggro,sample,playerCombat)
 end
 -- The same proven short-range probe can observe the selected target. Public
 -- unit eligibility guards the query; only native colors receive secret range.
-function X.targetMelee(id,reach)
+-- Voodoo Charm supplies a five-yard hostile NPC check on Forever. Use its
+-- affirmative result only when Attack could not measure the selected target.
+function X.targetMelee(id,reach,class)
  local S=ns.state;local range
  if id>0 and reach>0 and reach<=8 and value(UnitExists,"target")==true
   and value(UnitIsDeadOrGhost,"target")==false and value(UnitCanAttack,"player","target")==true then
   local ok,result=X.readMeleeRange("target",id)
-  if ok then range=result end
+  if hasRangeResult(ok,result) then range=result
+  elseif class=="HUNTER" and id==6603 and reach==5 and value(UnitPlayerControlled,"target")==false
+   and value(C_Item and C_Item.IsItemInRange,hunterMeleeItem,"target")==true then range=true end
  end
  local ok,painted=pcall(ns.features.RangeTracking.paintBoolean,X.meleeDot,range,inRangeColor,outOfRangeColor)
  if not ok or painted~=true then ns.features.RangeTracking.paintColor(X.meleeDot,1,.65,0,1) end
@@ -632,6 +637,9 @@ function X.native(class,race)
  end
  if undead(race) then prepareNativeControl("selfForsaken") end
  if X.tiles then return end
+ if class=="HUNTER" and C_Item and type(C_Item.RequestLoadItemDataByID)=="function" then
+  pcall(C_Item.RequestLoadItemDataByID,hunterMeleeItem)
+ end
  X.tiles={};X.stamp={};X.ranges={};X.nearbyDots={}
  local stamps,stampTop=controlParent(S,stampY)
  local nearby,nearbyTop=controlParent(S,hunter and 28 or narrow and 146 or 2)
@@ -833,7 +841,7 @@ function X.packet(tick)
  end
  -- Paint this final native witness beside the matching support stamp only
  -- after all packet assembly succeeds. A failed producer retains no new pair.
- X.targetMelee(probe,reach)
+ X.targetMelee(probe,reach,class)
  if threatSample then aggro.finish(threatSample) end
  local checksum=S.adler32(packet)
  for i,p in ipairs(X.stamp or {}) do local c=math.floor(checksum/256^(i-1))%256/255;p:SetColorTexture(c,c,c,1) end
