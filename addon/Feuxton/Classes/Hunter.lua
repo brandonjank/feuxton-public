@@ -14,6 +14,26 @@ local H = {
 }
 ns.classes.HUNTER=H
 
+-- Empty slots show the game. The header and presence dots must always have
+-- a black background, even when the world behind the HUD is bright green.
+function H.auraHeader(parent)
+    local bg=parent:CreateTexture(nil,"BACKGROUND")
+    bg:SetPoint("TOPLEFT",0,0)
+    bg:SetSize(H.nativeLayout.width,H.nativeLayout.auraIconY)
+    bg:SetColorTexture(0,0,0,1)
+    return bg
+end
+
+-- Anchor to the native button so the game owns visibility, including pooled
+-- buttons with restricted aura state. Back the reader's search margin too.
+function H.auraBacking(parent,x,y,isPlayer)
+    local bg=parent:CreateTexture(nil,"BACKGROUND")
+    bg:SetPoint("TOPLEFT",x-2,-y)
+    bg:SetSize(H.nativeLayout.auraSize+4,H.nativeLayout.auraSize+(isPlayer and 1 or 0))
+    bg:SetColorTexture(0,0,0,1)
+    return bg
+end
+
 local stingKey="hunter.serpentSting"
 local mouseoverKey="hunter.mouseoverSting"
 local mouseoverFamily="Feuxton Mouseover Serpent Sting"

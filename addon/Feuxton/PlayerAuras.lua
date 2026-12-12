@@ -12,7 +12,7 @@ do
     S.playerPanel=panel
     panel:SetPoint("TOPLEFT",S.hud,"TOPLEFT",0,-L.player); panel:SetSize(L.width,L.target-L.player)
     S.hud:SetClampRectInsets(0,0,0,-202)
-    local bg=panel:CreateTexture(nil,"BACKGROUND"); bg:SetAllPoints(); bg:SetColorTexture(0,0,0,1)
+    S.playerAuraBackground=hunter.auraHeader(panel)
     for i,color in ipairs({{0,1,1},{1,1,0},{1,0,1}}) do
         local dot=panel:CreateTexture(nil,"OVERLAY"); dot:SetSize(4,4)
         dot:SetPoint("TOPLEFT",4+(i-1)*6,0); dot:SetColorTexture(color[1],color[2],color[3],1)
@@ -79,6 +79,7 @@ do
         native:AddAuraGroup("playerBuffs","HELPFUL",{maxFrameCount=24,candidateFilters={},layout=layout,
             initializeFrame=function(button)
                 button:SetSize(L.auraSize,L.auraSize); button:EnableMouse(false)
+                hunter.auraBacking(button,0,0,true)
                 local icon=button:CreateTexture(nil,"ARTWORK"); icon:SetAllPoints(button); button:SetIcon(icon)
                 -- Keep the presence marker at its existing sampling position.
                 local dot=button:CreateTexture(nil,"OVERLAY"); dot:SetSize(4,4); dot:SetPoint("TOPRIGHT",button,"TOPRIGHT",0,L.auraIconY-L.auraMarkerY); dot:SetColorTexture(0,1,0,1)

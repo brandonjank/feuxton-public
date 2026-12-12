@@ -1,0 +1,147 @@
+-- Optional diagnostics only. Never scan items, request item data or change a binding here.
+local _,ns=...
+local S,G=ns.state,ns.features.GroupContext
+local A={}
+ns.features.OutOfCombat=A
+
+local function uint(value,maximum)
+    if not S.isSecret(value) and type(value)=="number" and value>=0 and value<=maximum and value==math.floor(value) then return value end
+end
+local function freeSpace()
+    local containers=type(C_Container)=="table" and C_Container or {}
+    local free=containers.GetContainerNumFreeSlots or GetContainerNumFreeSlots
+    local bags=uint(NUM_BAG_SLOTS,8) or uint(NUM_TOTAL_EQUIPPED_BAG_SLOTS,8)
+    if not bags or type(free)~="function" then return end
+    local total=0
+    for bag=0,bags do
+        local size=uint(S.readableCall(containers.GetContainerNumSlots or GetContainerNumSlots,bag),128)
+        if not size or bag==0 and size==0 then return end
+        if size>0 then
+            local ok,count,family=pcall(free,bag)
+            if not ok or not uint(count,size) or not uint(family,4294967295) then return end
+            if family==0 then total=total+count end -- exclude specialty bags
+        end
+    end
+    return total
+end
+local function lowestDurability()
+    if type(GetInventoryItemDurability)~="function" then return end
+    local lowest
+    for slot=1,19 do
+        local ok,current,maximum=pcall(GetInventoryItemDurability,slot)
+        if not ok or S.isSecret(current) or S.isSecret(maximum) then return end
+        if current~=nil or maximum~=nil then
+            if not uint(maximum,65535) or maximum==0 or not uint(current,maximum) then return end
+            lowest=math.min(lowest or 100,math.floor(current*100/maximum))
+        end
+    end
+    return lowest
+end
+local function count(id)
+    local fn=type(C_Item)=="table" and C_Item.GetItemCount or GetItemCount
+    return uint(S.readableCall(fn,id,false,false,false,false),65534)
+end
+local function supplies(class)
+    -- Reuse the same bounded recovery inventory and selected supplies as the
+    -- existing offers. Missing IDs are never evidence of an empty inventory.
+    local rows,seen={},{}
+    local function add(id)
+        if not uint(id,2147483647) or id==0 or seen[id] or #rows>=13 then return end
+        seen[id]=true
+        rows[#rows+1]=S.bytes(id,4)..S.bytes(count(id) or 65535,2)
+    end
+    local C,B,P=ns.features.Consumables,ns.features.Bandages,ns.features.Potions
+    if class=="WARLOCK" then add(6265) end
+    if C then add(C.itemID) end
+    if B and B.selected then add(B.selected.itemID) end
+    if P then for i=1,2 do if P.selected[i] then add(P.selected[i].itemID) end end end
+    if C and C.rest and not C.rest.dirty then
+        for _,item in ipairs(C.rest.items) do add(item.itemID) end
+    end
+    return table.concat(rows)
+end
+local function inventory(class)
+    local slot=uint(S.readableCall(GetInventorySlotInfo,"AmmoSlot"),19)
+    local ammo=slot and uint(S.readableCall(GetInventoryItemID,"player",slot),2147483647)
+    local free,lowest,rows=freeSpace(),lowestDurability(),supplies(class)
+    local payload=S.bytes(free or 65535,2)..S.bytes(lowest or 255,1)..S.bytes(ammo or 0,4)
+        ..S.bytes(ammo and ammo>0 and count(ammo) or 65535,2)
+    return {payload=payload,rows=rows,known=free or lowest or ammo and ammo>0 or #rows>0}
+end
+
+-- Never export arbitrary strings or assume that a partial/unknown diet is complete.
+local diet={Meat=1,Fish=2,Cheese=4,Bread=8,Fungus=16,Fruit=32,["Raw Meat"]=64,["Raw Fish"]=128}
+local function foodMask()
+    if type(GetPetFoodTypes)~="function" then return end
+    local foods={pcall(GetPetFoodTypes)}
+    if not foods[1] or #foods<2 or #foods>9 then return end
+    local mask=0
+    for i=2,#foods do
+        if S.isSecret(foods[i]) or type(foods[i])~="string" then return end
+        local bit=diet[foods[i]]
+        if not bit or math.floor(mask/bit)%2~=0 then return end
+        mask=mask+bit
+    end
+    return mask
+end
+
+local events=CreateFrame("Frame")
+A.events=events
+for _,event in ipairs({"PLAYER_ENTERING_WORLD","PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED",
+    "BAG_UPDATE","BAG_UPDATE_DELAYED","PLAYER_EQUIPMENT_CHANGED","UPDATE_INVENTORY_DURABILITY","UNIT_INVENTORY_CHANGED"}) do
+    pcall(events.RegisterEvent,events,event)
+end
+events:SetScript("OnEvent",function(_,event,unit)
+    if event=="UNIT_INVENTORY_CHANGED" and not S.isSecret(unit) and unit~="player" then return end
+    A.cache,A.last=nil,nil -- coalesce bursts and invalidate same-tick repeats
+end)
+local function shown(frame)
+    if type(frame)=="table" then return S.readableCall(frame.IsShown,frame) end
+end
+local function flag(v) return v==true and 2 or v==false and 1 or 0 end
+local function crafting()
+    local a,b,c=shown(ProfessionsFrame),shown(TradeSkillFrame),shown(CraftFrame)
+    if a==true or b==true or c==true then return true end
+    if (a==false or b==false or c==false) and (not ProfessionsFrame or a==false)
+        and (not TradeSkillFrame or b==false) and (not CraftFrame or c==false) then return false end
+end
+
+-- Use only leftover HBI1 frames. The reserved impossible inventory size keeps
+-- legacy readers from accepting this as a binding fragment. No fragmentation,
+-- queue or catch-up. Even a full binding inventory always has first priority.
+-- At very slow update rates a run with no spare frames has no observation.
+function A.packet(now,tick,budget)
+    if budget<40 or type(now)~="number" then return end
+    if A.session~=S.setupSession then
+        A.session,A.cache,A.nextAt,A.tick=S.setupSession,nil,nil,nil
+    end
+    if A.tick==tick then
+        if A.last and now==A.publishedAt and #A.last-3<=budget then return A.last end
+        return
+    end
+    if A.nextAt and now<A.nextAt then return end
+    A.tick,A.last,A.nextAt=tick,nil,now+.5
+    if G.player("combat").value~=false or S.readableCall(InCombatLockdown)~=false then A.cache=nil;return end
+    local class=G.player("class").value
+    if not A.cache or A.cache.class~=class or now-A.cache.at>=2 or now<A.cache.at then
+        A.cache=inventory(class)
+        A.cache.at,A.cache.class=now,class
+    end
+    local cache=A.cache
+    local flags=flag(shown(MerchantFrame))+flag(shown(BankFrame))*4+flag(shown(TradeFrame))*16+flag(crafting())*64
+    local happiness,food
+    if class=="HUNTER" and S.readableCall(UnitExists,"pet")==true then
+        happiness=uint(S.readableCall(GetPetHappiness),3)
+        food=foodMask()
+    end
+    if flags==0 and not cache.known and not happiness and not food then return end
+    local rows=cache.rows
+    if 40+#rows>budget then rows="" end
+    local body=S.bytes(flags,1)..cache.payload..S.bytes(happiness or 0,1)..S.bytes(food or 0,1)
+        ..S.bytes(math.floor((now-cache.at)*1000),2)..S.bytes(#rows/6,1)..rows
+    local packet=ns.wire.schemas.bindingInspection..S.bytes(S.setupSession,4)..S.bytes(tick,4)
+        ..S.bytes(0,4)..S.bytes(65535,2)..S.bytes(1,2)..S.bytes(S.adler32(body),4)..body
+    A.publishedAt=now
+    A.last=packet..S.bytes(S.adler32(packet),4)
+    return A.last
+end

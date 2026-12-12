@@ -80,7 +80,7 @@ do
             -- enemy-cast source current without querying hidden Hunter tiles.
             probeTick=(probeTick+1)%4294967296
             S.publishTransportPacket(ns.wire.ids.guide,nil,true)
-            if class=="PALADIN" or class=="SHAMAN" or class=="DRUID" or class=="WARLOCK" or class=="MAGE" then
+            if class=="PALADIN" or class=="SHAMAN" or class=="DRUID" or class=="WARLOCK" or class=="MAGE" or class=="WARRIOR" then
                 local enemyCast=ns.features.Interrupts.bytes()
                 S.publishTransportPacket(ns.wire.ids.enemyCast,ns.features.Interrupts.packet(probeTick,enemyCast))
             else S.publishTransportPacket(ns.wire.ids.enemyCast,nil) end
@@ -239,7 +239,7 @@ do
             point(settingsButton,S.hud,320,0)
         elseif profile.narrowHunter then
             point(settingsButton,S.hud,420,0)
-        elseif profile.narrowWarlock then
+        elseif profile.narrowWarlock or profile.narrowWarrior then
             point(settingsButton,S.hud,68,3)
         else
             point(settingsButton,S.hud,576,0)
@@ -283,6 +283,7 @@ do
         elseif class=="SHAMAN" then
             point(S.shamanNativePanel,S.hud,0,26);point(ns.features.Totems.panel,S.hud,552,54)
         elseif class=="WARLOCK" then point(S.warlockNativePanel,S.hud,0,26)
+        elseif class=="WARRIOR" then point(S.warriorNativePanel,S.hud,0,26)
         elseif class=="DRUID" then point(S.druidNativePanel,S.hud,0,26) end
         ns.configureCompactGauges(profile)
         ns.configureHeaderActivity(profile)
@@ -365,6 +366,7 @@ do
     register(S.mageNativePanel,"Mage bridge")
     register(S.druidNativePanel,"Druid bridge")
     register(S.warlockNativePanel,"Warlock bridge")
+    register(S.warriorNativePanel,"Warrior bridge")
     register(S.guidePanel,"guide")
     register(S.groupPanel,"group")
     register(S.fastFrame,"core")

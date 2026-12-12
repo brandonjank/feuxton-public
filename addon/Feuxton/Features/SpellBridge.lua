@@ -53,6 +53,9 @@ function B.renderPowerCost(widget,id,learned,powerType,allowResolvedFree)
                 if S.isSecret(minimum) or minimum~=nil and (type(minimum)~="number" or minimum<0 or minimum~=minimum or minimum>0 and (S.isSecret(cost) or minimum>cost)) then error("Variable cost") end
             end
         end
+        -- An empty list or an unrelated power row cannot prove that a
+        -- rage spender is free. Keep the catalog reserve in that case.
+        if powerType==1 and not found and allowResolvedFree~=true then error("Rage cost unavailable") end
         local maximum=UnitPowerMax("player",powerType)
         if S.isSecret(maximum) then
             widget.feuxtonPowerMaximum=nil

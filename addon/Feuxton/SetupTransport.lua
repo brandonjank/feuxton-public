@@ -513,6 +513,9 @@ function S.denseStatePacket(now,tick)
     local inspection=ns.features.BindingInspection
     if inspection and 2304-liveBytes>=26 and count<24 then
         local ok,page=pcall(inspection.packet,now,tick,2304-liveBytes)
+        if ok and not page and ns.features.OutOfCombat then
+            ok,page=pcall(ns.features.OutOfCombat.packet,now,tick,2304-liveBytes)
+        end
         if ok and page then
             local chunk=sourceChunk(source.bindingInspection,0,packedSource(source.bindingInspection,page,classID))
             chunks[#chunks+1]=chunk;count=count+1;liveBytes=liveBytes+#chunk
@@ -585,13 +588,18 @@ S.setupElapsed,S.setupDelay=0,0
 local clientPerformanceInterval=60
 local clientPerformanceAge=clientPerformanceInterval
 local clientPerformance
-ns.markSetupDirty=function()
+local discoveryRequired,discoveryIdentity=true,nil
+local function requestSetup(metadataOnly)
+    -- A binding, spell or explicit refresh wins over transient events in
+    -- either order, even when a catalog changes during metadata collection.
+    if not metadataOnly then discoveryRequired=true end
     if ns.metadataBuilding then return end
     if not S.setupDirty then S.setupRevision=(S.setupRevision+1)%65536; S.setupDelay=0 end
     -- Keep the published page cycle intact while checking for real changes.
     -- The separate core link invalidates and updates live bindings promptly.
     S.setupDirty=true
 end
+ns.markSetupDirty=function() requestSetup(false) end
 S.setupAbilityKeys={"hunter.autoShot","hunter.arcaneShot","hunter.concussiveShot","hunter.aimedShot","hunter.multiShot","hunter.huntersMark","hunter.serpentSting","hunter.rapidFire","hunter.bestialWrath","hunter.volley","hunter.summonHawk","hunter.raptorStrike","hunter.mongooseBite","hunter.wingClip","hunter.intimidation","hunter.feignDeath","hunter.immolationTrap","hunter.freezingTrap","hunter.frostTrap","hunter.mendPet"}
 -- Realm-list records are optional in the in-game environment. Only inspect
 -- the existing list; do not request a refresh, select a realm or infer type
@@ -928,7 +936,15 @@ function S.collectSetup(performance,lead)
     end
     local restInventory=ns.features.Consumables and ns.features.Consumables.restMetadata and ns.features.Consumables.restMetadata()or "null"
     local identity='"character":'..character..','
-    local payload='{'..identity..'"v":1,"restInventory":'..restInventory..',"bindings":['..table.concat(bindings,",")..'],"spells":['..table.concat(knownSpells,",")..'],"talents":['..table.concat(talents,",")..'],"trees":['..table.concat(trees,",")..'],"petActions":['..table.concat(petActions,",")..'],"bookAvailable":'..S.jsonValue(bookAvailable)..',"talentAvailable":'..S.jsonValue(talentAvailable)..'}'
+    local abilities='"talents":['..table.concat(talents,",")..'],"trees":['..table.concat(trees,",")..'],"petActions":['..table.concat(petActions,",")..'],"bookAvailable":'..S.jsonValue(bookAvailable)..',"talentAvailable":'..S.jsonValue(talentAvailable)
+    local payload='{'..identity..'"v":1,"restInventory":'..restInventory..',"bindings":['..table.concat(bindings,",")..'],"spells":['..table.concat(knownSpells,",")..'],'..abilities..'}'
+    if lead and bookAvailable and class and level then
+        -- Local comparison only. Reuse the exact talent and pet action rows
+        -- and the learned ID/name revision, leaving dynamic spell fields live.
+        local pet=ns.features.PetSupport
+        lead.discoveryIdentity=S.jsonObject({class=class,level=level,group=equipmentGroup,config=confirmedTalentConfig,
+            spells=S.setupKnownSpellRevision,pet=pet and pet.identity and pet.identity()})..abilities
+    end
     local leadFirst,leadLast,leadAnchor
     -- The desktop can verify identity and spec before the larger spellbook
     -- finishes. Old readers still see the same whole JSON object.
@@ -971,6 +987,7 @@ function S.refreshSetup()
     -- Fresh diagnostic clocks and FPS should not restart setup on every event.
     -- Keep the sampled report stable while normal binding and spell scans run.
     if clientPerformanceAge>=clientPerformanceInterval then
+        discoveryRequired=true
         local sampled,value=pcall(S.collectClientPerformance)
         clientPerformance=sampled and value or nil
         clientPerformanceAge=0
@@ -978,14 +995,26 @@ function S.refreshSetup()
     ns.metadataBuilding=true
     local lead={}
     local ok,result=pcall(function()
-        if not S.flushSpellData() then S.resolveSpells(); S.discoverBindings() end
+        if not S.flushSpellData() then
+            if not discoveryRequired and discoveryIdentity and S.bindingsValid==true and S.setupBookAvailable==true
+                and not (S.managedSpells and S.managedSpells.retry) then
+                local payload=S.collectSetup(clientPerformance,lead)
+                if not discoveryRequired and lead.discoveryIdentity==discoveryIdentity then return payload end
+                -- A changed or incomplete scan needs fresh mappings in this
+                -- very publication, even if a corresponding event was missed.
+                lead={}
+            end
+            S.resolveSpells(); S.discoverBindings()
+        end
         return S.collectSetup(clientPerformance,lead)
     end)
     ns.metadataBuilding=false
     if not ok or type(result)~="string" or #result>65536 then
+        discoveryRequired=true
         S.setupError=ok and "setup payload too large" or S.describe(result)
         S.setupDelay=-1; return
     end
+    discoveryRequired,discoveryIdentity=false,lead.discoveryIdentity
     -- The scan timestamp alone must not restart a multi-page transfer.
     local fingerprint=result:gsub('"scannedAt":%d+','"scannedAt":0'):gsub('"characterHeader":"[0-9a-f]+"','"characterHeader":""',1)
     if S.setupFingerprint==fingerprint then
@@ -1047,8 +1076,12 @@ S.setupEvents:SetScript("OnEvent",function(_,event,unit,reloadingUi)
     end
     if event=="UNIT_STATS" or event=="UNIT_AURA" or event=="UNIT_SPELL_HASTE" then
         if S.isSecret(unit) or unit~="player" then return end
+        requestSetup(true)
+    elseif event=="SPELL_POWER_CHANGED" or event=="PET_BAR_UPDATE_USABLE" then
+        requestSetup(true)
+    else
+        ns.markSetupDirty()
     end
-    ns.markSetupDirty()
 end)
 S.metadataFrame:SetScript("OnUpdate",function(self,elapsed)
     S.setupElapsed=S.setupElapsed+elapsed

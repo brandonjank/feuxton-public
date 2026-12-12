@@ -288,7 +288,7 @@ local noProbeNames={}
 local effectKeys={"movement","forsaken","stun","curse","stoneform"}
 local inRangeColor,outOfRangeColor,unknownRangeColor={0,1,0,1},{1,0,0,1},{1,.65,0,1}
 local protectionPackRangeColor={0,1,1,1}
-local hunterMeleeItem=8149
+local meleeItem=8149
 -- A lower bound from available nameplate units, never a complete world count.
 -- Public eligibility is required before a secret range value can be rendered.
 function X.nearbyProbe()
@@ -301,7 +301,7 @@ function X.nearbyProbe()
   -- Combat-range melee spells may report zero numeric range. This catalog
   -- definition supplies reach, never a unit's in-range observation.
   -- Forever Holy Strike: https://www.wowhead.com/forever/spell=1866/holy-strike
-  if class=="PALADIN" and name=="Holy Strike" and maximum==0 and minimum==0 then maximum=5 end
+  if maximum==0 and minimum==0 and (class=="PALADIN" and name=="Holy Strike" or class=="WARRIOR" and name=="Rend") then maximum=5 end
   if type(spell)=="number" and spell>0 and value(S.bookAPI.IsSpellKnown or IsSpellKnown,spell)==true and type(maximum)=="number" and maximum>0 and maximum<=8 and minimum==0 then id=spell;reach=math.ceil(maximum);break end
  end
  -- Every class can expose the learned melee Attack check. The native API must
@@ -428,15 +428,22 @@ end
 -- unit eligibility guards the query; only native colors receive secret range.
 -- Voodoo Charm supplies a five-yard hostile NPC check on Forever. Use its
 -- affirmative result only when Attack could not measure the selected target.
-function X.targetMelee(id,reach,class)
- local S=ns.state;local range
+function X.targetMeleeRange(id,reach,class)
  if id>0 and reach>0 and reach<=8 and value(UnitExists,"target")==true
   and value(UnitIsDeadOrGhost,"target")==false and value(UnitCanAttack,"player","target")==true then
   local ok,result=X.readMeleeRange("target",id)
-  if hasRangeResult(ok,result) then range=result
-  elseif class=="HUNTER" and id==6603 and reach==5 and value(UnitPlayerControlled,"target")==false
-   and value(C_Item and C_Item.IsItemInRange,hunterMeleeItem,"target")==true then range=true end
+  if hasRangeResult(ok,result) then return result end
+  if class=="WARRIOR" and id~=6603 and reach==5 and value(ns.state.bookAPI.IsSpellKnown or IsSpellKnown,6603)==true then
+   ok,result=X.readMeleeRange("target",6603)
+   if hasRangeResult(ok,result) then return result end
+  end
+  if (class=="HUNTER" and id==6603 or class=="WARRIOR") and reach==5 and value(UnitPlayerControlled,"target")==false
+   and value(C_Item and C_Item.IsItemInRange,meleeItem,"target")==true then return true end
  end
+ return nil
+end
+function X.targetMelee(id,reach,class)
+ local range=X.targetMeleeRange(id,reach,class)
  local ok,painted=pcall(ns.features.RangeTracking.paintBoolean,X.meleeDot,range,inRangeColor,outOfRangeColor)
  if not ok or painted~=true then ns.features.RangeTracking.paintColor(X.meleeDot,1,.65,0,1) end
 end
@@ -544,7 +551,7 @@ X.nativeControl={
  hoverMovement={x=328,unit="mouseover",ids=movementIDs},
 }
 local function narrowNativeSupport(S)
- return S.currentBridgeProfile and S.currentBridgeProfile.narrowWarlock
+ return S.currentBridgeProfile and (S.currentBridgeProfile.narrowWarlock or S.currentBridgeProfile.narrowWarrior)
 end
 local function paladinNativeSupport(S)
  return S.currentBridgeProfile and S.currentBridgeProfile.narrowPaladin
@@ -637,8 +644,8 @@ function X.native(class,race)
  end
  if undead(race) then prepareNativeControl("selfForsaken") end
  if X.tiles then return end
- if class=="HUNTER" and C_Item and type(C_Item.RequestLoadItemDataByID)=="function" then
-  pcall(C_Item.RequestLoadItemDataByID,hunterMeleeItem)
+ if (class=="HUNTER" or class=="WARRIOR") and C_Item and type(C_Item.RequestLoadItemDataByID)=="function" then
+  pcall(C_Item.RequestLoadItemDataByID,meleeItem)
  end
  X.tiles={};X.stamp={};X.ranges={};X.nearbyDots={}
  local stamps,stampTop=controlParent(S,stampY)

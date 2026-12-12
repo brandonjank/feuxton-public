@@ -270,6 +270,9 @@ local directPlayerActions={
     ["paladin.holyShield"]=true,["paladin.holyWrath"]=true,
     ["paladin.righteousFury"]=true,["paladin.devotionAura"]=true,["paladin.retributionAura"]=true,
     ["paladin.divineProtection"]=true,["paladin.divineShield"]=true,
+    ["warrior.battleShout"]=true,["warrior.bloodrage"]=true,["warrior.shieldBlock"]=true,
+    ["warrior.demoralizingShout"]=true,["warrior.thunderClap"]=true,["warrior.whirlwind"]=true,
+    ["warrior.battleStance"]=true,["warrior.defensiveStance"]=true,["warrior.berserkerStance"]=true,
     ["racial.forsaken"]=true,["racial.cannibalize"]=true,
 }
 local recipientSelfActions={["paladin.blessingProtection"]=true,["paladin.layHands"]=true,["paladin.cleanse"]=true}
@@ -743,10 +746,9 @@ scanPlayerBindings=function()
 end
 selectPlayerMapping=function(candidate,mappings,class)
     if not candidate or candidate.id<=0 then return nil end
-    -- The Paladin special-action bar delivers self auras. These are not
-    -- ordinary action slots, so use the verified spell identity and key
-    -- from WoW rather than the default Ctrl+function-key positions.
-    local special=class=="PALADIN" and mappings and mappings.specialActionsByID
+    -- Paladin auras and Warrior stances use the special-action bar. Match
+    -- the current spell identity and actual key even if the player remapped it.
+    local special=(class=="PALADIN" or class=="WARRIOR") and mappings and mappings.specialActionsByID
     local aura=special and special[candidate.id]
     if aura and playerMappingCurrent(aura) then
         aura.unit="player";aura.abilityKey=candidate.abilityKey

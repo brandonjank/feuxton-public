@@ -214,7 +214,7 @@ function S.refreshFlags()
     S.targetFlags[6]:SetVertexColor(1,1,1,1)
     S.drawFlag(S.targetFlags[6], S.autoActive)
     local meleeClass=ns.features.GroupContext.player("class").value
-    if meleeClass=="PALADIN" or meleeClass=="SHAMAN" then
+    if meleeClass=="PALADIN" or meleeClass=="SHAMAN" or meleeClass=="WARRIOR" then
         local ok,value=pcall(S.spellAPI.IsCurrentSpell or IsCurrentSpell,6603)
         if ok and not S.isSecret(value) and type(value)=="boolean" then S.drawFlag(S.targetFlags[6],value)
         elseif ok and S.isSecret(value) then

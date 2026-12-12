@@ -8,12 +8,13 @@ local hunterLayout=ns.classes.HUNTER.nativeLayout
 S.auraMirror = CreateFrame("Frame", nil, S.hud)
 S.auraMirror:SetSize(hunterLayout.width,ns.classes.HUNTER.denseBridgeLayout.gauges-hunterLayout.target)
 S.auraMirror:SetPoint("TOPLEFT", S.hud, "BOTTOMLEFT", 0, -4)
-S.auraBackground = S.auraMirror:CreateTexture(nil, "BACKGROUND")
-S.auraBackground:SetAllPoints(); S.auraBackground:SetColorTexture(0, 0, 0, 1)
+S.auraBackground = ns.classes.HUNTER.auraHeader(S.auraMirror)
 S.auraSlots = {}
 for index = 1, 24 do
     local slot = {}
     local x=hunterLayout.auraX+(index-1)*hunterLayout.auraPitch
+    slot.backing=ns.classes.HUNTER.auraBacking(S.auraMirror,x,hunterLayout.auraIconY,false)
+    slot.backing:SetAlpha(0)
     slot.icon = S.auraMirror:CreateTexture(nil, "ARTWORK")
     slot.icon:SetSize(hunterLayout.auraSize,hunterLayout.auraSize)
     slot.icon:SetPoint("TOPLEFT",x,-hunterLayout.auraIconY)
@@ -142,8 +143,13 @@ S.unitHud:SetScript("OnUpdate",function(self,elapsed)
 end)
 S.auraGenerationPixel = S.auraMirror:CreateTexture(nil,"OVERLAY")
 S.auraGenerationPixel:SetSize(4,4); S.auraGenerationPixel:SetPoint("TOPLEFT",hunterLayout.width-10,-hunterLayout.auraMarkerY)
+-- Initialize all markers once. Native aura buttons manage their own visibility.
+-- Only fallback slots touched by the last copy need clearing on later updates.
+S.auraSlotsUsed=#S.auraSlots
 function S.clearAuraMirror()
-    for _, slot in ipairs(S.auraSlots) do
-        slot.icon:SetTexture(nil); S.drawFlag(slot.dot,nil)
+    for index=1,S.auraSlotsUsed do
+        local slot=S.auraSlots[index]
+        slot.icon:SetTexture(nil); slot.backing:SetAlpha(0); S.drawFlag(slot.dot,nil)
     end
+    S.auraSlotsUsed=0
 end

@@ -35,6 +35,7 @@ local ids = { rosterFirst = 16, rosterLast = 21,
     hunterPetAttack = 37,
     trinkets = 38,
     actionTarget = 39,
+    warriorPreview = 40,
 }
 local schemas = {
     dense = "HHD3",
@@ -77,6 +78,7 @@ local schemas = {
     hunterPetAttack = "HPA1",
     trinkets = "HTR1",
     actionTarget = "HAT1",
+    warriorPreview = "WRS1",
 }
 local shared = {
     [ids.core] = schemas.core,
@@ -103,7 +105,7 @@ local restricted = {
     [ids.courtesyBlessings] = { [7] = schemas.courtesyBlessings },
     [ids.shamanPreview] = { [2] = schemas.shamanPreview },
     [ids.recipientTargeting] = { [2] = schemas.recipientTargeting, [5] = schemas.recipientTargeting, [7] = schemas.recipientTargeting },
-    [ids.enemyCast] = { [1] = schemas.enemyCast, [2] = schemas.enemyCast, [4] = schemas.enemyCast, [5] = schemas.enemyCast, [7] = schemas.enemyCast, [9] = schemas.enemyCast },
+    [ids.enemyCast] = { [1] = schemas.enemyCast, [2] = schemas.enemyCast, [3] = schemas.enemyCast, [4] = schemas.enemyCast, [5] = schemas.enemyCast, [7] = schemas.enemyCast, [9] = schemas.enemyCast },
     [ids.warlockPreview] = { [4] = schemas.warlockPreview },
     [ids.druidPreview] = { [5] = schemas.druidPreview },
     [ids.buffCoverage] = { [5] = schemas.buffCoverage, [7] = schemas.buffCoverage },
@@ -113,7 +115,8 @@ local restricted = {
     [ids.hunterMouseoverSting] = { [1] = schemas.hunterMouseoverSting },
     [ids.paladinMouseoverDispel] = { [7] = schemas.paladinMouseoverDispel },
     [ids.hunterPetAttack] = { [1] = schemas.hunterPetAttack },
-    [ids.trinkets] = { [1] = schemas.trinkets, [2] = schemas.trinkets, [4] = schemas.trinkets, [5] = schemas.trinkets, [7] = schemas.trinkets, [9] = schemas.trinkets },
+    [ids.trinkets] = { [1] = schemas.trinkets, [2] = schemas.trinkets, [3] = schemas.trinkets, [4] = schemas.trinkets, [5] = schemas.trinkets, [7] = schemas.trinkets, [9] = schemas.trinkets },
+    [ids.warriorPreview] = { [3] = schemas.warriorPreview },
 }
 local roster = {
     [7] = schemas.roster,
@@ -142,4 +145,5 @@ ns.wire = { ids = ids, schemas = schemas, managedKeys = managedKeys, hunterFeign
     [4] = ids.warlockPreview,
     [5] = ids.druidPreview,
     [9] = ids.magePreview,
+    [3] = ids.warriorPreview,
 } }

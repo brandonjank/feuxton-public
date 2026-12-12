@@ -19,6 +19,7 @@ S.nativeOK,S.nativeError=pcall(function()
             local ok,err=pcall(function()
                 button:SetSize(L.auraSize,L.auraSize)
                 button:EnableMouse(false)
+                ns.classes.HUNTER.auraBacking(button,0,0,false)
                 local icon=button:CreateTexture(nil,"ARTWORK")
                 icon:SetAllPoints(button)
                 button:SetIcon(icon)
@@ -263,20 +264,23 @@ function S.refreshAuraMirror()
     local copied, failed = 0, 0
     for index, source in ipairs(sources) do
         local slot = S.auraSlots[index]
+        S.auraSlotsUsed=index
         local ok, err = pcall(function()
             -- Pass the native texture value directly, without inspecting it.
-            slot.icon:SetAlpha(1); slot.dot:SetAlpha(1)
+            slot.icon:SetAlpha(1); slot.dot:SetAlpha(1); slot.backing:SetAlpha(1)
             slot.icon:SetTexture(source.icon:GetTexture())
             if type(slot.icon.SetAlphaFromBoolean)=="function"
                 and type(slot.dot.SetAlphaFromBoolean)=="function" then
-                slot.icon:SetAlphaFromBoolean(source.frame:IsVisible(),1,0)
-                slot.dot:SetAlphaFromBoolean(source.frame:IsVisible(),1,0)
+                local visible=source.frame:IsVisible()
+                slot.icon:SetAlphaFromBoolean(visible,1,0)
+                slot.dot:SetAlphaFromBoolean(visible,1,0)
+                slot.backing:SetAlphaFromBoolean(visible,1,0)
             elseif S.readableCall(source.frame.IsVisible,source.frame)~=true then
                 error("Aura visibility unavailable")
             end
         end)
         if ok then copied=copied+1; slot.error=nil; S.drawFlag(slot.dot,true)
-        else failed=failed+1; slot.error=S.describe(err); slot.icon:SetTexture(nil) end
+        else failed=failed+1; slot.error=S.describe(err); slot.icon:SetTexture(nil); slot.backing:SetAlpha(0) end
     end
     S.auraDiagnostic = "Copied "..copied.." / failed "..failed.." / hidden "..hiddenIcons.." / visibility unknown "..unknownVisibility.." / scanned "..inspected.." / "..sourceKind.." / target generation "..S.auraGeneration
     if not enumerationOK then S.auraDiagnostic=S.auraDiagnostic.." / "..S.describe(enumerationError) end
