@@ -27,10 +27,13 @@ local function targetImmune()
     return false
 end
 
-local function targetTotem()
-    return S.readableCall(UnitExists,"target")==true and S.readableCall(UnitIsDeadOrGhost,"target")==false
-        and S.readableCall(UnitCanAttack,"player","target")==true
-        and ns.features.TankAggro.isSelectedTotem("target")
+local function targetFlags(classID)
+    local read=S.readableCall
+    if read(UnitExists,"target")~=true or read(UnitIsDeadOrGhost,"target")~=false
+        or read(UnitCanAttack,"player","target")~=true then return 0 end
+    if ns.features.TankAggro.isSelectedTotem("target") then return 2 end
+    if classID==1 and ns.classes.HUNTER.isMoltenElemental("target") then return 128 end
+    return 0
 end
 
 -- Keep the outgoing hostile's identity across PLAYER_TARGET_CHANGED. Some
@@ -134,7 +137,7 @@ function S.renderFastSetup()
     local level=S.setupNumber(group.player("level").value) or 0
     if level<0 or level>100 then level=0 end
     local count=ns.classes[class] and ns.classes[class].coreSlotCount or 10
-    local coreFlags=(S.bindingsValid and 1 or 0)+(ns.classes[class] and targetTotem() and 2 or 0)+(observeClearedEnemy() and 4 or 0)
+    local coreFlags=(S.bindingsValid and 1 or 0)+(ns.classes[class] and targetFlags(classID) or 0)+(observeClearedEnemy() and 4 or 0)
     local actionTarget=ns.features.ActionTarget
     if actionTarget then
         local mode,_,gamepad=actionTarget.mode()

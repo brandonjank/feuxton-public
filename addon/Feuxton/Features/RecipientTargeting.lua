@@ -34,6 +34,153 @@ local function assignManaged(e,restoreLast)
   end
  end
 end
+
+-- Each selector has its own key. Target the enemy directly, without borrowing
+-- a friendly selector or using /assist, which can also start attacking.
+local tankSelector,focusSelector,setFocusSelector,tank,nextTankScan,tankPinUntil
+local tankEvents=CreateFrame("Frame")
+for _,event in ipairs({"PLAYER_LOGIN","PLAYER_ENTERING_WORLD","PLAYER_REGEN_ENABLED",
+ "GROUP_ROSTER_UPDATE","PLAYER_ROLES_ASSIGNED","UPDATE_BINDINGS"}) do
+ pcall(tankEvents.RegisterEvent,tankEvents,event)
+end
+tankEvents:SetScript("OnEvent",function() nextTankScan=nil end)
+
+local function teammateIdentity(read,unit)
+ if read(UnitExists,unit)~=true or read(UnitIsPlayer,unit)~=true or read(UnitIsUnit,unit,"player")~=false
+  or read(UnitIsConnected,unit)~=true or read(UnitIsDeadOrGhost,unit)~=false then return end
+ local guid=read(UnitGUID,unit)
+ if type(guid)=="string" and guid~="" then return guid end
+end
+local function findTank(read)
+ local count=read(GetNumGroupMembers)
+ if type(count)~="number" or count<2 or count>40 or count~=math.floor(count) then return end
+ local raid=read(IsInRaid)
+ if type(raid)~="boolean" or not raid and count>5 then return end
+ if read(GetPartyAssignment,"MAINTANK","player")~=false then return nil,true end
+ local fallback
+ for i=1,raid and count or count-1 do
+  local unit=(raid and "raid" or "party")..i
+  local main=read(GetPartyAssignment,"MAINTANK",unit)
+  if main==true or main==false and not fallback and read(UnitGroupRolesAssigned,unit)=="TANK" then
+   local guid=teammateIdentity(read,unit)
+   if guid then
+    local candidate={unit=unit,target=unit.."target",identity=guid,code=raid and 10+i or i,raid=raid}
+    if main then return candidate,true end
+    fallback=candidate
+   end
+  end
+ end
+ return fallback,true
+end
+local function currentTank(read)
+ if not tank or read(IsInRaid)~=tank.raid or read(GetPartyAssignment,"MAINTANK","player")~=false
+  or teammateIdentity(read,tank.unit)~=tank.identity then return false end
+ local main=read(GetPartyAssignment,"MAINTANK",tank.unit)
+ return main==true or main==false and read(UnitGroupRolesAssigned,tank.unit)=="TANK"
+end
+local function mayFocus(read)
+ return read(InCombatLockdown)==false and read(UnitAffectingCombat,"player")==false
+  and read(UnitExists,"focus")==false and currentTank(read) and read(UnitCanAssist,"player",tank.unit)==true
+end
+local function armFocus(button)
+ local read=ns.state.readableCall
+ if read(InCombatLockdown)~=false then return end
+ button:SetAttribute("type",nil)
+ local now=read(GetTime)
+ if not nextTankScan or type(now)~="number" or not setFocusSelector.validUntil or now>setFocusSelector.validUntil
+  or not T.current(setFocusSelector) or not mayFocus(read) then return end
+ -- The native macro still checks focus and combat when executed, even if
+ -- the player set their own focus after the app read an empty slot.
+ button:SetAttribute("macrotext","/stopmacro [@focus,exists][combat]\n/focus [nocombat,@"..tank.unit..",exists,help,nodead]")
+ button:SetAttribute("type","macro")
+end
+local function disarmFocus(button)
+ if ns.state.readableCall(InCombatLockdown)==false then button:SetAttribute("type",nil) end
+end
+local function refreshSelector(e,name,unit)
+ if not unit then
+  if e and e.unit then
+   e.button:SetAttribute("type",nil);e.unit=nil;e.validUntil=nil
+   if e.key then ClearOverrideBindings(e.owner) end
+  end
+  return e
+ end
+ if not e then
+  e={name=name,action="CLICK "..name..":LeftButton",owner=CreateFrame("Frame",nil,UIParent),button=targetButton(name,"none")}
+  e.button:SetAttribute("type",nil)
+  if unit=="setfocus" then
+   e.button:SetAttribute("unit",nil)
+   e.button:SetScript("PreClick",armFocus);e.button:SetScript("PostClick",disarmFocus)
+  end
+ end
+ if e.unit~=unit then
+  e.unit=unit
+  if unit~="setfocus" then e.button:SetAttribute("unit",unit);e.button:SetAttribute("type","target") end
+ end
+ if not T.current(e) then
+  if e.key then
+   ClearOverrideBindings(e.owner)
+   if not ns.keyPolicy.managedReason(e.key) and action(e.key,false)=="" and action(e.key,true)=="" then
+    pcall(SetOverrideBindingClick,e.owner,false,e.key,e.name,"LeftButton")
+   else e.key=nil end
+  end
+  if not e.key then assignManaged(e,false) end
+ end
+ return e
+end
+local function refreshTank(now)
+ local S=ns.state
+ local read=S.readableCall
+ nextTankScan=now+5
+ local chosen,grouped=findTank(read)
+ local same=tank and chosen and tank.unit==chosen.unit and tank.identity==chosen.identity
+ if read(InCombatLockdown)~=false or not S.managedSpells.available() then
+  -- Roster events in combat may invalidate selectors but never retarget them.
+  if not same then tank=nil end
+  return
+ end
+ -- A published key for the previous tank must not select a replacement.
+ if chosen and not same and tankPinUntil and now<=tankPinUntil then
+  chosen=nil;nextTankScan=tankPinUntil+.01
+ end
+ tank=chosen
+ focusSelector=refreshSelector(focusSelector,"FeuxtonRecipientFocusTarget",grouped and "focustarget")
+ tankSelector=refreshSelector(tankSelector,"FeuxtonRecipientTankTarget",tank and tank.target)
+ setFocusSelector=refreshSelector(setFocusSelector,"FeuxtonRecipientSetTankFocus",tank and "setfocus")
+end
+local function friendlyFocus(read)
+ if not teammateIdentity(read,"focus") or read(UnitCanAssist,"player","focus")~=true then return false end
+ if read(UnitInParty,"focus")==true then return true end
+ local index=read(UnitInRaid,"focus")
+ return type(index)=="number" and index>=1 and index<=40 and index==math.floor(index)
+end
+local function engaged(read,enemy,hasTarget)
+ return read(UnitExists,enemy)==true and read(UnitIsDeadOrGhost,enemy)==false and read(UnitCanAttack,"player",enemy)==true
+  and read(UnitAffectingCombat,enemy)==true and (not hasTarget or read(UnitIsUnit,enemy,"target")==false)
+end
+local function selectorBytes(e,code)
+ return string.char(code)..ns.state.bytes(ns.state.compactBindingCode(e.key),2)
+end
+function T.tankAssist(hasTarget)
+ local S=ns.state
+ local read=S.readableCall
+ local now=read(GetTime)
+ if type(now)~="number" then return end
+ if not nextTankScan or now>=nextTankScan then refreshTank(now) end
+ if not tank and not (focusSelector and focusSelector.unit) then return end
+ local focus=read(UnitExists,"focus")
+ if focus==true and focusSelector and focusSelector.unit and friendlyFocus(read)
+  and engaged(read,"focustarget",hasTarget) and T.current(focusSelector) then return selectorBytes(focusSelector,5) end
+ if not tank then return end
+ if focus==false and mayFocus(read) and T.current(setFocusSelector) then
+  tankPinUntil=now+.75;setFocusSelector.validUntil=tankPinUntil
+  return selectorBytes(setFocusSelector,tank.code+64)
+ end
+ if currentTank(read) and engaged(read,tank.target,hasTarget) and T.current(tankSelector) then
+  tankPinUntil=now+.75
+  return selectorBytes(tankSelector,tank.code)
+ end
+end
 function T.raidHeld(unit,guid,now)
  local e=T.raid
  return e and e.unit==unit and e.identity==guid and e.pinUntil and now<e.pinUntil

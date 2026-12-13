@@ -498,10 +498,12 @@ function S.denseStatePacket(now,tick)
     local actionTarget=ns.features.ActionTarget
     if actionTarget then
         local mode=coreIndex and floor(core.packet:byte(13)/8)%4
-        if mode==actionTarget.active and coreAge<=150 and core.packet:byte(17)==S.auraGeneration
+        local sentry=mode==actionTarget.inactive
+        if sentry then actionTarget.invalidate() end
+        if (sentry or mode==actionTarget.active) and coreAge<=150 and core.packet:byte(17)==S.auraGeneration
             and source.actionTarget and wire.sourceSchema(classID,source.actionTarget)
-            and 2304-liveBytes>=actionTarget.packedSize and count<24 then
-            local ok,page=pcall(actionTarget.packet,tick,mode)
+            and 2304-liveBytes>=(sentry and actionTarget.legacySentryPackedSize or actionTarget.packedSize) and count<24 then
+            local ok,page=pcall(sentry and actionTarget.sentryPacket or actionTarget.packet,tick,mode,2304-liveBytes)
             if ok and page then
                 local chunk=sourceChunk(source.actionTarget,0,packedSource(source.actionTarget,page,classID))
                 chunks[#chunks+1]=chunk;count=count+1;liveBytes=liveBytes+#chunk

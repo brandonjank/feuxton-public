@@ -40,6 +40,27 @@ local mouseoverFamily="Feuxton Mouseover Serpent Sting"
 local mouseoverStatus={outOfCombat=1,bindingUnavailable=2,noMouseover=3,existenceUnavailable=4,
     restricted=5,guidUnavailable=6,guidInvalid=7,byteLimit=8,slotLimit=9,hoverChanged=10,producerError=11,packed=12}
 H.mouseoverStingStatus=mouseoverStatus
+
+-- This is a single NPC exception for Sting, not general Elemental immunity.
+-- A restricted GUID can leave the public name readable in Ragefire Chasm.
+-- A missing bit never proves that the spell will land.
+function H.isMoltenElemental(unit,identity)
+    local read=S.readableCall
+    local entry=read(UnitCreatureID,unit)
+    if type(entry)=="number" and entry>0 then return entry==11321 end
+    local guid=identity or read(UnitGUID,unit)
+    if guid and guid~=ns.wire.hunterMouseoverToken then
+        if type(guid)~="string" then return nil end
+        local id=guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-%x+$")
+        if id then return id=="11321" end
+        return nil
+    end
+    if read(UnitName,unit)=="Molten Elemental" and read(GetRealZoneText)=="Ragefire Chasm"
+        and read(UnitIsPlayer,unit)==false and read(UnitPlayerControlled,unit)==false then
+        return true
+    end
+end
+
 local petCommandName="Feuxton Hunter Pet Attack"
 local petFollowCommandName="Feuxton Pet Follow"
 local petModes={PET_MODE_ASSIST=1,PET_MODE_DEFENSIVE=2,PET_MODE_DEFENSIVEASSIST=2,PET_MODE_AGGRESSIVE=3,PET_MODE_PASSIVE=4}
@@ -424,13 +445,14 @@ function H.mouseoverStingPacket(tick,budget,noFreeSlot)
             end
         end
     end
+    local molten=dead==false and attackable==true and H.isMoltenElemental("mouseover",identity)
     if publicMouseover(UnitExists)~=true or H.mouseoverIdentity()~=identity or generation~=hover.generation or targetGeneration~=S.auraGeneration then
         return nil,mouseoverStatus.hoverChanged
     end
     local flags=tri(exists)+tri(dead)*4+tri(attackable)*16+tri(visible)*64+tri(sameAsTarget)*256+tri(enemyCombat)*1024+tri(aura)*4096+tri(inRange)*16384
     local packet=ns.wire.schemas.hunterMouseoverSting..S.bytes(S.setupSession,4)..S.bytes(tick,4)..S.bytes(targetGeneration,1)
         ..S.bytes(generation,4)..S.bytes(rank,4)..S.bytes(key,2)..S.bytes(use,1)..S.bytes(flags,2)
-        ..S.bytes(tri(healthEnough)+tri(self)*4,1)..S.bytes(damage or 0,3)..S.bytes(#identity,1)..identity
+        ..S.bytes(tri(healthEnough)+tri(self)*4+(molten and 16 or 0),1)..S.bytes(damage or 0,3)..S.bytes(#identity,1)..identity
     return packet..S.bytes(S.adler32(packet),4),mouseoverStatus.packed
 end
 

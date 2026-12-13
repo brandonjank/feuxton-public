@@ -1,7 +1,7 @@
 -- Native Action Targeting is separate from the selected target and its receipts.
 local _, ns = ...
 local S = ns.state
-local A = {inactive=1, active=2, unknown=3, packedSize=25}
+local A = {inactive=1, active=2, unknown=3, packedSize=25, sentryPackedSize=20, legacySentryPackedSize=19, tankAssistPackedSize=23}
 ns.features.ActionTarget=A
 
 local unit="softenemy"
@@ -120,6 +120,109 @@ function A.packet(tick,coreMode)
     end
     local packet=ns.wire.schemas.actionTarget..S.bytes(S.setupSession,4)..S.bytes(tick,4)..S.bytes(hard,1)
         ..S.bytes(lastGuid and generation or 0,4)..S.bytes(flags,1)..S.bytes(id,4)..S.bytes(key,2)
+    return packet..S.bytes(S.adler32(packet),4)
+end
+
+-- An inactive soft target leaves HAT1 available for a shorter, disjoint
+-- selected-target report. Older readers skip this optional source by length.
+local function singleKey(action,key)
+    if S.isSecret(key) or type(key)~="string" or ns.keyPolicy.reason(key) then return 0 end
+    local code
+    if action=="TURNRIGHT" and key=="RIGHT" then code=39
+    elseif action=="TURNLEFT" and key=="LEFT" then code=37
+    elseif action=="TARGETNEARESTENEMY" and key=="TAB" then code=9
+    else
+        code=S.compactBindingCode(key)
+        if code==0 or code>255 then return 0 end
+    end
+    -- Re-read both the saved assignment and effective override every update.
+    if S.readableCall(GetBindingAction,key,false)~=action or S.readableCall(GetBindingAction,key,true)~=action then return 0 end
+    return code
+end
+
+local function commandKey(action)
+    local ok,first,second=pcall(GetBindingKey,action)
+    if not ok then return 0 end
+    local code=singleKey(action,first)
+    if code==0 then code=singleKey(action,second) end
+    return code
+end
+
+local function tri(value)
+    return value==true and 2 or value==false and 1 or 0
+end
+
+local function hostileNpc(read,guid)
+    if type(guid)~="string" then return nil end
+    if #guid>80 or not guid:match("^Creature%-%d+") then return false end
+    local reaction=read(UnitReaction,"target","player")
+    local enemy,attackable=read(UnitIsEnemy,"target","player"),read(UnitCanAttack,"player","target")
+    local player,controlled=read(UnitIsPlayer,"target"),read(UnitPlayerControlled,"target")
+    if not ordinal(reaction,9) or reaction<1 or not (tri(enemy)>0 and tri(attackable)>0 and tri(player)>0 and tri(controlled)>0) then return nil end
+    if type(UnitIsOtherPlayersPet)=="function" and read(UnitIsOtherPlayersPet,"target")~=false then return nil end
+    return reaction<=3 and enemy and attackable and not player and not controlled and not ns.features.TankAggro.isSelectedTotem("target")
+end
+
+local function tapSupported()
+    if S.isSecret(UnitIsTapDenied) then return false end
+    return type(UnitIsTapDenied)=="function" or (UnitIsTapDenied==nil and
+        type(UnitIsTapped)=="function" and type(UnitIsTappedByPlayer)=="function")
+end
+
+local function tapAllowed(read)
+    -- Only an absent API selects the older pair. A failed, restricted or
+    -- inconclusive current check must never be repaired by the legacy route.
+    if UnitIsTapDenied==nil then
+        local tapped,mine=read(UnitIsTapped,"target"),read(UnitIsTappedByPlayer,"target")
+        if type(tapped)~="boolean" or type(mine)~="boolean" or (mine and not tapped) then return nil end
+        return not tapped or mine
+    end
+    local denied=read(UnitIsTapDenied,"target")
+    if denied==true then return false end
+    if denied~=false then return nil end
+    if type(UnitIsTapped)=="function" then
+        local tapped=read(UnitIsTapped,"target")
+        if tapped==true then return read(UnitIsTappedByPlayer,"target") end
+        if tapped~=false then return nil end
+    end
+    return true
+end
+
+function A.sentryPacket(tick,coreMode,budget)
+    if budget and budget<A.legacySentryPackedSize then return nil end
+    if coreMode~=A.inactive or A.mode()~=A.inactive or S.bindingsValid~=true
+        or not ordinal(tick,uintLimit) or not ordinal(S.setupSession,uintLimit) or not ordinal(S.auraGeneration,256)
+        or type(UnitReaction)~="function" or not tapSupported() then return nil end
+    local read,hard=S.readableCall,S.auraGeneration
+    local exists=read(UnitExists,"target")
+    if type(exists)~="boolean" then return nil end
+    local dead,hostile,tap,guid,stationary
+    if exists then
+        guid=read(UnitGUID,"target")
+        dead=read(UnitIsDeadOrGhost,"target")
+        if dead==false then
+            hostile=hostileNpc(read,guid)
+            tap=tapAllowed(read)
+        end
+    end
+    local speed=read(GetUnitSpeed,"player")
+    if type(speed)=="number" and speed>=0 then stationary=speed==0 end
+    if read(IsMouselooking)==true or read(IsPlayerMoving)==true then stationary=false end
+    local turn,nearest=commandKey("TURNRIGHT"),commandKey("TARGETNEARESTENEMY")
+    -- At the old exact budget, preserve the original page and checksum.
+    local extended=not budget or budget>=A.sentryPackedSize
+    local left=extended and commandKey("TURNLEFT") or 0
+    if (turn~=0 and turn==nearest) or (left~=0 and (left==turn or left==nearest)) then return nil end
+    local assist
+    if not budget or budget>=A.tankAssistPackedSize then
+        local selectors=ns.features.RecipientTargeting
+        assist=read(selectors and selectors.tankAssist,exists)
+    end
+    if hard~=S.auraGeneration or read(UnitExists,"target")~=exists or (exists and read(UnitGUID,"target")~=guid) then return nil end
+    local flags=tri(exists)+4*tri(dead)+16*tri(hostile)+64*tri(tap)+256*tri(stationary)
+    local packet=ns.wire.schemas.actionTarget..S.bytes(S.setupSession,4)..S.bytes(tick,4)
+        ..string.char(hard,83)..S.bytes(flags,2)..(extended and string.char(turn,nearest,left) or string.char(turn,nearest))
+    if type(assist)=="string" and #assist==3 then packet=packet..assist end
     return packet..S.bytes(S.adler32(packet),4)
 end
 
