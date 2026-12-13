@@ -1,9 +1,9 @@
 {
     "schemaVersion":  1,
-    "addonVersion":  "1.191.0",
+    "addonVersion":  "1.195.0",
     "interfaceVersion":  16001,
     "contract":  "feuxton-dense-v99",
-    "sourceRevision":  "eb15726b13a30fcb0e20fbd36d365db77ffcd6d5",
+    "sourceRevision":  "9f086021034b6eb408308e2b449689ee443b710c",
     "files":  [
                   {
                       "path":  "Activity.lua",
@@ -22,8 +22,8 @@
                   },
                   {
                       "path":  "Classes/Hunter.lua",
-                      "sha256":  "9DBB92C9471151502551D6ED1905237728BBABAAD16B62798BB2C8533D889E11",
-                      "size":  21312
+                      "sha256":  "253AFA1C8F14A9D488AF61AC63313A9E77C286FA701D882D4A59FEF2A69EEE5B",
+                      "size":  22359
                   },
                   {
                       "path":  "Classes/Mage.lua",
@@ -62,8 +62,8 @@
                   },
                   {
                       "path":  "CoreTransport.lua",
-                      "sha256":  "92DFF70B89E3C394D727306BC1CC0340F72804C832E4DBB647B46B544E921E96",
-                      "size":  8904
+                      "sha256":  "1AE3227B315DB775FEF10712D8B3C060CA9868549D7099126B18E33E70B2FADF",
+                      "size":  9038
                   },
                   {
                       "path":  "Diagnostics.lua",
@@ -72,8 +72,8 @@
                   },
                   {
                       "path":  "Features/ActionTarget.lua",
-                      "sha256":  "C4D03A8F054DF4B576C53471ED95F45DF1853AC8977354364D62C02FDEA65F5A",
-                      "size":  6981
+                      "sha256":  "2FCF3B8B5DBE954775767D5CB5EE69AF89F2F8C59124F1EE6B5D8196C2206F4D",
+                      "size":  12226
                   },
                   {
                       "path":  "Features/AuraDiagnostics.lua",
@@ -192,8 +192,8 @@
                   },
                   {
                       "path":  "Features/RecipientTargeting.lua",
-                      "sha256":  "F49F57F1BF16725F715588252CB54BEF322B2309851C0197AF788C95B75FD812",
-                      "size":  7727
+                      "sha256":  "FBEB8C2951E119D5B111E07F6252AFD5D1EE8F6D81DB91747D34BC6025E2E06C",
+                      "size":  14635
                   },
                   {
                       "path":  "Features/Rendering.lua",
@@ -227,12 +227,12 @@
                   },
                   {
                       "path":  "Feuxton.lua",
-                      "sha256":  "E52119EDF64EEC92DBE824664465797C7626F17B99AB52D34F196EC4986ECFFB",
+                      "sha256":  "F8C14334284B8F1E05C288E2593CA5F509C0F4251E582E2D7964AEA0549F2027",
                       "size":  6378
                   },
                   {
                       "path":  "Feuxton.toc",
-                      "sha256":  "4F681EB54CD03170B57F970AF267CD44B45FB61B951777C8E87448CB3FF183F8",
+                      "sha256":  "4D9076D78E0D675758520158926E6599FA78A0886521B9BAB4AD7318A8891D19",
                       "size":  1489
                   },
                   {
@@ -282,8 +282,8 @@
                   },
                   {
                       "path":  "SetupTransport.lua",
-                      "sha256":  "30A3E1CAE1517EA7E3422A03B8E37CEFA2A81A2C410DCB14CE2BB7DE013438F1",
-                      "size":  67282
+                      "sha256":  "FF377B790B50DAD581CA02BC1289B23915250907C93091E070C57724C43B5633",
+                      "size":  67505
                   },
                   {
                       "path":  "SpellCatalog.lua",
