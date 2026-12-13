@@ -266,6 +266,9 @@ end
 local function isSelfBulwark(candidate)
     return candidate.unit=="player" and candidate.abilityKey=="paladin.templarsBulwark"
 end
+local function damageRacial(candidate)
+    return candidate.abilityKey=="racial.bloodFury" or candidate.abilityKey=="racial.berserking"
+end
 local directPlayerActions={
     ["paladin.holyShield"]=true,["paladin.holyWrath"]=true,
     ["paladin.righteousFury"]=true,["paladin.devotionAura"]=true,["paladin.retributionAura"]=true,
@@ -287,9 +290,14 @@ local function availableManagedKey(candidate)
     -- existing safety controls and items.
     if candidate.cancelAura or candidate.mouseoverDispel then return freeManagedKey(M.extendedKeys) or freeManagedKey(M.keys) end
     local recovery=fallbackKeys(candidate)
-    return (recovery and freeManagedKey(M.itemKeys))
-        or freeManagedKey(M.keys)
-        or ((candidate.explicit or recovery) and freeManagedKey(M.extendedKeys))
+    local key=(recovery and freeManagedKey(M.itemKeys)) or freeManagedKey(M.keys)
+    -- Aspects and damage racials can reach F13-F24 after the spellbook scan.
+    -- Prefer ordinary punctuation there, retaining the high key as a last resort.
+    if key and candidate.unit=="player" and (tonumber(key:match("%-F(%d+)$")) or 0)>12
+        and (damageRacial(candidate) or S.isPlayerAspectSpell and S.isPlayerAspectSpell(candidate.id)) then
+        return freeManagedKey(M.extendedKeys) or key
+    end
+    return key or ((candidate.explicit or recovery) and freeManagedKey(M.extendedKeys))
         or nil
 end
 local function allocationOrder(candidates)
@@ -774,7 +782,7 @@ selectPlayerMapping=function(candidate,mappings,class)
         return nil
     end
     -- An ordinary binding cannot replace extra secure macro actions.
-    local selfAction=isSelfSeal(candidate) or isSelfBulwark(candidate) or candidate.unit=="player" and directPlayerActions[candidate.abilityKey]==true
+    local selfAction=isSelfSeal(candidate) or isSelfBulwark(candidate) or candidate.unit=="player" and (directPlayerActions[candidate.abilityKey]==true or damageRacial(candidate))
     local recipientSelf=candidate.unit=="player" and recipientSelfActions[candidate.abilityKey]==true
     local explicitSelf=recipientSelf or candidate.unit=="player" and candidate.abilityKey=="paladin.purify"
     local wrath=candidate.abilityKey=="paladin.hammerWrath"
