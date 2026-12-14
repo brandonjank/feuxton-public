@@ -221,23 +221,31 @@ do
         for i=at,at+count-1 do local byte=string.byte(packet,i);if byte==nil then return nil end;value=value+byte*factor;factor=factor*256 end
         return value
     end
-    local function placeVitalsRow(frame,row,index,columns,stripTop)
+    local function placeVitalsRow(frame,row,index,columns,stripTop,packed)
         local function field(widget,x,y,width,height)
             if stripTop then
                 positionOnHud(widget,x,stripTop+y)
                 widget:SetSize(width,height)
             else place(widget,frame,x,y,width,height) end
         end
-        local first,last=(index-1)*5,index*5-1
+        -- On the movable Paladin the first three values share a row with
+        -- the label references. Start the full six-column grid below it.
+        local function cell(widget,flat,count)
+            local line=math.floor(flat/columns)
+            local column=flat%columns
+            if packed and line==0 then column=column-3 end
+            field(widget,10+column*72,4+line*13+(packed and line>0 and 1 or 0),count*72,13)
+        end
+        local first=(index-1)*5+(packed and 3 or 0)
+        local last=first+4
         local firstLine=math.floor(first/columns)
         local split=math.min(last,(firstLine+1)*columns-1)
         for col,text in ipairs(row.fields) do
-            local flat=first+col-1
-            field(text,10+flat%columns*72,4+math.floor(flat/columns)*13,72,13)
+            cell(text,first+col-1,1)
         end
-        field(row.backings[1],10+first%columns*72,4+firstLine*13,(split-first+1)*72,13)
+        cell(row.backings[1],first,split-first+1)
         row.wraps=split<last
-        if row.wraps then field(row.backings[2],10,4+(firstLine+1)*13,(last-split)*72,13) end
+        if row.wraps then cell(row.backings[2],split+1,last-split) end
     end
     local function setVitalsBacking(row,visible)
         if row.backingVisible==visible then return end
@@ -295,7 +303,7 @@ do
         end
         -- A native setter can mutate and then fail. Force a complete repaint on
         -- recovery rather than trusting any cached successful color/block.
-        state.colors={};state.blocks={};state.extent=0;state.paintedCells=0
+        state.colors={};state.blocks={};state.extent=0;state.paintedCells=0;state.usedSlots=0
     end
     function ns.configureProductionVitals(profile)
         local width=footerWidth(profile)
@@ -316,13 +324,13 @@ do
             state.width=width
         end
         local columns=width==500 and 6 or 9
-        if state.columns~=columns or state.topStrip~=profile.topStrip then
+        if state.columns~=columns or state.topStrip~=profile.topStrip or state.packed~=profile.packedVitals then
             -- The 56-pixel split is between complete rows of native glyphs.
             -- Re-anchor their ordinary FontStrings, never the source values.
             for index,row in ipairs(state.rows) do
-                placeVitalsRow(state.frame,row,index,columns,profile.topStrip and profile.nativeVitalsTop or nil)
+                placeVitalsRow(state.frame,row,index,columns,profile.topStrip and profile.nativeVitalsTop or nil,profile.packedVitals)
             end
-            state.columns=columns;state.topStrip=profile.topStrip
+            state.columns=columns;state.topStrip=profile.topStrip;state.packed=profile.packedVitals
         end
         state.frame:SetSize(width,height);state.header:SetSize(width,20)
         positionOnHud(state.frame,0,profile.nativeVitalsTop)
@@ -358,8 +366,12 @@ do
         state.packet=nil
         local rows={}
         local hunter=classID==1 and ns.classes.HUNTER
-        for index,row in ipairs(state.rows) do
-            local unit=row.unit;local generationBefore=number(S.auraGeneration,255)
+        local used=0
+        for index,unit in ipairs(productionUnits) do
+            -- Render into the next free slot. The committed FHV3 mask, never
+            -- the numeric contents, advances the physical slot on both sides.
+            local row=state.rows[state.packed and used+1 or index]
+            local generationBefore=number(S.auraGeneration,255)
             local exists=query(UnitExists,unit)
             local flags=tri(exists)+tri(query(UnitIsVisible,unit))*4+tri(query(UnitIsDeadOrGhost,unit))*16
             local hunterHover=hunter and unit=="mouseover" and mouseoverGeneration~=0
@@ -400,10 +412,21 @@ do
             -- Back only the cells carrying native numbers. Empty unit slots
             -- leave the world visible, with the same fixed read coordinates.
             setVitalsBacking(row,mask~=0)
+            if mask~=0 then used=used+1 end
             local parts={S.bytes(index,1),S.bytes(flags,1),S.bytes(powerType or 255,1),S.bytes(identityKind,1),S.bytes(#guid,1),guid,S.bytes(mask,1)}
             for _,value in ipairs(values) do parts[#parts+1]=S.bytes(value.status,1)..S.bytes(value.value,4) end
             rows[#rows+1]=table.concat(parts)
         end
+        if state.packed then
+            -- An empty candidate may already have cleared the first spare
+            -- slot. Clear every retired slot before publishing the new stamp.
+            for i=used+1,state.usedSlots do
+                local row=state.rows[i]
+                for _,text in ipairs(row.fields) do clearText(text) end
+                setVitalsBacking(row,false)
+            end
+        end
+        state.usedSlots=used
         local sampler=ns.features and ns.features.RangeCensus;local census={}
         if sampler and type(sampler.capture)=="function" then
             local ok,value=pcall(sampler.capture,true)

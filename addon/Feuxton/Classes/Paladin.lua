@@ -116,22 +116,49 @@ local baseSlots=#paladin.packetKeys
 local protectionCount=#ns.spellCatalog.PALADIN.protectionKeys
 local utilityCount=#ns.spellCatalog.PALADIN.utilityKeys
 local firstUtility=baseSlots+protectionCount+1
-local nativeSplit=28
+-- Align every spell on the same column grid. Utility dials and auras share
+-- the space above the four range signals, leaving room for the hover timer.
+local nativeSplit,primaryCount,columnPitch=28,14,44
+local gridLeft,primaryColumns=6,10
+local utilityLeft=gridLeft+(primaryCount%primaryColumns)*columnPitch
+local utilityColumns=math.floor((500-utilityLeft)/columnPitch)
+local finalTile=firstUtility+utilityCount -- Divine Shield
+
+-- Keep the movable link anchored at its header. All fixed timing and name
+-- widgets come before the optional vitals, whose last slots remain clear.
+function paladin.configureRectangle(profile)
+    local timing=profile.nativeVitalsTop
+    profile.key="paladin-500-v2"
+    profile.marker={1,16/255,32/255}
+    profile.packedVitals=true
+    profile.hoverClockX=utilityLeft+(finalTile-primaryCount-utilityColumns)*columnPitch
+    profile.nativeSignalsTop=timing
+    profile.nativeNameTop=timing+profile.nativeSignalsHeight
+    profile.nativeVitalsTop=profile.nativeNameTop+profile.nativeNameHeight
+    profile.nativeReferenceTop=profile.nativeVitalsTop+4
+    profile.footerTop=profile.nativeNameTop-20
+    profile.height=profile.nativeVitalsTop+profile.nativeVitalsHeight
+end
+
+local compactArt
+local secondaryTiles={}
 local function nativeBand(S,y)
     if y<nativeSplit then return S.paladinNativePanel,y end
     return S.paladinNativeTail,y-nativeSplit
 end
 local function nativeTileOrigin(index)
-    if index<=14 then
+    if index<=primaryCount then
         local slot=index-1
-        return 6+slot%10*44,4+math.floor(slot/10)*24
+        return gridLeft+slot%primaryColumns*columnPitch,4+math.floor(slot/primaryColumns)*24
     end
-    local slot=index-15
+    local slot=index-primaryCount-1
+    if compactArt then return utilityLeft+slot%utilityColumns*columnPitch,nativeSplit+math.floor(slot/utilityColumns)*20 end
     return 186+slot%9*34,28+math.floor(slot/9)*20
 end
 local function nativeAuraOrigin(index)
     local x,y=nativeTileOrigin(index)
-    if index<=14 then return x+36,y end
+    if index<=primaryCount then return x+36,y end
+    if compactArt then return x+30,y end
     return x+10,y+6
 end
 local shieldX,holyShieldX,forbearanceX=446,462,474
@@ -292,7 +319,7 @@ local function initializeNative(S)
     local function spellTile(key,index)
         local x,y=nativeTileOrigin(index)
         local band,offset=nativeBand(S,y)
-        local large=index<=14
+        local large=index<=primaryCount
         local size=large and 16 or 8
         local tile={icon=cell("ARTWORK",size,x,y),dial=cell("BACKGROUND",size,x+(large and 18 or 0),y+(large and 0 or 8)),visualSignals={}}
         local spec=previewSpecs[key:sub(9)]
@@ -305,6 +332,7 @@ local function initializeNative(S)
             ns.features.RangeTracking.initialize(dot,1,.65,0,1);tile.visualSignals[j]=dot
         end
         if index~=17 then tile.manaCost=ns.features.SpellBridge.createManaCost(band,x,offset+(large and 20 or 16),28) end
+        if not large then secondaryTiles[index]=tile end
         local use=S.attachSpellUse(band,tile.icon,key);use.useDot:ClearAllPoints();use.useDot:SetPoint("TOPRIGHT",tile.icon,"TOPRIGHT",0,0)
         return tile
     end
@@ -320,12 +348,34 @@ local function initializeNative(S)
     for i,key in ipairs(ns.spellCatalog.PALADIN.utilityKeys) do
         paladin.utilityTiles[i]=spellTile(key,firstUtility+i-1)
     end
-    paladin.divineShieldTile=spellTile("paladin.divineShield",firstUtility+utilityCount)
+    paladin.divineShieldTile=spellTile("paladin.divineShield",finalTile)
 end
 
 function paladin.configureNativeBands(profile)
     local S=ns.state
     ns.paladinTopGeometry.point(S.paladinNativeTail,S.hud,0,profile.native+nativeSplit)
+    if not profile.packedVitals or compactArt then return end
+    -- Saved variables select the layout only after widget construction.
+    -- Reposition once before native aura adoption, never on each tick.
+    compactArt=true
+    paladin.auraConfiguration=nil
+    local function move(widget,x,y)
+        widget:ClearAllPoints()
+        widget:SetPoint("TOPLEFT",x,nativeSplit-y)
+    end
+    for index=primaryCount+1,finalTile do
+        local tile=secondaryTiles[index]
+        local x,y=nativeTileOrigin(index)
+        tile.icon:SetSize(16,16)
+        move(tile.icon,x,y)
+        move(tile.dial,x+18,y)
+        for j,dot in ipairs(tile.visualSignals) do move(dot,x+18+(j-1)*6,y+10) end
+        if tile.aura then move(tile.aura,nativeAuraOrigin(index)) end
+        if tile.manaCost then
+            move(tile.manaCost.bar,x,y+16)
+            move(tile.manaCost.valid,x+30,y+16)
+        end
+    end
 end
 
 local function paintRGB(cells,bytes)

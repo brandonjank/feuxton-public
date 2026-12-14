@@ -45,10 +45,23 @@ local function equippedShield(S)
     return shield and 2 or 1
 end
 
+-- WRS1 shield byte, bits 2-3. Zero carries no exclusion, never proof
+-- that the creature can bleed. Sample the selected target on this tick.
+local function rendExclusion(S)
+    local ok,name,id=pcall(UnitCreatureType,"target")
+    if not ok then return 0 end
+    local kind=uint(id,255)
+    if kind and kind>0 then return kind==4 and 4 or kind==9 and 8 or 0 end
+    if S.isSecret(name) or type(name)~="string" or name=="" then return 0 end
+    local locale=S.readableCall(GetLocale)
+    if locale~="enUS" and locale~="enGB" then return 0 end
+    return name=="Elemental" and 4 or name=="Mechanical" and 8 or 0
+end
+
 local yes,no={0,1,0,1},{1,0,0,1}
 -- These learned spells can have an empty power-cost result. Bloodrage
 -- costs health, so zero here refers only to the rage pool.
-local noRage={["warrior.attack"]=true,["warrior.charge"]=true,["warrior.bloodrage"]=true,
+local noRage={["warrior.attack"]=true,["warrior.charge"]=true,["warrior.bloodrage"]=true,["warrior.victoryRush"]=true,
     ["warrior.battleStance"]=true,["warrior.defensiveStance"]=true,["warrior.berserkerStance"]=true}
 local function paint(dot,raw)
     local R=ns.features.RangeTracking
@@ -143,7 +156,7 @@ function H.initializePreview()
             ..bytes(currentSpell(S,heroic,byKey["warrior.heroicStrike"]),1)
             ..bytes(currentSpell(S,cleave,byKey["warrior.cleave"]),1)..bytes(bridge.auraRevision or 0,4)
         for i=1,3 do parts[#parts+1]=bytes(uint(S.setupTalentPoints and S.setupTalentPoints[i],100) or 255,1) end
-        parts[#parts+1]=bytes(paint(melee,range),1)..bytes(equippedShield(S),1)
+        parts[#parts+1]=bytes(paint(melee,range),1)..bytes(equippedShield(S)+rendExclusion(S),1)
         local packet=table.concat(parts)
         local sum=S.adler32(packet)
         for i,d in ipairs(bridge.stamp) do

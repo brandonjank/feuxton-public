@@ -3,7 +3,9 @@
 local _,ns=...
 local X={cache={}}
 ns.features.ControlEffects=X
-X.freedom={key="paladin.freedom",name="Blessing of Freedom",support=true,offGlobalCooldown=true}
+-- Freedom has its own recipient receipt but shares the Paladin's GCD.
+-- Both public cooldown reads and the native dial must include it.
+X.freedom={key="paladin.freedom",name="Blessing of Freedom",support=true,offGlobalCooldown=false}
 X.units={"player","party1","party2","party3","party4","target","mouseover"}
 -- Keep the original Purify slot stable for existing HHX7 recordings.
 local purifySpec={key="paladin.purify",name="Purify",unit="player"}
@@ -530,6 +532,30 @@ local function active(name,unit,cache)
  end
  scan.done=true
 end
+-- Optional HHX7 rows precede the original Cleanse suffix. Use a reserved
+-- flag byte so the existing zero-to-seven Cleanse flags remain unambiguous.
+local function economyRank(S,id)
+ local entry=S.managedSpells.delivery("PALADIN","Consecration:"..id)
+ if not entry or entry.id~=id or not S.bindingsValid then return end
+ local code=S.compactBindingCode(entry.key)
+ if not code or code==0 or value(S.bookAPI.IsSpellKnown or IsSpellKnown,id)~=true then return end
+ local cost=ns.features.CastTracking.manaFraction(id,true)
+ if cost<=0 or cost>200 then return end
+ local usable,mana=ns.features.RangeTracking.readUsability(S.spellAPI.IsSpellUsable or IsUsableSpell,id)
+ if usable.value~=true or mana.value~=false then return end
+ return S.bytes(code,2)..S.bytes(cost,1)
+end
+local function optionalSupport(S,paladin,combat)
+ if combat==false and ns.features.MineralTracking then
+  local code=ns.features.MineralTracking.offer()
+  if code and code>0 then return S.bytes(241,1)..S.bytes(code,2) end
+ elseif combat==true and paladin then
+  local first=economyRank(S,26573)
+  local second=economyRank(S,20116)
+  if first or second then return S.bytes(240+(first and 2 or 0)+(second and 4 or 0),1)..(first or "")..(second or "") end
+ end
+ return ""
+end
 function X.tracking()
  local S=ns.state;local api=type(C_Minimap)=="table" and C_Minimap or {}
  local count=value(api.GetNumTrackingTypes or GetNumTrackingTypes)
@@ -779,7 +805,7 @@ function X.packet(tick)
  if class=="PALADIN" then freedom,freedomRangeOK,freedomRangeRaw,freedomUsableOK,freedomUsableRaw,freedomManaRaw,freedomRangeSource,freedomUsableSource=F.spell(X.freedom,"player") else freedom={id=0} end
  local entry=class=="PALADIN" and F.delivery(X.freedom) or nil
  packet=packet..S.bytes(freedom.id or 0,4)..S.bytes(entry and S.compactBindingCode(entry.key) or 0,2)..S.bytes(S.spellUseCode(X.freedom.key),1)
- if X.tiles then local tile=X.tiles[4];tile.spellID=(freedom.id or 0)>0 and freedom.id or nil;tile.known=learned(freedom);tile.offGlobalCooldown=true;S.renderCooldown(tile);ns.features.RangeTracking.render(tile.signals,freedom.id or 0,"player",freedomRangeOK,freedomRangeRaw,freedomUsableOK,freedomUsableRaw,freedomManaRaw,freedomRangeSource,freedomUsableSource);if class=="PALADIN" and (freedom.id or 0)>0 and not tile.useKey then S.attachSpellUse(S.hud,tile.dial,X.freedom.key);tile.useKey=X.freedom.key end end
+ if X.tiles then local tile=X.tiles[4];tile.spellID=(freedom.id or 0)>0 and freedom.id or nil;tile.known=learned(freedom);tile.offGlobalCooldown=X.freedom.offGlobalCooldown==true;S.renderCooldown(tile);ns.features.RangeTracking.render(tile.signals,freedom.id or 0,"player",freedomRangeOK,freedomRangeRaw,freedomUsableOK,freedomUsableRaw,freedomManaRaw,freedomRangeSource,freedomUsableSource);if class=="PALADIN" and (freedom.id or 0)>0 and not tile.useKey then S.attachSpellUse(S.hud,tile.dial,X.freedom.key);tile.useKey=X.freedom.key end end
  local selfIdentity,hoverIdentity,playerEffects,hoverEffects
  local hoverSession,hoverGeneration=S.setupSession,S.auraGeneration
  for index,unit in ipairs(X.units) do
@@ -837,6 +863,7 @@ function X.packet(tick)
  packet=packet..S.bytes(paladin and 1 or 0,1)..S.bytes(purify.id or 0,4)..S.bytes(purifyKey,2)..S.bytes(purifyUse,1)..S.bytes(purifyFlags,1)..S.bytes(flag(effects.poison)+flag(effects.disease)*4+nativeFlags,1)
  packet=packet..S.bytes(flag(effects.debuffsComplete),1)..S.bytes(#effects.debuffs,1)
  for _,aura in ipairs(effects.debuffs) do packet=packet..S.bytes(aura.id,4)..S.bytes(aura.types,1) end
+ packet=packet..optionalSupport(S,paladin,contexts[5])
  if paladin then
   local cleanse,key,use,flags,conditional=selfCleanseReading(S,G,F,cleanseSpec,class,X.cleanseTile)
   if cleanse.id==cleanseSpec.pinnedSpellID and learned(cleanse) then

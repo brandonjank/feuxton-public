@@ -251,6 +251,16 @@ function M.catalog()
         local arcane=actionTargetArcaneCandidate(candidates)
         if arcane then candidates[#candidates+1]=arcane end
     end
+    -- The regular Consecration family keeps the player's highest-rank key.
+    -- Separate, pinned families can never be repointed at a different rank.
+    if class=="PALADIN" and byName.Consecration then
+        for _,id in ipairs({26573,20116}) do
+            if byName.Consecration.id~=id and S.safeField(S.readableCall(S.spellAPI.GetSpellInfo,id),"name")=="Consecration" then
+                add(id,"Consecration","player",true,nil,nil,"Consecration:"..id,
+                    {key="paladin.consecration",pinnedSpellID=id})
+            end
+        end
+    end
     return candidates,class
 end
 local function freeManagedKey(pool)
@@ -289,9 +299,12 @@ local function playerHelpfulButtonEligible(mapping)
     return healing and healing.playerHelpfulButtonEligible and healing.playerHelpfulButtonEligible(mapping)==true
 end
 local function availableManagedKey(candidate)
-    -- High function keys can bind successfully without reaching WoW. Prefer
-    -- ordinary keys for optional pet commands, leaving stock bar keys alone.
-    if candidate.hunterPet then return freeManagedKey(M.extendedKeys) or freeManagedKey(M.keys) end
+    -- A high function key can bind successfully without reaching WoW.
+    -- In LBRS, both pinned Consecration ranks timed out on Shift+F19/F20.
+    -- Exact player rank matches still win when choosing the delivery.
+    if candidate.hunterPet or (candidate.abilityKey=="paladin.consecration" and candidate.pinnedSpellID==candidate.id) then
+        return freeManagedKey(M.extendedKeys) or freeManagedKey(M.keys)
+    end
     -- Learnable utilities can use spare spell keys, while late-learned class
     -- actions and emergency commands keep a separate source of capacity.
     -- Optional aura cancellation must leave the bounded recovery bank to
@@ -545,7 +558,8 @@ function M.export(bindingTiles)
     local result={}
     for family,entry in pairs(M.deliveries) do
         if entry.playerContextSelf and not playerSelfTargetCurrent() then entry=M.entries[family] end
-        if entry and not entry.hunterPet and not entry.mouseoverDispel and not entry.actionTargetArcane and entry.id>0 and M.deliveryCurrent(entry) then result[#result+1]=entry end
+        local economy=family=="PALADIN:Consecration:26573" or family=="PALADIN:Consecration:20116"
+        if entry and not economy and not entry.hunterPet and not entry.mouseoverDispel and not entry.actionTargetArcane and entry.id>0 and M.deliveryCurrent(entry) then result[#result+1]=entry end
     end
     table.sort(result,function(a,b) return a.slot<b.slot end)
     S.setupMappings=result
@@ -770,9 +784,10 @@ scanPlayerBindings=function()
 end
 selectPlayerMapping=function(candidate,mappings,class)
     if not candidate or candidate.id<=0 then return nil end
-    if class=="HUNTER" and candidate.abilityKey=="hunter.revivePet" and candidate.id==982 then
+    if class=="HUNTER" and candidate.abilityKey=="hunter.revivePet" and candidate.id==982 or
+        class=="PALADIN" and candidate.abilityKey=="paladin.consecration" and candidate.pinnedSpellID==candidate.id then
         for _,mapping in ipairs(mappings or {}) do
-            if mapping.id==982 and mapping.actionType=="spell" and playerMappingCurrent(mapping) then
+            if mapping.id==candidate.id and mapping.actionType=="spell" and playerMappingCurrent(mapping) then
                 mapping.unit=candidate.unit;mapping.abilityKey=candidate.abilityKey
                 return mapping
             end

@@ -137,7 +137,7 @@ local function createNamePanel()
         local cellWidth=compact and 82 or rowWidth
         local cellsAcross=compact and rowCount or 1
         namePanel = CreateFrame("Frame",nil,S.hud)
-        if compact then compactPoint(namePanel,0,profile.height-rowHeight)
+        if compact then compactPoint(namePanel,0,profile.nativeNameTop or profile.height-rowHeight)
         else namePanel:SetPoint("TOPLEFT",S.hud,"BOTTOMLEFT",0,-4) end
         namePanel:SetSize(width,height)
         namePanel:EnableMouse(false)
@@ -177,6 +177,7 @@ local function createNamePanel()
         native:SetUnit("player")
 
         local referenceParent=namePanel
+        local referenceTop=compact and (profile.nativeReferenceTop or profile.nativeVitalsTop+95)
         if compact then
             -- The last health row uses only the first three of six columns.
             -- Split references between that free space and the header.
@@ -184,13 +185,13 @@ local function createNamePanel()
             nameReferences:SetAllPoints(S.hud);nameReferences:SetFrameLevel(S.hud:GetFrameLevel()+3)
             nameReferences:EnableMouse(false);referenceParent=nameReferences
             local backdrop=nameReferences:CreateTexture(nil,"BACKGROUND")
-            compactPoint(backdrop,230,profile.nativeVitalsTop+95);backdrop:SetSize(250,rowHeight)
+            compactPoint(backdrop,230,referenceTop);backdrop:SetSize(250,rowHeight)
             backdrop:SetColorTexture(0,0,0,1)
         end
         local referenceX,referenceWidths={230,262,330,396},{30,66,64,84}
         for row, name in ipairs({"Net","Hooked Net","Hamstring","Sunder Armor"}) do
             local label=referenceParent:CreateFontString(nil,"OVERLAY")
-            if compact then compactPoint(label,referenceX[row],profile.nativeVitalsTop+95)
+            if compact then compactPoint(label,referenceX[row],referenceTop)
             else label:SetPoint("TOPLEFT",referenceParent,"TOPLEFT",referenceLeft,-nameTop-(row-1)*rowHeight) end
             label:SetSize(compact and referenceWidths[row] or 80,rowHeight);nameFont(label);label:SetText(name)
         end

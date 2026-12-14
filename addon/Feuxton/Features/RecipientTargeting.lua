@@ -277,7 +277,9 @@ function T.packet(now,tick)
  local S=ns.state;local G=ns.features.GroupContext;local F=ns.features.Healing
  local flags=G.code(G.read(UnitExists,1,"target"))
  for i=1,7 do flags=flags+G.code(G.read(UnitIsUnit,1,"target",T.units[i]))*4^i end
- local identity=G.text(G.read(UnitGUID,1,"target"),40)
+ -- Match the native vitals GUID bound. Instance creatures can exceed the
+ -- roster's 40 bytes. G.text omits oversized identities instead of clipping.
+ local identity=G.text(G.read(UnitGUID,1,"target"),64)
  -- HHT5 advertises the shared beneficial-button self fallback. Every class
  -- supplies its own bounded spell list; no recipient/spell key permutations.
  local packet=ns.wire.schemas.recipientTargeting..S.bytes(S.setupSession,4)..S.bytes(tick,4)..S.bytes(S.auraGeneration,1)..S.bytes(F.revision,4)..S.bytes(flags,2)..S.bytes(#identity,1)..identity

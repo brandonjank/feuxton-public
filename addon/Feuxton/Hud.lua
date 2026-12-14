@@ -12,9 +12,11 @@ end
 
 local topBands={0,28,98,135,191,245,299}
 local topStrip={
-    thin={key="paladin-top-thin-v1",width=3000,height=56,marker={32/255,224/255,1},
+    -- Keep timing, its footer markers and the optional native debuff names
+    -- together. Only the shorter 37px data band sits under the stock buffs.
+    thin={key="paladin-top-center-v1",width=3000,height=56,marker={32/255,32/255,1},
         bands={0,28,56,98,135,191,245,299},
-        placements={{0,28},{0,0},{500,0},{1000,0},{1500,0},{2000,0},{2500,0}}},
+        placements={{0,28},{0,0},{500,0},{2500,0},{1500,0},{2000,0},{1000,0}}},
     wide={key="paladin-top-wide-v1",width=2500,height=70,marker={32/255,160/255,1},
         placements={{1000,0},{0,0},{1000,28},{500,0},{1500,0},{2000,0}}},
     narrow={key="paladin-top-narrow-v1",width=1500,height=110,marker={32/255,96/255,1},

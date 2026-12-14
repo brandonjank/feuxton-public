@@ -51,6 +51,11 @@ do
     local status=settings:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall")
     status:SetPoint("TOPLEFT",16,-124); status:SetWidth(320); status:SetJustifyH("LEFT")
     moveHud:SetScript("OnClick",function(self)
+        if ns.paladinTopGeometry and ns.paladinTopGeometry.active() then
+            self:SetChecked(false)
+            status:SetText("Use /feuxton top off and /reload outside combat, then check Move HUD.")
+            return
+        end
         S.setHudUnlocked(self:GetChecked()==true)
         status:SetText(S.hudUnlocked and "Drag the HUD header, then uncheck Move HUD." or "HUD locked. Clicks pass through to the game.")
     end)

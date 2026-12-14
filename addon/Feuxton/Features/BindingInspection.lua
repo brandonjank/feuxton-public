@@ -10,6 +10,7 @@ local auxiliaryNames={
     ["guild.action"]="Guild action",["guild.configuration"]="Guild setup",
     ["addonperf.start"]="Start addon profiler",["addonperf.stop"]="Stop addon profiler",
     ["fishing.controls"]="Fishing controls",
+    ["tracking.minerals"]="Find Minerals",
 }
 local selected,standby,reserved,unavailable=1,2,3,4
 

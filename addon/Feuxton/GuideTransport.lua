@@ -217,6 +217,8 @@ do
             profile.topStrip=topStrip
             profile.key=topStrip.key
             profile.marker=topStrip.marker
+        elseif class=="PALADIN" then
+            ns.classes.PALADIN.configureRectangle(profile)
         end
         S.denseBridge.setEnabled(false)
         S.compactBridge=true
@@ -249,7 +251,7 @@ do
             point(dot,S.hud,28+(i-1)*6,3)
             dot:SetColorTexture(unpack(colors[i]));dot:Show()
         end
-        if profile.topStrip then point(footer,S.hud,profile.width-12,profile.height-20)
+        if profile.footerTop or profile.topStrip then point(footer,S.hud,profile.width-12,profile.footerTop or profile.height-20)
         else footer:ClearAllPoints();footer:SetPoint("BOTTOMRIGHT",-4,0) end
         footer:Show()
         S.setHudUnlocked(S.hudUnlocked==true)

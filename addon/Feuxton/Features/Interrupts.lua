@@ -113,7 +113,8 @@ local function extraHoverClock(state,current,channel)
     -- alongside the native Paladin observations.
     local footer=ns.nativeSignals
     if not state.hoverTimer and footer and footer.frame then
-        state.hoverTimer=ns.rendering.numberFont(ns.state.paladinNativeTail,272,22,70,18)
+        local profile=ns.state.currentBridgeProfile
+        state.hoverTimer=ns.rendering.numberFont(ns.state.paladinNativeTail,profile and profile.hoverClockX or 272,22,70,18)
     end
     if not state.hoverTimer then return {status=0,value=0},false end
     local getter=channel==true and UnitChannelDuration or UnitCastingDuration
