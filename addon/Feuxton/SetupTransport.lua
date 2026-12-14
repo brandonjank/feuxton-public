@@ -401,6 +401,20 @@ function S.denseStatePacket(now,tick)
     if aggroChunk and count<limit and liveBytes+courtesyBudget+setupBudget+#aggroChunk<=2304 then
         chunks[#chunks+1]=aggroChunk;count=count+1;liveBytes=liveBytes+#aggroChunk
     end
+    -- A runner sample is useful only on the current selected enemy. Retain
+    -- higher-priority combat sources and the regular setup opportunity.
+    local runner=ns.features.Runner
+    local runnerBudget=2304-liveBytes-courtesyBudget-setupBudget
+    if runner and count<limit and runnerBudget>=27 then
+        local ok,body=pcall(runner.packet)
+        if ok and type(body)=="string" and #body>=14 and #body<=62 then
+            if #body+13>runnerBudget then body=body:sub(1,14) end
+            local page=wire.schemas.runner..sourceSessionBytes..S.bytes(tick,4)..body
+            page=page..S.bytes(S.adler32(page),4)
+            local chunk=sourceChunk(source.runner,0,packedSource(source.runner,page,classID))
+            chunks[#chunks+1]=chunk;count=count+1;liveBytes=liveBytes+#chunk
+        end
+    end
     S.courtesyDeferred=courtesyChunk~=nil and liveBytes+#courtesyChunk>2304
     if courtesyChunk and not S.courtesyDeferred then chunks[#chunks+1]=courtesyChunk;count=count+1;liveBytes=liveBytes+#courtesyChunk end
     -- Full pages retain normal throughput. When optional courtesy recipients
