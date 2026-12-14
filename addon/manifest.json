@@ -1,9 +1,9 @@
 {
     "schemaVersion":  1,
-    "addonVersion":  "1.200.0",
+    "addonVersion":  "1.201.0",
     "interfaceVersion":  16001,
-    "contract":  "feuxton-dense-v101",
-    "sourceRevision":  "ed2ea1b1c9cad18dd46b8d2fb450d435b4e68690",
+    "contract":  "feuxton-dense-v102",
+    "sourceRevision":  "e371633fe9ccf638f35f1537851a4256f22b61b9",
     "files":  [
                   {
                       "path":  "Activity.lua",
@@ -211,6 +211,11 @@
                       "size":  5391
                   },
                   {
+                      "path":  "Features/Runner.lua",
+                      "sha256":  "90276756EB95A84EA1AA850E574AE7187EBBA65D92A2AD588A2EF9AF56F857FD",
+                      "size":  6102
+                  },
+                  {
                       "path":  "Features/SpellBridge.lua",
                       "sha256":  "7FD4FFC079773C00D1278112B52EDC73837224A094BB5A2A89F83E37503A4394",
                       "size":  16205
@@ -237,13 +242,13 @@
                   },
                   {
                       "path":  "Feuxton.lua",
-                      "sha256":  "88ADFB0AE5FA63A905BCD14D6E736D007D11891E0F968F184B02E5645ECA717D",
+                      "sha256":  "EAADEC82255A23F078A51B4682F12412E5ADA74EF76BE643DD511D4BB534977F",
                       "size":  6378
                   },
                   {
                       "path":  "Feuxton.toc",
-                      "sha256":  "3556B12AD87EC6C39BB6963C68B94E7F77EF0F8E92157D70BF1AF054749CA5CB",
-                      "size":  1547
+                      "sha256":  "E4506B32801684A73F4649D3CB423D213F784F3AB9DE685203F6D801B961D230",
+                      "size":  1568
                   },
                   {
                       "path":  "GuideTransport.lua",
@@ -292,13 +297,13 @@
                   },
                   {
                       "path":  "SetupTransport.lua",
-                      "sha256":  "F9D5DE7C44AACC1EADA6301160065B1C7C7887FE0557D2F0491394770D86B7F6",
-                      "size":  67534
+                      "sha256":  "7144A66709EB722947B91E5EE2882AB5372D001DAF0D935061B122B08AB06261",
+                      "size":  68362
                   },
                   {
                       "path":  "SpellCatalog.lua",
-                      "sha256":  "6EB3BBD1536A2C332C371ED14CD5650504AD178F6AF5E4893B068B921C234E7F",
-                      "size":  122578
+                      "sha256":  "68E95E69EDB3AC70947DAD4F13C075505808B8E46EAABB06A933A9E6CE3AA435",
+                      "size":  122732
                   },
                   {
                       "path":  "SpellWidgets.lua",
@@ -317,8 +322,8 @@
                   },
                   {
                       "path":  "WireMetadata.lua",
-                      "sha256":  "A56C1D45051AB877B8A9D03C77CF8A8CD4DAD69216984BF5832A9742706174D8",
-                      "size":  7232
+                      "sha256":  "F109CC7992B4F6F64854F901CE32064EE419A3B60AFA4FD59681992903314764",
+                      "size":  7305
                   }
               ]
 }
