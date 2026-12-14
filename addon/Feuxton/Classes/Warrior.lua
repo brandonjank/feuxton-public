@@ -13,6 +13,14 @@ local H={
 }
 ns.classes.WARRIOR=H
 
+-- On build 71346 a successful rank 3 Rend matched this owned filter
+-- across advancing frames. Only current native pixels can report its state.
+for _,spec in ipairs(H.specs) do
+    if spec.key=="warrior.rend" then
+        spec.nativeAuraIDs={["71346"]={[6547]=6547}}
+    end
+end
+
 local function uint(value,maximum)
     if not ns.state.isSecret(value) and type(value)=="number" and value>=0 and value<=maximum and value==math.floor(value) then return value end
 end

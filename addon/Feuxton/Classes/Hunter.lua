@@ -206,12 +206,71 @@ local function petFollowBinding()
     return S.compactBindingCode(entry.key)
 end
 
-function H.petAttackPacket(tick,mode,observedMode,passive,includeFollow)
+-- The optional tail shares the command's session, tick, target and checksum.
+-- Live pet slots are never joined to cached spellbook or setup rows.
+local function tri(value)
+    if value==true then return 2 end
+    return value==false and 1 or 0
+end
+local function petDetail(room)
+    local P=ns.features.PetSupport
+    if room<18 or not S.bindingsValid or not P or not P.hunterRows or S.readableCall(UnitExists,"pet")~=true then return end
+    local dead=S.readableCall(UnitIsDeadOrGhost,"pet")
+    if type(dead)~="boolean" then return end
+    -- Only offer food away from a hostile selection. Never displace a
+    -- combat skill page or a command to revive a dead pet.
+    local feed=not dead and ns.features.HunterFeeding and
+        (S.readableCall(UnitExists,"target")==false or S.readableCall(UnitCanAttack,"player","target")==false)
+        and S.readableCall(ns.features.HunterFeeding.row)
+    local victim,match,token=0,0,0
+    local threat=ns.features.HunterPetThreat
+    if not dead and not feed and threat and threat.read then victim,match=threat.read() end
+    local rows=feed and {feed} or P.hunterRows(dead,match==3)
+    if #rows==0 or #rows>4 or 6+(dead and 12 or 13)*#rows>room then return end
+    if not dead then
+        local identity=rows[1].identity
+        if not identity then return end
+        -- Exact GUID is checked on every binding. A compact stable tag
+        -- scopes the app's autocast restoration to the same pet.
+        token=5381
+        for i=1,#identity do token=(token*33+identity:byte(i))%4294967296 end
+        if token==0 then return end
+    end
+    local parts={S.bytes(token,4),string.char((dead and 1 or 0)+victim*2+match*16,#rows)}
+    for _,row in ipairs(rows) do
+        local flags=(row.ready and 1 or 0)+tri(row.inRange)*2+(row.allowed and 8 or 0)+tri(row.auto)*16+(row.melee and 64 or 0)
+        parts[#parts+1]=string.char(row.slot+row.kind*16,flags)..S.bytes(row.id,4)
+            ..S.bytes(row.key,2)..S.bytes(row.off,2)..S.bytes(row.on,2)
+    end
+    -- Keep the 12-byte rows contiguous. Only live skills spend pet focus.
+    if not dead then
+        for _,row in ipairs(rows) do
+            local cost=row.focusCost
+            if S.isSecret(cost) or type(cost)~="number" or cost<0 or cost>254 or cost%1~=0 then cost=255 end
+            parts[#parts+1]=string.char(cost)
+        end
+    end
+    return table.concat(parts)
+end
+H.maxPetDetail=6+13*4
+-- Class declarations load before optional pet telemetry. Look up the reader
+-- at sampling time and retain the stock comparison in a reduced module set.
+local function petTargetMatches()
+    local threat=ns.features.HunterPetThreat
+    if threat and threat.matchesTarget then return threat.matchesTarget() end
+    return S.readableCall(UnitIsUnit,"pettarget","target")
+end
+function H.petAttackPacket(tick,mode,observedMode,passive,includeFollow,budget)
     local target=S.readableCall(UnitExists,"target")==true and S.readableCall(UnitCanAttack,"player","target")==true
         and S.readableCall(UnitIsDeadOrGhost,"target")==false
     local aggressive=observedMode==3
     local follow=includeFollow and petFollowBinding() or 0
-    if not target and not passive and not aggressive and follow==0 then return end
+    local detail
+    if budget then
+        local ok,value=pcall(petDetail,budget-(follow~=0 and H.petFollowPackedSize or H.petAttackPackedSize))
+        if ok then detail=value end
+    end
+    if not target and not passive and not aggressive and follow==0 and not detail then return end
     local speed=target and S.readableCall(GetUnitSpeed,"target")
     local moving=0
     if type(speed)=="number" and speed>=0 and speed<math.huge then moving=speed>0 and 2 or 1 end
@@ -219,17 +278,18 @@ function H.petAttackPacket(tick,mode,observedMode,passive,includeFollow)
     local nativeRequired=passive and observedMode~=4
     if target and (nativeRequired and S.readableCall(UnitExists,"pet")==true or not passive and mode~=nil)
         and S.bindingsValid and S.readableCall(UnitIsDeadOrGhost,"pet")==false
-        and S.readableCall(UnitIsUnit,"pettarget","target")~=true then
+        and petTargetMatches()~=true then
         local entry=S.managedSpells.delivery("HUNTER",petCommandName)
         binding=entry and entry.petCommand and entry.id==0 and S.compactBindingCode(entry.key) or 0
     end
-    if binding==0 and moving==0 and not passive and not aggressive and follow==0 then return end
+    if binding==0 and moving==0 and not passive and not aggressive and follow==0 and not detail then return end
     -- A historical hold advertises an exact key lease only for the desktop's
     -- independent native stance check. Confirmed current Passive has no key.
     local flags=(binding~=0 and mode or aggressive and 3 or 0)+moving*4+(passive and 16 or 0)+(nativeRequired and 32 or 0)+(follow~=0 and 64 or 0)
     local body=ns.wire.schemas.hunterPetAttack..S.bytes(S.setupSession,4)..S.bytes(tick,4)..S.bytes(S.auraGeneration,1)
-        ..S.bytes(flags,1)..S.bytes(binding,2)
+        ..S.bytes(flags+(detail and 128 or 0),1)..S.bytes(binding,2)
     if follow~=0 then body=body..S.bytes(follow,2) end
+    if detail then body=body..detail end
     return body..S.bytes(S.adler32(body),4)
 end
 
@@ -270,6 +330,9 @@ end
 
 function H.extraCandidates(candidates)
     local extra={{id=0,name=petCommandName,unit="target",petCommand=true,abilityKey="hunter.petAttack"}}
+    local pets=ns.features.PetSupport
+    if pets and pets.hunterCandidates then pets.hunterCandidates(extra) end
+    if ns.features.HunterFeeding then ns.features.HunterFeeding.candidates(extra) end
     for _,candidate in ipairs(candidates) do
         if candidate.abilityKey=="hunter.feignDeath" then
             extra[#extra+1]={id=0,name=petFollowCommandName,unit="pet",petFollow=true,abilityKey="hunter.petFollow"}
@@ -390,10 +453,6 @@ local function stingAura(spec,rank)
         end
     end
     if allAbsent then return false end
-end
-
-local function tri(value)
-    return value==true and 2 or value==false and 1 or 0
 end
 
 function H.mouseoverStingPacket(tick,budget,noFreeSlot)

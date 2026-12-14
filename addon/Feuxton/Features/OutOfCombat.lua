@@ -71,18 +71,28 @@ end
 
 -- Never export arbitrary strings or assume that a partial/unknown diet is complete.
 local diet={Meat=1,Fish=2,Cheese=4,Bread=8,Fungus=16,Fruit=32,["Raw Meat"]=64,["Raw Fish"]=128}
-local function foodMask()
-    if type(GetPetFoodTypes)~="function" then return end
-    local foods={pcall(GetPetFoodTypes)}
-    if not foods[1] or #foods<2 or #foods>9 then return end
-    local mask=0
-    for i=2,#foods do
-        if S.isSecret(foods[i]) or type(foods[i])~="string" then return end
-        local bit=diet[foods[i]]
+local function legacyFoods(...)
+    return {...},select("#",...)
+end
+local function foodMask(getFoods)
+    local foods,size
+    if type(getFoods)=="function" then
+        foods=getFoods()
+        if S.isSecret(foods) or type(foods)~="table" then return end
+        size=#foods
+    elseif type(GetPetFoodTypes)=="function" then
+        foods,size=legacyFoods(GetPetFoodTypes())
+    else return end
+    if not uint(size,8) or size==0 then return end
+    local mask,seen=0,0
+    for index,food in pairs(foods) do
+        if not uint(index,size) or index==0 or S.isSecret(food) or type(food)~="string" then return end
+        local bit=diet[food]
         if not bit or math.floor(mask/bit)%2~=0 then return end
         mask=mask+bit
+        seen=seen+1
     end
-    return mask
+    if seen==size then return mask end
 end
 
 local events=CreateFrame("Frame")
@@ -131,8 +141,11 @@ function A.packet(now,tick,budget)
     local flags=flag(shown(MerchantFrame))+flag(shown(BankFrame))*4+flag(shown(TradeFrame))*16+flag(crafting())*64
     local happiness,food
     if class=="HUNTER" and S.readableCall(UnitExists,"pet")==true then
-        happiness=uint(S.readableCall(GetPetHappiness),3)
-        food=foodMask()
+        -- Fall back per API only when absent. An unreadable answer stays unknown.
+        local api=type(C_PetInfo)=="table" and C_PetInfo
+        local getHappiness=api and api.GetPetHappiness
+        happiness=uint(S.readableCall(type(getHappiness)=="function" and getHappiness or GetPetHappiness),3)
+        food=S.readableCall(foodMask,api and api.GetPetFoodTypes)
     end
     if flags==0 and not cache.known and not happiness and not food then return end
     local rows=cache.rows

@@ -25,11 +25,11 @@ local scanPlayerBindings,playerMappingCurrent,selectPlayerMapping
 function M.available()
     return type(SetOverrideBindingClick)=="function" and type(ClearOverrideBindings)=="function" and type(GetBindingAction)=="function"
 end
-function M.current(entry)
+function M.current(entry,petAction)
     return entry and entry.managed and entry.active and not entry.invalidated and entry.key
         and not ns.keyPolicy.managedReason(entry.key)
         and bindingAction(entry.key,false)=="" and bindingAction(entry.key,true)==entry.action
-        and (not entry.petAbility or ns.features.PetSupport and ns.features.PetSupport.current(entry))
+        and (not entry.petAbility and not entry.hunterPet or ns.features.PetSupport and ns.features.PetSupport.current(entry,petAction))
 end
 -- Auxiliary controls share the safe-key reservations without joining
 -- class-spell refresh ownership. Each family allocates once per addon session;
@@ -183,6 +183,11 @@ function M.catalog()
             add(spec.pinnedSpellID or S.safeField(info,"spellID"),spec.name,unit,true,spec.startAttack,spec.petAttack,spec.managedName,spec)
         end
     end
+    if class=="HUNTER" then
+        -- Revive is a player spell, bound while the pet is still alive. Pin
+        -- the exact spell so a talent or similarly named utility cannot win.
+        add(982,"Revive Pet","player",true,nil,nil,nil,{key="hunter.revivePet",pinnedSpellID=982,rankIDs={982}})
+    end
     if catalog and catalog.extraCandidates then for _,candidate in ipairs(catalog.extraCandidates(candidates)) do candidate.explicit=true;candidates[#candidates+1]=candidate end end
     if ns.features.PetSupport and ns.features.PetSupport.candidate then
         local candidate=ns.features.PetSupport.candidate(class);if candidate then candidates[#candidates+1]=candidate end
@@ -284,6 +289,9 @@ local function playerHelpfulButtonEligible(mapping)
     return healing and healing.playerHelpfulButtonEligible and healing.playerHelpfulButtonEligible(mapping)==true
 end
 local function availableManagedKey(candidate)
+    -- High function keys can bind successfully without reaching WoW. Prefer
+    -- ordinary keys for optional pet commands, leaving stock bar keys alone.
+    if candidate.hunterPet then return freeManagedKey(M.extendedKeys) or freeManagedKey(M.keys) end
     -- Learnable utilities can use spare spell keys, while late-learned class
     -- actions and emergency commands keep a separate source of capacity.
     -- Optional aura cancellation must leave the bounded recovery bank to
@@ -301,15 +309,16 @@ local function availableManagedKey(candidate)
         or nil
 end
 local function allocationOrder(candidates)
-    local ordered,ordinary={},{}
+    local ordered,ordinary,optionalPet={},{},{}
     for _,candidate in ipairs(candidates) do
         local key=candidate.abilityKey
         local priority=fallbackKeys(candidate) or candidate.petAbility or isSelfSeal(candidate) or isSelfBulwark(candidate) or candidate.support
             or key=="racial.forsaken" or key=="paladin.holyWrath" or key=="paladin.holyShock"
-        local queue=priority and ordered or ordinary
+        local queue=candidate.hunterPet and optionalPet or priority and ordered or ordinary
         queue[#queue+1]=candidate
     end
     for _,candidate in ipairs(ordinary) do ordered[#ordered+1]=candidate end
+    for _,candidate in ipairs(optionalPet) do ordered[#ordered+1]=candidate end
     return ordered
 end
 local function combatBlessingPlayer(entry)
@@ -399,6 +408,7 @@ function M.refresh()
     for _,candidate in ipairs(candidates) do
         local family=class..":"..(candidate.managedName or candidate.name)
         local player=selectPlayerMapping(candidate,M.playerMappings,class);selected[family]=player
+        if candidate.feedItemID then signature[#signature+1]="feed:"..candidate.feedItemID end
         signature[#signature+1]=(candidate.managedName or candidate.name)..":"..candidate.id..":"..candidate.unit..":"..tostring(candidate.startAttack==true)..":"..tostring(candidate.petAttack==true)..":"..tostring(candidate.petCommand==true)..":"..tostring(candidate.petFollow==true)..":"..tostring(candidate.itemID or 0)..":"..tostring(candidate.cancelForm==true)..":"..tostring(candidate.noToggle==true)..":"..tostring(candidate.groundAtCursor==true)..":"..tostring(candidate.stopAttack==true)..":"..tostring(candidate.harmfulOnly==true)..":"..tostring(candidate.petActionSlot or 0)..":"..(candidate.petIdentity or "")..":"..(candidate.cancelAura or "")..":"..(candidate.combatMouseoverSpell or "")..":"..(player and (player.action..":"..player.slot..":"..player.id..":"..player.key..":"..player.kind) or "managed")
     end
     signature=table.concat(signature,"|")
@@ -447,6 +457,8 @@ function M.refresh()
                 end
                 entry.id=candidate.id;entry.spellID=candidate.id;entry.name=candidate.name;entry.unit=candidate.unit;entry.invalidated=nil;entry.stopAttack=candidate.stopAttack;entry.startAttack=candidate.startAttack;entry.stopCasting=candidate.stopCasting;entry.cancelForm=candidate.cancelForm;entry.cancelFury=candidate.cancelFury;entry.petAttack=candidate.petAttack;entry.friendly=candidate.friendly;entry.itemID=candidate.itemID;entry.skull=candidate.skull;entry.petCommand=candidate.petCommand
                 entry.petAbility=candidate.petAbility;entry.petActionSlot=candidate.petActionSlot;entry.petIdentity=candidate.petIdentity
+                entry.hunterPet=candidate.hunterPet
+                entry.feedItemID=candidate.feedItemID
                 entry.petFollow=candidate.petFollow
                 entry.harmfulOnly=candidate.harmfulOnly
                 entry.combatMouseoverKey=candidate.combatMouseoverSpell and candidate.abilityKey or nil
@@ -461,6 +473,7 @@ function M.refresh()
                 -- app never waits for pet arrival or a separate pet receipt.
                 local macro=candidate.petCommand and "/petattack [@target,harm,nodead]"
                     or candidate.petFollow and "/petfollow"
+                    or candidate.hunterPet and ns.features.PetSupport.hunterMacro(candidate)
                     or candidate.actionTargetSpell and ("/stopmacro [@target,exists][nocombat]\n/cast [@softenemy,harm,nodead] "..candidate.actionTargetSpell)
                     or candidate.combatMouseoverSpell and ("/cast [combat,@mouseover,harm,nodead] "..candidate.combatMouseoverSpell)
                     or candidate.unit=="mouseover" and not candidate.mouseoverDispel and
@@ -532,7 +545,7 @@ function M.export(bindingTiles)
     local result={}
     for family,entry in pairs(M.deliveries) do
         if entry.playerContextSelf and not playerSelfTargetCurrent() then entry=M.entries[family] end
-        if entry and not entry.mouseoverDispel and not entry.actionTargetArcane and entry.id>0 and M.deliveryCurrent(entry) then result[#result+1]=entry end
+        if entry and not entry.hunterPet and not entry.mouseoverDispel and not entry.actionTargetArcane and entry.id>0 and M.deliveryCurrent(entry) then result[#result+1]=entry end
     end
     table.sort(result,function(a,b) return a.slot<b.slot end)
     S.setupMappings=result
@@ -588,6 +601,9 @@ local function playerKeys(action)
     first=not S.isSecret(first) and playerKey(first,action) or nil
     second=not S.isSecret(second) and playerKey(second,action) or nil
     return first or second,first and second or nil
+end
+function M.petActionKey(slot)
+    return playerKeys("BONUSACTIONBUTTON"..slot)
 end
 local function exactActionSlot(slot,expected,id,name)
     if not slot or slot<=0 then return false end
@@ -754,6 +770,15 @@ scanPlayerBindings=function()
 end
 selectPlayerMapping=function(candidate,mappings,class)
     if not candidate or candidate.id<=0 then return nil end
+    if class=="HUNTER" and candidate.abilityKey=="hunter.revivePet" and candidate.id==982 then
+        for _,mapping in ipairs(mappings or {}) do
+            if mapping.id==982 and mapping.actionType=="spell" and playerMappingCurrent(mapping) then
+                mapping.unit=candidate.unit;mapping.abilityKey=candidate.abilityKey
+                return mapping
+            end
+        end
+        return nil
+    end
     -- Paladin auras and Warrior stances use the special-action bar. Match
     -- the current spell identity and actual key even if the player remapped it.
     local special=(class=="PALADIN" or class=="WARRIOR") and mappings and mappings.specialActionsByID

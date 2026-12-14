@@ -383,10 +383,10 @@ function S.denseStatePacket(now,tick)
     local petBudget=2304-liveBytes-courtesyBudget-setupBudget
     if stanceRead~=nil and count<limit and petBudget>=hunter.petAttackPackedSize then
         local ok,page=pcall(hunter.petAttackPacket,tick,stanceRead and petStance or nil,stanceRead and observedMode or nil,stanceRead and passiveHold or nil,
-            petBudget>=hunter.petFollowPackedSize)
+            petBudget>=hunter.petFollowPackedSize,petBudget)
         if ok and page then
             local chunk=sourceChunk(source.hunterPetAttack,0,packedSource(source.hunterPetAttack,page,classID))
-            if #chunk<=petBudget and (#chunk==hunter.petAttackPackedSize or #chunk==hunter.petFollowPackedSize) then
+            if #chunk<=petBudget and #chunk>=hunter.petAttackPackedSize and #chunk<=hunter.petFollowPackedSize+hunter.maxPetDetail then
                 chunks[#chunks+1]=chunk;count=count+1;liveBytes=liveBytes+#chunk;optionalSlotLimit=limit
             end
         end

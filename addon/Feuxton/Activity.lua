@@ -103,7 +103,10 @@ do
         S.drawFlag(dots[4],petCombat)
         S.drawFlag(dots[5],target)
         local same
-        if target==true and S.readableCall(UnitExists,"target")==true then same=S.readableCall(UnitIsUnit,"pettarget","target")
+        if target==true and S.readableCall(UnitExists,"target")==true then
+            local threat=ns.features.HunterPetThreat
+            if threat and threat.matchesTarget then same=threat.matchesTarget()
+            else same=S.readableCall(UnitIsUnit,"pettarget","target") end
         elseif target==false then same=false end
         S.drawFlag(dots[6],same)
         for i,slot in ipairs({1,2,8,9,10}) do
