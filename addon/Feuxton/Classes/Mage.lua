@@ -8,24 +8,53 @@ local function count(id)
  local S=ns.state;local n=S.readableCall(C_Item and C_Item.GetItemCount or GetItemCount,id,false,false,false,false)
  return type(n)=="number" and n>=0 and n<=65534 and n==math.floor(n) and n or nil
 end
--- Reuse the shared, deferred bag index. Only immutable item classification is
+-- Forever 1.60.1.70888 SpellEffect.EffectItemType for the learned Conjure
+-- Food (ranks 1-7) and Water (1-8) spells. Item names are localized and
+-- GetSpellDescription can still be empty when a new stack appears.
+local foodKind,waterKind={food=true},{water=true}
+local foodKinds={
+ [5349]=foodKind,[1113]=foodKind,[1114]=foodKind,[1487]=foodKind,
+ [8075]=foodKind,[8076]=foodKind,[22895]=foodKind,
+ [5350]=waterKind,[2288]=waterKind,[2136]=waterKind,[3772]=waterKind,
+ [8077]=waterKind,[8078]=waterKind,[8079]=waterKind,[231778]=waterKind,
+}
+-- Preserve additional food/drink variants without caching a failed lookup.
+local function extraFoodKind(id)
+ local S=ns.state
+ local _,_,spell=ns.features.Consumables.itemState(id)
+ local description=spell and S.readableCall(S.spellAPI.GetSpellDescription,spell)
+ if type(description)~="string" then return nil end
+ description=description:lower()
+ local health,mana=description:find("health",1,true)~=nil,description:find("mana",1,true)~=nil
+ if not health and not mana then return nil end
+ local kind={food=health,water=mana};foodKinds[id]=kind
+ return kind
+end
+-- Reuse the shared, deferred bag index. Only positive item classification is
 -- retained; every quantity/cooldown is read anew, never cached across combat.
-H.items={};H.foodKinds={}
+H.items={}
 local function inventory()
- local C=ns.features.Consumables;local S=ns.state;if not C then return nil,nil end
+ local C=ns.features.Consumables;if not C then return nil,nil end
  local rows,complete=C.bagLocations();local seen={};local pending=false;local budget=8;local food,water=0,0;local selected={}
  for _,row in ipairs(rows or {}) do local id=row.itemID;if not seen[id] then seen[id]=true
-  local facts=C.publicItemFacts(id);local name=facts and facts.name
-  if not facts then pending=true
-  elseif name and name:find("^Conjured ") then
-   local kind=H.foodKinds[id]
-   if not kind and budget>0 then
-    budget=budget-1;local _,_,spell=C.itemState(id);local description=spell and S.readableCall(S.spellAPI.GetSpellDescription,spell)
-    if type(description)=="string" then description=description:lower();kind={food=description:find("health",1,true)~=nil,water=description:find("mana",1,true)~=nil};H.foodKinds[id]=kind end
+  local kind=foodKinds[id]
+  if not kind then
+   local facts=C.publicItemFacts(id);local name=facts and facts.name
+   if not facts then pending=true
+   elseif name=="Major Spellblasting Potion" then selected["mage.spellblastingPotion"]=id
+   elseif facts.classID==0 and facts.subclassID==5 then
+    if not name or name=="" then pending=true
+    elseif name:lower():find("^conjured ") then
+     if budget>0 then budget=budget-1;kind=extraFoodKind(id) end
+     if not kind then pending=true end
+    end
    end
-   local n=count(id);if not kind or not n then pending=true else if kind.food then food=food+n end;if kind.water then water=water+n end end
   end
-  if name=="Major Spellblasting Potion" then selected["mage.spellblastingPotion"]=id end
+  if kind then
+   local n=count(id)
+   if not n or n==0 then pending=true -- indexed slot and live quantity disagree
+   else if kind.food then food=food+n end;if kind.water then water=water+n end end
+  end
  end end
  local changed=false
  for _,spec in ipairs(H.specs) do if spec.itemID then
@@ -33,7 +62,7 @@ local function inventory()
   if H.items[spec.key]~=id then H.items[spec.key]=id;changed=true end
  end end
  if changed and ns.markSetupDirty then ns.markSetupDirty() end
- if not complete or pending then return nil,nil end
+ if not complete or pending or C.bagIndex.dirty then return nil,nil end
  return math.min(food,65534),math.min(water,65534)
 end
 function H.extraCandidates()
