@@ -1,14 +1,14 @@
 {
     "schemaVersion":  1,
-    "addonVersion":  "1.204.0",
+    "addonVersion":  "1.205.0",
     "interfaceVersion":  16001,
     "contract":  "feuxton-dense-v105",
-    "sourceRevision":  "631d6eeb047cb102dfdec251bbbaddf7fc3141e6",
+    "sourceRevision":  "acd489b49a9b1da5023986d3f9fafbc061c966d5",
     "files":  [
                   {
                       "path":  "Activity.lua",
-                      "sha256":  "85B8ECD31F06AA9D453C4B737519F9D2C51E2371F8D44A724F1A81B93E27B53D",
-                      "size":  7340
+                      "sha256":  "9D836132E9413A0C2B994FB27ACEDF492CF643824168C8E3016C51C0D5EE80BE",
+                      "size":  7587
                   },
                   {
                       "path":  "Bindings.lua",
@@ -102,13 +102,13 @@
                   },
                   {
                       "path":  "Features/CastTracking.lua",
-                      "sha256":  "BB1B77447048C9513B13CB77BABD29AF5434273E8448A42A000B56823E014BA0",
-                      "size":  17770
+                      "sha256":  "E56367CABA2E6758DBF9E2F536D6A308778E5B7AA6B4F97CBD9377131308D700",
+                      "size":  21168
                   },
                   {
                       "path":  "Features/Consumables.lua",
-                      "sha256":  "1F989C2F2B54434723F1ABD65AF5BF2DF8C4BBD1E2334E758350B967FFBBEC9E",
-                      "size":  26709
+                      "sha256":  "F299D6EAD57EF8F79EB11204D28583E7B88F4BD93E8F1123634949D166E83059",
+                      "size":  26741
                   },
                   {
                       "path":  "Features/ControlEffects.lua",
@@ -142,8 +142,8 @@
                   },
                   {
                       "path":  "Features/GuildRecruitment.lua",
-                      "sha256":  "5803EC6B3EE2F3CD57238C4224E2E31F788092BB523D43B21EA2D640FB443079",
-                      "size":  66830
+                      "sha256":  "3D39B1FEE2F80C44B6B9C9CD741F3DB21E0A73591553095369B8EF7F11E8D145",
+                      "size":  67886
                   },
                   {
                       "path":  "Features/GuildRecruitmentHistory.lua",
@@ -177,8 +177,8 @@
                   },
                   {
                       "path":  "Features/OutOfCombat.lua",
-                      "sha256":  "E9F76F971A1D053A2B7D8AF6C76F45F7974853B031DABC067406E15C7BA8E851",
-                      "size":  7790
+                      "sha256":  "F000054FF3AFFC22868321A3BFA12A1F8F67C55066994C1524E4C66183D8F801",
+                      "size":  9849
                   },
                   {
                       "path":  "Features/PaladinTankSwap.lua",
@@ -192,8 +192,8 @@
                   },
                   {
                       "path":  "Features/Potions.lua",
-                      "sha256":  "70718F7070F519F0BEDE0A406EE16A18A700C9794F6C8F721C0AEDF3AF402EB9",
-                      "size":  10557
+                      "sha256":  "5A4131523494E8E274902A37439F53F6C75991DEFB3FF29A7D2E12891AB2D512",
+                      "size":  11235
                   },
                   {
                       "path":  "Features/Racials.lua",
@@ -247,12 +247,12 @@
                   },
                   {
                       "path":  "Feuxton.lua",
-                      "sha256":  "4DA9BC11AFFE5617D7E10B272B379ABBCE4D6012F1A2FDAD31A8DD1F6E1EC327",
+                      "sha256":  "2302DD9EBB35960A13CDA2B7E780C11361111EC82BBDE168735E7EAB1FD06BA6",
                       "size":  6378
                   },
                   {
                       "path":  "Feuxton.toc",
-                      "sha256":  "199AD2E6259F17E7CF2BC7C348478F8E007C381DE7414CB0BDF39810FAD65AA1",
+                      "sha256":  "53585CB3941F4F71435264963EF5FAF2643DCE219D4C8EF6DEEC810CE59EB6A9",
                       "size":  1598
                   },
                   {
@@ -302,8 +302,8 @@
                   },
                   {
                       "path":  "SetupTransport.lua",
-                      "sha256":  "7144A66709EB722947B91E5EE2882AB5372D001DAF0D935061B122B08AB06261",
-                      "size":  68362
+                      "sha256":  "B96461311B9363235FED35A8E36C77D1960882E12A7180FAC4BCABA28B5EF58B",
+                      "size":  68941
                   },
                   {
                       "path":  "SpellCatalog.lua",
