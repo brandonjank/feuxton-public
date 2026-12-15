@@ -1,9 +1,9 @@
 {
     "schemaVersion":  1,
-    "addonVersion":  "1.205.0",
+    "addonVersion":  "1.205.1",
     "interfaceVersion":  16001,
     "contract":  "feuxton-dense-v105",
-    "sourceRevision":  "acd489b49a9b1da5023986d3f9fafbc061c966d5",
+    "sourceRevision":  "5abc746b43ef336bf9657aa8629854067bdd23e2",
     "files":  [
                   {
                       "path":  "Activity.lua",
@@ -27,8 +27,8 @@
                   },
                   {
                       "path":  "Classes/Mage.lua",
-                      "sha256":  "6CD236F2F2D72917A8CFE4BB679673230B4D19D2DB045415A63EDC5971CCED74",
-                      "size":  8668
+                      "sha256":  "405F3DFFA1DCB9538F539440F4D9C3FBE7BE9A384E0BB9621998BEB75497618C",
+                      "size":  9737
                   },
                   {
                       "path":  "Classes/Paladin.lua",
@@ -247,12 +247,12 @@
                   },
                   {
                       "path":  "Feuxton.lua",
-                      "sha256":  "2302DD9EBB35960A13CDA2B7E780C11361111EC82BBDE168735E7EAB1FD06BA6",
+                      "sha256":  "4AF3970284227C7B1DDC93036002AEB54CB6DA0A2879F58303FE8C13D8189368",
                       "size":  6378
                   },
                   {
                       "path":  "Feuxton.toc",
-                      "sha256":  "53585CB3941F4F71435264963EF5FAF2643DCE219D4C8EF6DEEC810CE59EB6A9",
+                      "sha256":  "5AEB78222151EA44C6B9258F92DACC3005E3258B58B5DC483283111F37C9E6BA",
                       "size":  1598
                   },
                   {
