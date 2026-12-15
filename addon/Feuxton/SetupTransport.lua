@@ -528,9 +528,18 @@ function S.denseStatePacket(now,tick)
     -- chosen full pages or fragments. It never slows setup or guild progress.
     local inspection=ns.features.BindingInspection
     if inspection and 2304-liveBytes>=26 and count<24 then
-        local ok,page=pcall(inspection.packet,now,tick,2304-liveBytes)
-        if ok and not page and ns.features.OutOfCombat then
-            ok,page=pcall(ns.features.OutOfCombat.packet,now,tick,2304-liveBytes)
+        local budget,diagnostics=2304-liveBytes,ns.features.OutOfCombat
+        local ok,page
+        -- At slow rates the binding pager can claim every tick. Offer one in
+        -- three to the hands first, before advancing the binding fragment.
+        local handTurn=diagnostics and budget>=43 and S.updateRateMs>=180 and tick%3==0
+        if handTurn then ok,page=pcall(diagnostics.durabilityPacket,now,tick,budget) end
+        if not ok or not page then ok,page=pcall(inspection.packet,now,tick,budget) end
+        if ok and not page and diagnostics then
+            ok,page=pcall(diagnostics.packet,now,tick,budget)
+            if ok and not page and not handTurn and budget>=43 then
+                ok,page=pcall(diagnostics.durabilityPacket,now,tick,budget)
+            end
         end
         if ok and page then
             local chunk=sourceChunk(source.bindingInspection,0,packedSource(source.bindingInspection,page,classID))

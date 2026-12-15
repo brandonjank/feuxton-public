@@ -70,7 +70,7 @@ local function facts(id,bag,slot,english)
     local potion=type(enums)=="table" and number(enums.Potion,255)or nil
     if public.classID~=0 or public.subclassID~=(potion or 1)then return false end
     P.known[id]=true
-    if not english then return nil end
+    if not english or not public.minLevel then return nil end
     local _,_,_,spellID=live(id);if not spellID or spellID<=0 then return nil end
     local description=text(S.readableCall(S.spellAPI and S.spellAPI.GetSpellDescription or GetSpellDescription,spellID))
     local restoration=P.parse(description or public.itemDescription or tooltip(bag,slot))
@@ -101,10 +101,20 @@ local function better(a,b,kind)
     if x.minimum~=y.minimum then return x.minimum>y.minimum end
     return a.itemID<b.itemID
 end
-local function selectItem(kind,now)
+-- Reserve level 45+ requirements for raid instances, including trash.
+-- Group size, raid roster and item level do not establish eligibility.
+local function context()
+    return number(ns.features.GroupContext.player("level").value,255),ns.features.Consumables.instanceKind()==3
+end
+local function allowed(item,level,raid)
+    return item and level and item.minLevel and item.minLevel<=level and (item.minLevel<45 or raid)
+end
+local function selectItem(kind,now,level,raid)
     local S=ns.state;local old=P.selected[kind]
     if S.readableCall(InCombatLockdown)~=false then
-        if old then
+        -- Keep the bound identity frozen, but withhold it immediately if
+        -- the current instance no longer permits this tier.
+        if allowed(old,level,raid) then
             local count,ready,usable,spellID=live(old.itemID)
             if count==0 and now then
                 P.emptySince[kind]=P.emptySince[kind]or now
@@ -114,27 +124,27 @@ local function selectItem(kind,now)
         end
         return nil
     end
-    local level=number(ns.features.GroupContext.player("level").value,255);local selected,bestCount,bestReady,bestUsable,bestSpellID
+    local selected,bestCount,bestReady,bestUsable,bestSpellID
     for _,item in ipairs(P.items)do
         local restoration=effect(item,kind)
-        if restoration and level and item.minLevel and item.minLevel<=level then
+        if restoration and allowed(item,level,raid) then
             local count,ready,usable,spellID=live(item.itemID)
             if count and count>0 and usable==true and spellID==item.spellID and better(item,selected,kind)then selected=item;bestCount,bestReady,bestUsable,bestSpellID=count,ready,usable,spellID end
         end
     end
     if selected then P.emptySince[kind]=nil
-    elseif old then
+    elseif allowed(old,level,raid) then
         local count,ready,usable,spellID=live(old.itemID)
         if count==0 and now then
             P.emptySince[kind]=P.emptySince[kind]or now
             if now>=P.emptySince[kind] and now-P.emptySince[kind]<=1 then selected=old end
         elseif spellID==old.spellID then
-            for _,item in ipairs(P.items)do if item.itemID==old.itemID and item.spellID==old.spellID and effect(item,kind)then selected=item;P.emptySince[kind]=nil;break end end
+            for _,item in ipairs(P.items)do if item.itemID==old.itemID and item.spellID==old.spellID and effect(item,kind) and allowed(item,level,raid) then selected=item;P.emptySince[kind]=nil;break end end
         end
         if selected then bestCount,bestReady,bestUsable,bestSpellID=count,ready,usable,spellID end
     end
     P.selected[kind]=selected
-    if selected and (not old or old.itemID~=selected.itemID or old.spellID~=selected.spellID)and ns.markSetupDirty then ns.markSetupDirty()end
+    if old~=selected and (not old or not selected or old.itemID~=selected.itemID or old.spellID~=selected.spellID) and ns.markSetupDirty then ns.markSetupDirty()end
     return selected,bestCount,bestReady,bestUsable,bestSpellID
 end
 local function clock(now)
@@ -143,8 +153,9 @@ local function clock(now)
 end
 function P.candidates()
     P.scan();local result={};local now=clock()
+    local level,raid=context()
     for kind=1,2 do
-        local item=selectItem(kind,now)
+        local item=selectItem(kind,now,level,raid)
         if item then result[#result+1]={id=item.spellID,itemID=item.itemID,name=P.names[kind],abilityKey=P.keys[kind],unit="player"}end
     end
     return result
@@ -152,10 +163,11 @@ end
 function P.packet(now,tick)
     local S=ns.state;now=clock(now);if not now then return nil end
     P.scan();local rows={};local mask=0
+    local level,raid=context()
     local class=ns.features.GroupContext.player("class").value;local M=S.managedSpells
     local function flag(v)return v==true and 2 or v==false and 1 or 0 end
     for kind=1,2 do
-        local item,count,ready,usable,spellID=selectItem(kind,now)
+        local item,count,ready,usable,spellID=selectItem(kind,now,level,raid)
         if item then
             local entry=class and M and M.entries[class..":"..P.names[kind]];local binding=0
             if count and count>0 and spellID==item.spellID and M and M.current(entry) and entry.itemID==item.itemID and entry.id==spellID then binding=S.compactBindingCode(entry.key)end

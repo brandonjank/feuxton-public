@@ -611,8 +611,8 @@ end
 local function closeEditor(outcome,length)
     if not B.editor then return end
     if outcome and B.editorOwner then configurationOutcome(outcome,length)end
+    B.editorOwner=nil;B.editorNonce=nil;B.editorExpires=nil;B.editorSubmit=nil;B.expectedPrefix=nil
     B.editor:ClearFocus();B.editor:SetText("");B.editor:Hide()
-    B.editorOwner=nil;B.editorNonce=nil;B.editorExpires=nil;B.editorSubmit=nil
 end
 local function editorFlags()
     if not B.editor or type(GetCurrentKeyBoardFocus)~="function"then return nil,nil end
@@ -697,14 +697,31 @@ local function afterAction(_,_,down)
     local at=now();if at then B.quarantine=math.max(B.quarantine or 0,at+2)end
     clearMacro()
 end
-local function openConfiguration()
+local function configurationPrefix(nonce)
+    return "/feuxton-guild-config "..string.format("%.0f",nonce).." "
+end
+local function configurationTextChanged(editor)
+    -- A movement key can arrive after the idle check. Immediately relinquish
+    -- our own box without retaining or reporting any unrelated input.
+    local prefix=B.expectedPrefix
+    if editor~=B.editor or not prefix or B.editorSubmit then return end
+    local text=call(editor.GetText,editor)
+    if type(text)~="string"then closeEditor("text");return end
+    if text:sub(1,#prefix)~=prefix:sub(1,#text)then closeEditor("prefix");return end
+    -- Avoid copying an entire growing payload for every subsequent letter.
+    -- Enter still validates the complete prefix, nonce and encoded data.
+    if #text>=#prefix then B.expectedPrefix=nil end
+end
+local function openConfiguration(_,_,down)
+    if down==true then return end
     local context=configurationContext()
     if not context or not keyCurrent("configuration",B.configurationKey)or not safety(context,false,0)then return end
     retireTicket(context.at);B.quarantine=math.max(B.quarantine or 0,context.at+2)
     B.configurationNonce=B.configurationNonce%4294967295+1
     B.editorOwner=context.owner;B.editorNonce=B.configurationNonce;B.editorExpires=context.at+3
     configurationOutcome("opened",0)
-    B.editor:SetText("");B.editor:Show();B.editor:SetFocus()
+    B.editor:SetText("");B.expectedPrefix=configurationPrefix(B.editorNonce)
+    B.editor:Show();B.editor:SetFocus()
 end
 local function editorFailure(context)
     if not context or not B.editorOwner or B.editorOwner~=context.owner or B.editorNonce~=B.configurationNonce then return "ownership" end
@@ -721,7 +738,7 @@ local function consumeConfiguration(context,submit)
     if submit.observed and length==submit.length then return end
     submit.observed=true
     submit.length=length
-    local prefix="/feuxton-guild-config "..string.format("%.0f",submit.nonce).." "
+    local prefix=configurationPrefix(submit.nonce)
     local encoded
     if length<=#prefix and prefix:sub(1,length)==text then encoded=""
     elseif text:sub(1,#prefix)==prefix then encoded=text:sub(#prefix+1)
@@ -785,10 +802,12 @@ local function ensureButtons()
         action:RegisterForClicks("AnyDown","AnyUp");action:SetAttribute("useOnKeyDown",true)
         action:SetScript("PreClick",clickAction);action:SetScript("PostClick",afterAction);B.actionButton=action
         local button=CreateFrame("Button","FeuxtonGuildRecruitConfiguration",UIParent)
-        button:SetSize(1,1);button:SetPoint("TOPLEFT",UIParent,"TOPLEFT",-10000,10000);button:SetAlpha(0);button:RegisterForClicks("AnyDown")
+        -- The opening chord must finish before its printable key can reach the editor.
+        button:SetSize(1,1);button:SetPoint("TOPLEFT",UIParent,"TOPLEFT",-10000,10000);button:SetAlpha(0);button:RegisterForClicks("AnyUp")
         button:SetScript("OnClick",openConfiguration);B.configurationButton=button
         local editor=CreateFrame("EditBox","FeuxtonGuildRecruitConfigurationEditBox",UIParent,"InputBoxTemplate")
         editor:SetSize(1,1);editor:SetPoint("CENTER",UIParent,"CENTER",0,0);editor:SetAlpha(0);editor:SetAutoFocus(false);editor:SetMaxLetters(16000)
+        editor:SetScript("OnTextChanged",configurationTextChanged)
         editor:SetScript("OnEnterPressed",importConfiguration);editor:SetScript("OnEscapePressed",function()closeEditor("cancelled")end);editor:Hide();B.editor=editor
     end
     B.actionKey=M.claimAuxiliaryBinding("guild.action","FeuxtonGuildRecruitAction")

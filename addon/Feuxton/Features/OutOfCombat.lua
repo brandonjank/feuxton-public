@@ -1,4 +1,4 @@
--- Optional diagnostics only. Never scan items, request item data or change a binding here.
+-- Optional diagnostics only. Never scan bags, request item data or change a binding here.
 local _,ns=...
 local S,G=ns.state,ns.features.GroupContext
 local A={}
@@ -95,6 +95,7 @@ local function foodMask(getFoods)
     if seen==size then return mask end
 end
 
+local hands={}
 local events=CreateFrame("Frame")
 A.events=events
 for _,event in ipairs({"PLAYER_ENTERING_WORLD","PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED",
@@ -104,6 +105,10 @@ end
 events:SetScript("OnEvent",function(_,event,unit)
     if event=="UNIT_INVENTORY_CHANGED" and not S.isSecret(unit) and unit~="player" then return end
     A.cache,A.last=nil,nil -- coalesce bursts and invalidate same-tick repeats
+    if event=="PLAYER_ENTERING_WORLD" or event=="UPDATE_INVENTORY_DURABILITY"
+        or event=="PLAYER_EQUIPMENT_CHANGED" and (S.isSecret(unit) or unit==nil or unit==16 or unit==17) then
+        hands.last,hands.nextAt=nil,nil -- re-read at the next spare tick, never inside an event
+    end
 end)
 local function shown(frame)
     if type(frame)=="table" then return S.readableCall(frame.IsShown,frame) end
@@ -114,6 +119,12 @@ local function crafting()
     if a==true or b==true or c==true then return true end
     if (a==false or b==false or c==false) and (not ProfessionsFrame or a==false)
         and (not TradeSkillFrame or b==false) and (not CraftFrame or c==false) then return false end
+end
+
+local function sparePage(tick,kind,body)
+    local packet=ns.wire.schemas.bindingInspection..S.bytes(S.setupSession,4)..S.bytes(tick,4)
+        ..S.bytes(0,4)..S.bytes(65535,2)..S.bytes(kind,2)..S.bytes(S.adler32(body),4)..body
+    return packet..S.bytes(S.adler32(packet),4)
 end
 
 -- Use only leftover HBI1 frames. The reserved impossible inventory size keeps
@@ -152,9 +163,41 @@ function A.packet(now,tick,budget)
     if 40+#rows>budget then rows="" end
     local body=S.bytes(flags,1)..cache.payload..S.bytes(happiness or 0,1)..S.bytes(food or 0,1)
         ..S.bytes(math.floor((now-cache.at)*1000),2)..S.bytes(#rows/6,1)..rows
-    local packet=ns.wire.schemas.bindingInspection..S.bytes(S.setupSession,4)..S.bytes(tick,4)
-        ..S.bytes(0,4)..S.bytes(65535,2)..S.bytes(1,2)..S.bytes(S.adler32(body),4)..body
     A.publishedAt=now
-    A.last=packet..S.bytes(S.adler32(packet),4)
+    A.last=sparePage(tick,1,body)
     return A.last
+end
+
+-- Independent of the out-of-combat inventory. These two equipped slots can
+-- warn about breakage during a fight when both ID and durability are public.
+local emptyHand=string.rep("\0",9)
+local function handRow(slot)
+    local id=uint(S.readableCall(GetInventoryItemID,"player",slot),2147483647)
+    if not id or id==0 then return end
+    local ok,current,maximum=pcall(GetInventoryItemDurability,slot)
+    if not ok or not uint(maximum,65535) or maximum==0 or not uint(current,maximum) then return end
+    local flags=0
+    if slot==17 then
+        local instant=S.safeField(C_Item,"GetItemInfoInstant") or GetItemInfoInstant
+        if type(instant)=="function" then
+            local found,item,_,_,location=pcall(instant,id)
+            if found and uint(item,2147483647)==id and not S.isSecret(location) and location=="INVTYPE_SHIELD" then flags=1 end
+        end
+    end
+    return S.bytes(id,4)..S.bytes(current,2)..S.bytes(maximum,2)..S.bytes(flags,1)
+end
+function A.durabilityPacket(now,tick,budget)
+    if budget<43 or type(now)~="number" then return end
+    if hands.session~=S.setupSession then hands={session=S.setupSession} end
+    if hands.tick==tick then
+        if now==hands.at then return hands.last end
+        return
+    end
+    if hands.nextAt and now<hands.nextAt then return end
+    hands.tick,hands.at,hands.last,hands.nextAt=tick,now,nil,now+1
+    if type(GetInventoryItemDurability)~="function" then return end
+    local main,off=handRow(16),handRow(17)
+    if not main and not off then return end
+    hands.last=sparePage(tick,2,(main or emptyHand)..(off or emptyHand))
+    return hands.last
 end

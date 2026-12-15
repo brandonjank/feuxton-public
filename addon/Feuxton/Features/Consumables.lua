@@ -380,18 +380,19 @@ function C.queueInventoryBindings()
     local entry=type(class)=="string" and M and M.entries[class..":Feuxton Healthstone"]
     if (not entry or entry.itemID~=id) and ns.markSetupDirty then ns.markSetupDirty()end
 end
+function C.instanceKind()
+    local insideRead,instanceRead=ns.features.GroupContext.playerInstance()
+    local inside,instance=insideRead.value,instanceRead.value
+    if inside==false then return 1 end
+    if inside~=true or type(instance)~="string" or instance=="" then return 0 end
+    return instance=="party" and 2 or instance=="raid" and 3 or 4
+end
 local function restFlag(value)return value==true and 2 or value==false and 1 or 0 end
 function C.restExtension(tick,wellFed)
     local S=ns.state;local R=C.rest
     C.scanRestInventory();C.refreshRestBindings();C.queueInventoryBindings()
     local pages=math.max(1,math.ceil(#R.items/2));local page=tick%pages
-    local first=page*2+1;local count=math.min(2,math.max(0,#R.items-first+1));local kind=0
-    local insideRead,instanceRead=ns.features.GroupContext.playerInstance()
-    local inside,instance=insideRead.value,instanceRead.value
-    if type(inside)=="boolean"then
-        if not inside then kind=1
-        elseif type(instance)=="string"and instance~=""then kind=instance=="party" and 2 or instance=="raid" and 3 or 4 end
-    end
+    local first=page*2+1;local count=math.min(2,math.max(0,#R.items-first+1));local kind=C.instanceKind()
     local canonical=R.canonical or C.restCanonical()
     local stand=restBindingCurrent(R.stand) and S.compactBindingCode(R.stand.key)or 0
     local packet=S.bytes(R.revision,2)..S.bytes(R.checksum or S.adler32(canonical),4)..S.bytes(page,1)..S.bytes(pages,1)..S.bytes(count,1)..S.bytes(restFlag(wellFed),1)..S.bytes(stand,2)..S.bytes(kind,1)

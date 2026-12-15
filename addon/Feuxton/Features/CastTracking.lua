@@ -94,6 +94,56 @@ local function publicValue(value,kind)
     return value
 end
 local function clearPolledIdle(state)state.idleFromPoll=nil;state.pollIdleFresh=nil end
+-- First Aid use spells, not profession training. Match the app's list even
+-- when the last item leaves the bags before the channel starts.
+local firstAid={
+    [746]=true,[1159]=true,[3267]=true,[3268]=true,[7162]=true,[7926]=true,[7927]=true,[10838]=true,[10839]=true,
+    [18608]=true,[18610]=true,[23567]=true,[23568]=true,[23569]=true,[23696]=true,[24412]=true,[24413]=true,
+    [24414]=true,[470345]=true,[1290863]=true,[1290865]=true,[1290867]=true,
+}
+local function bandageUse(id)
+    if not id then return false end
+    if firstAid[id] then return true end
+    local B=ns.features.Bandages
+    return B and B.selected and publicValue(B.selected.spellID,"number")==id
+end
+local function activityTime()
+    local now=ns.state.readableCall(GetTime)
+    if type(now)=="number" and now>=0 and now<math.huge then return now end
+end
+local function sameActivity(state,guid,id)
+    if guid and state.guid then return guid==state.guid and (not id or not state.id or id==state.id) end
+    if id and state.id then return id==state.id end
+end
+-- A request can precede CHANNEL_START by several captures. It only withholds
+-- idle, never establishes a cast, channel, item use or lifecycle identity.
+function P.firstAidSent(state,guid,id)
+    id=publicValue(id,"number")
+    if state~=P.currentActivity or not bandageUse(id) or state.channelStart then return false end
+    local at=activityTime();if not at then return false end
+    state.bandageSent={at=at,guid=publicValue(guid,"string"),id=id}
+    return true
+end
+function P.channelFlag(state,value)
+    if value==true or not (state.bandageSent or state.channelStart) then return value end
+    local now=activityTime()
+    if state.bandageSent then
+        local at=state.bandageSent.at
+        if now and now>=at and now-at<.75 then return nil end
+        state.bandageSent=nil
+    end
+    if state.channelStart then
+        local at=state.channelStart
+        if now and now>=at and now-at<8.5 then return nil end
+        state.channelStart=nil
+        -- Retire the old START without manufacturing idle on a restricted poll.
+        if state.mode=="channel" then
+            advanceActivity(state)
+            state.channel=nil;state.mode=nil;state.guid=nil;state.id=nil
+        end
+    end
+    return value
+end
 local function activityIdentity(state)
     if not state then return 0,0 end
     if state.mode=="cast" and state.cast==true then return state.id or 0,2 end
@@ -105,14 +155,27 @@ function P.activityEvent(state,event,guid,id)
     guid=publicValue(guid,"string");id=publicValue(id,"number")
     if event=="PLAYER_ENTERING_WORLD" or event=="PLAYER_DEAD" then
         advanceActivity(state)
+        state.bandageSent=nil;state.channelStart=nil
         clearPolledIdle(state);state.cast=nil;state.channel=nil;state.mode=nil;state.guid=nil;state.id=nil;return true
     end
     if event=="UNIT_SPELLCAST_START" or event=="UNIT_SPELLCAST_CHANNEL_START" then
+        if state==P.currentActivity then
+            local channel=event=="UNIT_SPELLCAST_CHANNEL_START"
+            -- Preserve the original bound even if the last item has disappeared.
+            local same=state.channelStart and sameActivity(state,guid,id)
+            local hold=channel and (same or not id or bandageUse(id) or state.bandageSent and sameActivity(state.bandageSent,guid,id))
+            state.channelStart=hold and (same and state.channelStart or activityTime()) or nil
+            if channel then state.bandageSent=nil end
+        end
         advanceActivity(state)
         clearPolledIdle(state)
         state.mode=event=="UNIT_SPELLCAST_START" and "cast" or "channel"
         state.cast=state.mode=="cast";state.channel=state.mode=="channel"
         state.guid=guid;state.id=id;return true
+    end
+    if state.bandageSent and (event=="UNIT_SPELLCAST_FAILED" or event=="UNIT_SPELLCAST_INTERRUPTED" or
+       event=="UNIT_SPELLCAST_STOP" or event=="UNIT_SPELLCAST_CHANNEL_STOP") and sameActivity(state.bandageSent,guid,id) then
+        state.bandageSent=nil
     end
     if not state.mode then
         if event=="UNIT_SPELLCAST_STOP" or event=="UNIT_SPELLCAST_CHANNEL_STOP" then
@@ -124,11 +187,12 @@ function P.activityEvent(state,event,guid,id)
     if event=="UNIT_SPELLCAST_SUCCEEDED" and state.mode=="channel" then return false end
     if event=="UNIT_SPELLCAST_STOP" and state.mode~="cast" then return false end
     if event=="UNIT_SPELLCAST_CHANNEL_STOP" and state.mode~="channel" then return false end
-    local matches
-    if guid and state.guid then matches=guid==state.guid and (not id or not state.id or id==state.id)
-    elseif id and state.id then matches=id==state.id end
+    -- A failed use during an existing First Aid channel is not its STOP.
+    if state.channelStart and event=="UNIT_SPELLCAST_FAILED" then return false end
+    local matches=sameActivity(state,guid,id)
     if matches==true then
         advanceActivity(state)
+        state.channelStart=nil
         clearPolledIdle(state);state.cast=false;state.channel=false;state.mode=nil;state.guid=nil;state.id=nil;return true
     end
     -- Unidentified failure is not an end-of-cast observation. An unidentified
@@ -146,10 +210,14 @@ local function activityFallback(state,mode)
     return state[mode]
 end
 function P.activityFlag(state,fn,mode)
-    if ns.state.isSecret(fn) or type(fn)~="function" then return activityFallback(state,mode) end
-    local ok,name=pcall(fn,"player")
-    if not ok or ns.state.isSecret(name) then return activityFallback(state,mode) end
-    return name~=nil
+    local value=activityFallback(state,mode)
+    if mode=="channel" and state.channelStart then value=nil end
+    if not ns.state.isSecret(fn) and type(fn)=="function" then
+        local ok,name=pcall(fn,"player")
+        if ok and not ns.state.isSecret(name) then value=name~=nil end
+    end
+    if mode=="channel" then return P.channelFlag(state,value) end
+    return value
 end
 local function publicIdle(fn)
     if ns.state.isSecret(fn) or type(fn)~="function" then return false end
