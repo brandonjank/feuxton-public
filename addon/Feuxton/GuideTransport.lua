@@ -88,8 +88,8 @@ do
         end
         local level=S.setupNumber(group.player("level").value) or 0
         if level<0 or level>100 then level=0 end
-        local packet=ns.wire.schemas.guide..S.bytes(S.setupSession,4)..S.bytes(S.setupRevision,2)..S.bytes(class=="HUNTER" and 1 or 0,1)..S.bytes(level,1)..S.bytes(S.bindingsValid and 1 or 0,1)..S.bytes(11,1)..S.bytes(S.updateRateMs,2)..S.bytes(S.auraGeneration,1)
-        local firstGuideSlot,lastGuideSlot=11,21
+        local firstGuideSlot,lastGuideSlot=11,#S.hunterSpecs
+        local packet=ns.wire.schemas.guide..S.bytes(S.setupSession,4)..S.bytes(S.setupRevision,2)..S.bytes(class=="HUNTER" and 1 or 0,1)..S.bytes(level,1)..S.bytes(S.bindingsValid and 1 or 0,1)..S.bytes(lastGuideSlot-firstGuideSlot+1,1)..S.bytes(S.updateRateMs,2)..S.bytes(S.auraGeneration,1)
         local boundIDs={}
         for tileIndex=firstGuideSlot,lastGuideSlot do
             local tile=S.tiles[tileIndex]
@@ -135,7 +135,7 @@ do
     end)
     local previous=ns.hudReport
     ns.hudReport=function(add)
-        previous(add); add("Guide ability tiles",9); add("Hawk slot count",hawkCount()); add("Hawk slot observed this session",observedHawkSlot)
+        previous(add); add("Guide ability tiles",#S.hunterSpecs-10); add("Hawk slot count",hawkCount()); add("Hawk slot observed this session",observedHawkSlot)
         add("Player target threat",S.readableCall(UnitThreatSituation,"player","target"))
     end
 end

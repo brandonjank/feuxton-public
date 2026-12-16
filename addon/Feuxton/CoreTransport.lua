@@ -31,7 +31,9 @@ local function targetFlags(classID)
     local read=S.readableCall
     if read(UnitExists,"target")~=true or read(UnitIsDeadOrGhost,"target")~=false
         or read(UnitCanAttack,"player","target")~=true then return 0 end
-    if ns.features.TankAggro.isSelectedTotem("target") then return 2 end
+    local totem,elder=ns.features.TankAggro.isSelectedTotem("target")
+    -- Bit 7 qualifies a totem for Elder-only direct damage. On non-totems it still means Molten.
+    if totem then return elder and 130 or 2 end
     if classID==1 and ns.classes.HUNTER.isMoltenElemental("target") then return 128 end
     return 0
 end

@@ -60,20 +60,42 @@ function T.isTotemCreatureType(unit,legacyEnglishType)
     return englishLocale and name=="Totem"
 end
 
-local function scorchingTotemIdentity(unit)
+-- Elder Tangleclaw's summons can have non-Totem or restricted creature types.
+-- All four resisted Mark and Sting in the raid. A positive ID beats a name.
+local elderEntries={[267484]=true,[267487]=true,[267488]=true,[267489]=true}
+local elderNames={["Earth Totem"]=true,["Fire Totem"]=true,["Water Totem"]=true,["Wind Totem"]=true}
+local function instanceID() return select(8,GetInstanceInfo()) end
+local function creatureEntry(guid)
+    return tonumber((guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-%x+$")))
+end
+local function encounterTotemIdentity(unit)
     local entry=read(UnitCreatureID,unit)
-    if type(entry)=="number" and entry>0 then return entry==scorchingTotemID end
+    if type(entry)=="number" and entry>0 then
+        if not elderEntries[entry] then return entry==scorchingTotemID,false end
+        -- A conflicting GUID can still identify a totem, but can't authorize direct casts.
+        local guid=identity(unit)
+        return true,not guid or creatureEntry(guid)==entry
+    end
     local guid=identity(unit)
-    if guid and guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-9637%-") then return true end
+    if guid then
+        entry=creatureEntry(guid)
+        if not entry then return nil end
+        local elder=elderEntries[entry]==true
+        return entry==scorchingTotemID or elder,elder
+    end
+    if elderNames[read(UnitName,unit)] and read(instanceID)==3052 and
+        read(UnitIsPlayer,unit)==false and read(UnitPlayerControlled,unit)==false then return true,true end
+    return nil
 end
 
 function T.isSelectedTotem(unit)
-    return T.isTotemCreatureType(unit) or scorchingTotemIdentity(unit)==true
+    local exact,elder=encounterTotemIdentity(unit)
+    return exact==true or T.isTotemCreatureType(unit),elder==true
 end
 
 local function isTotem(enemy)
     if T.isTotemCreatureType(enemy,true) then return true end
-    local exact=scorchingTotemIdentity(enemy)
+    local exact=encounterTotemIdentity(enemy)
     return exact==true or exact==nil and read(UnitName,enemy)=="Scorching Totem"
 end
 

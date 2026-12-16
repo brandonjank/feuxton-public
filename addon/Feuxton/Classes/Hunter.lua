@@ -7,7 +7,7 @@ local H = {
         setup=147,grid=147,roster=147,rosterX=174,rosterPitch=108,rosterColumns=3,
         nativeVitalsTop=170,nativeVitalsHeight=110,nativeSignalsTop=280,
         coreStamp=136,targetStamp=150,guideStamp=156,marker={32/255,224/255,116/255}},
-    nativeLayout={width=500,columns=12,x=4,pitch=41,firstRow=32,rowPitch=26,iconSize=16,dialX=18,learnedY=18,
+    nativeLayout={width=500,columns=12,x=4,pitch=41,secondPitch=38,firstRow=32,rowPitch=26,iconSize=16,dialX=18,secondDialX=16,learnedY=18,
         signalX=16,signalY=22,signalSpacing=6,aspectLearnedX=12,aspectFilterSize=10,
         player=84,target=109,auraX=8,auraSize=18,auraPitch=20,auraIconY=6,auraMarkerY=2,
         filteredTop=18,playerFlagsY=26,feignX=28},
@@ -504,20 +504,24 @@ function H.mouseoverStingPacket(tick,budget,noFreeSlot)
             end
         end
     end
-    local molten=dead==false and attackable==true and H.isMoltenElemental("mouseover",identity)
+    local totem=dead==false and attackable==true and ns.features.TankAggro.isSelectedTotem("mouseover")
+    local molten=not totem and dead==false and attackable==true and H.isMoltenElemental("mouseover",identity)
     if publicMouseover(UnitExists)~=true or H.mouseoverIdentity()~=identity or generation~=hover.generation or targetGeneration~=S.auraGeneration then
         return nil,mouseoverStatus.hoverChanged
     end
     local flags=tri(exists)+tri(dead)*4+tri(attackable)*16+tri(visible)*64+tri(sameAsTarget)*256+tri(enemyCombat)*1024+tri(aura)*4096+tri(inRange)*16384
     local packet=ns.wire.schemas.hunterMouseoverSting..S.bytes(S.setupSession,4)..S.bytes(tick,4)..S.bytes(targetGeneration,1)
         ..S.bytes(generation,4)..S.bytes(rank,4)..S.bytes(key,2)..S.bytes(use,1)..S.bytes(flags,2)
-        ..S.bytes(tri(healthEnough)+tri(self)*4+(molten and 16 or 0),1)..S.bytes(damage or 0,3)..S.bytes(#identity,1)..identity
+        ..S.bytes(tri(healthEnough)+tri(self)*4+(totem and 32 or molten and 16 or 0),1)..S.bytes(damage or 0,3)..S.bytes(#identity,1)..identity
     return packet..S.bytes(S.adler32(packet),4),mouseoverStatus.packed
 end
 
 function H.nativeTile(index)
     local L=H.nativeLayout
-    return L.x+(index-1)%L.columns*L.pitch,L.firstRow+math.floor((index-1)/L.columns)*L.rowPitch
+    -- Keep the first twelve slots fixed. The lower row now holds thirteen
+    -- slots side by side, each with a 16px icon and a full 22px cooldown.
+    if index>L.columns then return 3+(index-L.columns-1)*L.secondPitch,L.firstRow+L.rowPitch end
+    return L.x+(index-1)*L.pitch,L.firstRow
 end
 
 function ns.configureHunterCompact()
@@ -527,9 +531,9 @@ function ns.configureHunterCompact()
     end
     for i,tile in ipairs(S.tiles) do
         local x,y=H.nativeTile(i)
-        point(tile,S.hud,x,y);tile:SetSize(L.pitch,L.rowPitch)
+        point(tile,S.hud,x,y);tile:SetSize(i>L.columns and L.secondPitch or L.pitch,L.rowPitch)
         tile.icon:SetSize(L.iconSize,L.iconSize)
-        point(tile.dial,tile,L.dialX,0)
+        point(tile.dial,tile,i>L.columns and L.secondDialX or L.dialX,0)
         tile.learnedDot:SetSize(4,4);point(tile.learnedDot,tile,0,L.learnedY)
         tile.label:Hide();tile.binding:Hide();tile:EnableMouse(false);tile:Show()
         for j,dot in ipairs(tile.visualSignals) do

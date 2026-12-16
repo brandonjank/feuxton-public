@@ -49,7 +49,7 @@ do
     S.bridgeLabel(label)
         spec.binding=panel:CreateFontString(nil,"OVERLAY","GameFontHighlightSmall"); spec.binding:SetPoint("TOPLEFT",spec.x+44,-26); spec.binding:SetText("--")
         -- Keep the readiness dial above the panel backdrop; the native cooldown draws its swipe above it.
-        spec.dial=panel:CreateTexture(nil,"ARTWORK"); spec.dial:SetSize(22,22); aspectPoint(spec.dial,spec,L.dialX,0)
+        spec.dial=panel:CreateTexture(nil,"ARTWORK"); spec.dial:SetSize(22,22); aspectPoint(spec.dial,spec,L.secondDialX,0)
         spec.cooldown=CreateFrame("Cooldown",nil,panel,"CooldownFrameTemplate"); spec.cooldown:SetAllPoints(spec.dial)
         spec.cooldown:SetDrawEdge(false); spec.cooldown:SetDrawSwipe(true); spec.cooldown:SetSwipeColor(0,0,0,1); spec.cooldown:SetHideCountdownNumbers(true)
         spec.warning=panel:CreateTexture(nil,"OVERLAY"); spec.warning:SetSize(4,4); aspectPoint(spec.warning,spec,L.signalX+2*L.signalSpacing,L.signalY)

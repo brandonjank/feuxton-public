@@ -625,7 +625,6 @@ local function requestSetup(metadataOnly)
     S.setupDirty=true
 end
 ns.markSetupDirty=function() requestSetup(false) end
-S.setupAbilityKeys={"hunter.autoShot","hunter.arcaneShot","hunter.concussiveShot","hunter.aimedShot","hunter.multiShot","hunter.huntersMark","hunter.serpentSting","hunter.rapidFire","hunter.bestialWrath","hunter.volley","hunter.summonHawk","hunter.raptorStrike","hunter.mongooseBite","hunter.wingClip","hunter.intimidation","hunter.feignDeath","hunter.immolationTrap","hunter.freezingTrap","hunter.frostTrap","hunter.mendPet"}
 -- Realm-list records are optional in the in-game environment. Only inspect
 -- the existing list; do not request a refresh, select a realm or infer type
 -- from a player's PvP flag or current zone.
@@ -721,7 +720,7 @@ function S.collectSetup(performance,lead)
             local key=mapping.combatMouseoverKey or "spell."..id
             if class=="HUNTER" and not mapping.combatMouseoverKey then
                 for i,tile in ipairs(S.tiles) do
-                    if tile.spellID==id or (mapping.name and tile.spellName==mapping.name) then key=S.setupAbilityKeys[i]; break end
+                    if tile.spellID==id or (mapping.name and tile.spellName==mapping.name) then key=S.hunterSpecs[i].key; break end
                 end
                 for _,aspect in ipairs(ns.playerBuffSpecs or {}) do
                     if aspect.spellID==id or (mapping.name and aspect.name==mapping.name) then key=aspect.key; break end
@@ -771,7 +770,7 @@ function S.collectSetup(performance,lead)
         nativeSpells[#nativeSpells+1]={id=id,name=S.setupString(name) or S.setupString(S.safeField(info,"name"))}
     end
     if class=="HUNTER" then
-        for i,tile in ipairs(S.tiles) do addSpell(tile.spellID,tile.spellName,S.setupAbilityKeys[i]) end
+        for i,tile in ipairs(S.tiles) do addSpell(tile.spellID,tile.spellName,S.hunterSpecs[i].key) end
     end
     local bookLines=S.setupNumber(S.readableCall(S.bookAPI.GetNumSpellBookSkillLines))
     local bank=type(Enum)=="table" and S.safeField(S.safeField(Enum,"SpellBookSpellBank"),"Player") or nil
@@ -930,7 +929,7 @@ function S.collectSetup(performance,lead)
     -- Forever's specialization API may return the localized class name. The
     -- committed branch totals identify the build without any class-name map.
     local specIsMissing=not specName or specName==className or class and specName:upper()==class:upper()
-    if specIsMissing or equipmentConfigMatches then
+    if specIsMissing or equipmentConfigMatches or class=="HUNTER" then
         local best,points,tied=nil,0,false
         if talentAvailable and #trees==3 then
             for i=1,3 do
@@ -941,7 +940,9 @@ function S.collectSetup(performance,lead)
             end
         end
         local branch=best and not tied and best or nil
-        if specIsMissing then character.spec=branch end
+        -- Hunters select their rotation from the committed leader before the
+        -- spellbook finishes paging. Never publish a guessed build on a tie.
+        if specIsMissing or class=="HUNTER" then character.spec=branch end
         if equipmentConfigMatches and equipment.activeTalentGroup()==equipmentGroup then
             equipment.observeTalentGroup(equipmentGroup,branch)
         end

@@ -147,6 +147,12 @@ function H.initializePreview()
   for index,observation in ipairs({G.read(UnitExists,1,"mouseover"),G.read(UnitIsDeadOrGhost,1,"mouseover"),G.read(UnitCanAttack,1,"player","mouseover"),G.read(UnitIsUnit,1,"mouseover","player"),G.read(UnitIsVisible,1,"mouseover"),G.read(UnitIsUnit,1,"mouseover","target")}) do flags=flags+G.code(observation)*4^(index-1) end
   local onPlayer=G.read(UnitExists,1,"mouseovertarget").value==true and G.read(UnitIsUnit,1,"mouseovertarget","player") or {}
   flags=flags+G.code(onPlayer)*4096
+  -- The selected enemy can be the boss while the cursor is over an immune
+  -- summon. Keep identity for the end-of-frame check, but withhold DoT eligibility.
+  if identity~="" and ns.features.TankAggro and ns.features.TankAggro.isSelectedTotem then
+   local _,elder=ns.features.TankAggro.isSelectedTotem("mouseover")
+   if elder then flags=0 end
+  end
   return {identity=identity,generation=H.mouseoverGeneration,flags=flags}
  end
  local renderSpellTiles=S.profileFunction(function(readings,castTimes)

@@ -3,6 +3,12 @@ local _, ns = ...
 local feature = {}
 ns.features.GroupContext = feature
 
+-- Compact roster class codes, shared with raid buff pages. Zero is unknown.
+local classIDs={HUNTER=1,SHAMAN=2,WARRIOR=3,WARLOCK=4,DRUID=5,ROGUE=6,PALADIN=7,PRIEST=8,MAGE=9}
+function feature.classID(class)
+    return classIDs[class] or 0
+end
+
 -- Keep false/zero distinct from unknown and never inspect protected scalars/tables.
 function feature.scalar(value)
     if type(issecretvalue)=="function" and issecretvalue(value) then return {status="restricted"} end
@@ -191,8 +197,8 @@ function feature.initialize()
                 for i,value in ipairs(checks) do flags=flags+feature.code(value)*4^i end
                 local role=feature.text(feature.read(UnitGroupRolesAssigned,1,unit),12)
                 local roleID=role=="TANK" and 1 or role=="HEALER" and 2 or role=="DAMAGER" and 3 or role=="NONE" and 4 or 0
-                local class=unit=="player" and playerClass or feature.text(feature.read(UnitClass,2,unit),16);local classID=0
-                for i,key in ipairs({"HUNTER","SHAMAN","WARRIOR","WARLOCK","DRUID","ROGUE","PALADIN","PRIEST","MAGE"}) do if class==key then classID=i end end
+                local class=unit=="player" and playerClass or feature.text(feature.read(UnitClass,2,unit),16)
+                local classID=feature.classID(class)
                 local ranges=0;local api=type(C_Spell)=="table" and C_Spell or {}
                 -- A row consumes each friendly spell immediately: public flags
                 -- go to its packet, while raw restricted range goes only to

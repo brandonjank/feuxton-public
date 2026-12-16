@@ -301,10 +301,13 @@ function B.packet(now,tick)
  end
  if raid then
   if not held and not raidRange then B.raid=nil;return end
+  local recipientClass=G.classID(G.text(G.read(UnitClass,2,unit),16))
   if raidRecipient(unit)~=guid then return end
   local selector=ns.features.RecipientTargeting.raidSelector(unit,guid,now)
   if not selector or selector==0 then return end
-  packet=packet..S.bytes(raid.index,1)..S.bytes(selector,2)..S.bytes(1,1)
+  -- Keep confirmed out-of-combat in the low two bits. An unreadable class
+  -- produces the original HHU1 trailer, with no inferred class.
+  packet=packet..S.bytes(raid.index,1)..S.bytes(selector,2)..S.bytes(1+recipientClass*4,1)
  elseif combat then
   packet=packet..table.concat(combatKeys)
  end
