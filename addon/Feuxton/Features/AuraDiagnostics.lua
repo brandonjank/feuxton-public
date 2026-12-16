@@ -141,6 +141,11 @@ local function createNamePanel()
         else namePanel:SetPoint("TOPLEFT",S.hud,"BOTTOMLEFT",0,-4) end
         namePanel:SetSize(width,height)
         namePanel:EnableMouse(false)
+        -- On the packed HUD the next pixel row starts the vitals packet.
+        -- Descenders in the native debuff names must stay inside this panel.
+        local packed=compact and profile.packedVitals
+        if packed and namePanel.SetClipsChildren then namePanel:SetClipsChildren(true) end
+        local textOffset=packed and 1 or 0
         local black = namePanel:CreateTexture(nil,"BACKGROUND")
         black:SetAllPoints(namePanel);black:SetColorTexture(0,0,0,1)
         local countMarker = namePanel:CreateTexture(nil,"ARTWORK")
@@ -159,11 +164,11 @@ local function createNamePanel()
                 local initialized=pcall(function()
                     button:SetSize(cellWidth,rowHeight);button:EnableMouse(false)
                     local label=button:CreateFontString(nil,"OVERLAY")
-                    label:SetPoint("TOPLEFT",button,"TOPLEFT",compact and 2 or 0,0)
+                    label:SetPoint("TOPLEFT",button,"TOPLEFT",compact and 2 or 0,textOffset)
                     label:SetSize(compact and 70 or 140,rowHeight);nameFont(label)
                     button:SetSpellName(label)
                     local count=button:CreateFontString(nil,"OVERLAY")
-                    count:SetPoint("TOPLEFT",button,"TOPLEFT",compact and 73 or 150-nameLeft,0)
+                    count:SetPoint("TOPLEFT",button,"TOPLEFT",compact and 73 or 150-nameLeft,textOffset)
                     count:SetSize(compact and 9 or 20,rowHeight);nameFont(count)
                     pcall(function()button:SetApplicationCount(count,{formatter=ns.rendering.numberFormatter("%.0f")})end)
                 end)
