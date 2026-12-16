@@ -666,6 +666,13 @@ local function setupFieldHeader(value)
     return string.format("%04x%04x%04x",#value,math.floor(checksum/65536),checksum%65536)
 end
 local paladinTalentIdentity
+-- Setup revisions also change on pet and aura events. They can be pending
+-- for an entire pull, even though the committed Hunter talents did not change.
+local hunterTalentEpoch=0
+local function invalidateHunterTree()
+    hunterTalentEpoch=hunterTalentEpoch+1
+    S.hunterMarksmanship=nil
+end
 local function talentGroupConfig(group)
     if group and type(C_SpecializationInfo)=="table" then
         return S.setupNumber(S.readableCall(C_SpecializationInfo.GetCombatConfigIDForSpecGroup,group))
@@ -691,10 +698,12 @@ end
 function S.collectSetup(performance,lead)
     local group=ns.features.GroupContext
     local class=S.setupString(group.player("class").value)
+    if lead then lead.hunter=class=="HUNTER" end
     local equipment=class and ns.spellCatalog and ns.spellCatalog[class] and ns.features.Equipment
     local equipmentGroup=equipment and equipment.activeTalentGroup()
     local equipmentConfigMatches=false
     local confirmedTalentConfig
+    local hunterConfigConflict=false
     local className=S.setupString(group.player("className").value)
     local level=S.setupNumber(group.player("level").value)
     local specIndex=S.setupNumber(S.readableCall(GetSpecialization))
@@ -828,6 +837,7 @@ function S.collectSetup(performance,lead)
             configID=groupConfig or talentGroupConfig(group)
         end
         equipmentConfigMatches=groupConfig and groupConfig>0 and groupConfig==configID or false
+        hunterConfigConflict=class=="HUNTER" and groupConfig and groupConfig>0 and groupConfig~=configID
         if equipmentConfigMatches then confirmedTalentConfig=configID end
         local config=configID and S.readableCall(C_Traits.GetConfigInfo,configID) or nil
         local treeIDs=S.safeField(config,"treeIDs")
@@ -912,6 +922,11 @@ function S.collectSetup(performance,lead)
             end
         end
     end
+    -- Do not let a lagging config authorize a different tree through the
+    -- slower complete setup after rejecting it on the fast link.
+    if class=="HUNTER" and (hunterConfigConflict or equipment and equipment.activeTalentGroup()~=equipmentGroup) then
+        talentAvailable=false
+    end
     S.setupTalentsAvailable=talentAvailable
     -- Publish only committed, complete totals. The fast Paladin frame can
     -- follow a spec swap before the multi-page spellbook transfer finishes.
@@ -940,6 +955,15 @@ function S.collectSetup(performance,lead)
             end
         end
         local branch=best and not tied and best or nil
+        if class=="HUNTER" then
+            local seen={}
+            for _,name in ipairs(treeNames) do
+                local key=name:lower()
+                if not key:find("%S") or seen[key] then branch=nil;break end
+                seen[key]=true
+            end
+            if lead then lead.hunterMarksmanship=branch and branch:lower()=="marksmanship" end
+        end
         -- Hunters select their rotation from the committed leader before the
         -- spellbook finishes paging. Never publish a guessed build on a tie.
         if specIsMissing or class=="HUNTER" then character.spec=branch end
@@ -1020,6 +1044,7 @@ function S.refreshSetup()
     end
     ns.metadataBuilding=true
     local lead={}
+    local talentEpoch=hunterTalentEpoch
     local ok,result=pcall(function()
         if not S.flushSpellData() then
             if not discoveryRequired and discoveryIdentity and S.bindingsValid==true and S.setupBookAvailable==true
@@ -1035,11 +1060,18 @@ function S.refreshSetup()
         return S.collectSetup(clientPerformance,lead)
     end)
     ns.metadataBuilding=false
+    S.hunterMarksmanship=nil
+    if lead.hunter and hunterTalentEpoch~=talentEpoch then
+        discoveryRequired=true
+        S.setupDelay=0
+        return
+    end
     if not ok or type(result)~="string" or #result>65536 then
         discoveryRequired=true
         S.setupError=ok and "setup payload too large" or S.describe(result)
         S.setupDelay=-1; return
     end
+    S.hunterMarksmanship=lead.hunterMarksmanship
     discoveryRequired,discoveryIdentity=false,lead.discoveryIdentity
     -- The scan timestamp alone must not restart a multi-page transfer.
     local fingerprint=result:gsub('"scannedAt":%d+','"scannedAt":0'):gsub('"characterHeader":"[0-9a-f]+"','"characterHeader":""',1)
@@ -1090,6 +1122,10 @@ for _,event in ipairs({"PLAYER_LOGIN","PLAYER_ENTERING_WORLD","PLAYER_LEVEL_UP",
 end
 S.setupEvents:SetScript("OnEvent",function(_,event,unit,reloadingUi)
     local equipment=ns.features.Equipment
+    if event=="PLAYER_LOGIN" or event=="PLAYER_ENTERING_WORLD" or event=="PLAYER_LEVEL_UP" or
+        event=="ACTIVE_TALENT_GROUP_CHANGED" or event=="PLAYER_TALENT_UPDATE" or event=="TRAIT_CONFIG_UPDATED" then
+        invalidateHunterTree()
+    end
     if event=="ACTIVE_TALENT_GROUP_CHANGED" and equipment then equipment.talentGroupChanged() end
     if event=="ACTIVE_TALENT_GROUP_CHANGED" or event=="PLAYER_TALENT_UPDATE" or event=="TRAIT_CONFIG_UPDATED" then
         invalidatePaladinTalentMode()

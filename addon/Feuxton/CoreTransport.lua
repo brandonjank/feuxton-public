@@ -159,7 +159,11 @@ function S.renderFastSetup()
         local key=chosen and S.setupString(chosen.key) or ""
         if not key or #key>20 then key="" end
         local id=S.setupNumber(S.boundSpellIDForMapping(tile,chosen)) or 0
-        packet=packet..bindingBytes(id,slot,chosen and (chosen.kind=="spell" and 1 or 2) or 0,key)..S.bytes(S.directSpellFlags(S.hunterSpecs[tileIndex].name,id,tile.known),1)..S.bytes(S.spellUseCode(S.hunterSpecs[tileIndex].key),1)
+        local flags=S.directSpellFlags(S.hunterSpecs[tileIndex].name,id,tile.known)
+        -- Only the guide uses the high bits for current-spell state. The
+        -- first Hunter core slot carries a positive committed tree witness.
+        if tileIndex==1 and S.hunterMarksmanship then flags=flags+64 end
+        packet=packet..bindingBytes(id,slot,chosen and (chosen.kind=="spell" and 1 or 2) or 0,key)..S.bytes(flags,1)..S.bytes(S.spellUseCode(S.hunterSpecs[tileIndex].key),1)
     end
     end
     local aspectFlags=classID==1 and (S.spellUseCode("hunter.aspectHawk")+S.spellUseCode("hunter.aspectCheetah")*4+S.spellUseCode("hunter.aspectMonkey")*16) or 0
