@@ -1,9 +1,9 @@
 {
     "schemaVersion":  1,
-    "addonVersion":  "1.205.1",
+    "addonVersion":  "1.205.2",
     "interfaceVersion":  16001,
     "contract":  "feuxton-dense-v105",
-    "sourceRevision":  "5abc746b43ef336bf9657aa8629854067bdd23e2",
+    "sourceRevision":  "3329f28fbd750201aaad1883108a6d20eaca9b1b",
     "files":  [
                   {
                       "path":  "Activity.lua",
@@ -77,8 +77,8 @@
                   },
                   {
                       "path":  "Features/AuraDiagnostics.lua",
-                      "sha256":  "12962F68FBBD26F5F6A915E848A275DCC564C5CFC9A255A349235B523770719E",
-                      "size":  15549
+                      "sha256":  "D857DEF3D7FC693656A3B0FA7959D17F88BAD19747818648D3C3C39D87CBEE59",
+                      "size":  15907
                   },
                   {
                       "path":  "Features/Bandages.lua",
@@ -247,12 +247,12 @@
                   },
                   {
                       "path":  "Feuxton.lua",
-                      "sha256":  "4AF3970284227C7B1DDC93036002AEB54CB6DA0A2879F58303FE8C13D8189368",
+                      "sha256":  "E8D5F298D30040EE7566C7F77B4ECAD6C3D8DC7EF7E69DC11B5F697319CBDD0F",
                       "size":  6378
                   },
                   {
                       "path":  "Feuxton.toc",
-                      "sha256":  "5AEB78222151EA44C6B9258F92DACC3005E3258B58B5DC483283111F37C9E6BA",
+                      "sha256":  "461141AF3124E2BCD8F0E3B8167E821E4758337AEDEE4358B14736AC6448626C",
                       "size":  1598
                   },
                   {
