@@ -368,6 +368,13 @@ function paladin.swingClockBytes()
     return S.bytes(flags,1)..S.bytes(clock.sequence,4)..S.bytes(age,2)..S.bytes(duration,2)..S.bytes(generation,1)
 end
 
+local function nativeCooldown(parent,dial)
+    local cooldown=CreateFrame("Cooldown",nil,parent,"CooldownFrameTemplate")
+    cooldown:SetAllPoints(dial)
+    cooldown:SetDrawEdge(false);cooldown:SetDrawSwipe(true)
+    cooldown:SetSwipeColor(0,0,0,1);cooldown:SetHideCountdownNumbers(true)
+    return cooldown
+end
 -- The two extra GCD dials and four exact-rank filters fit in the unused
 -- corners of the existing 500 px panel, clear of stamp and shield records.
 local function initializeTrial(panel)
@@ -383,10 +390,7 @@ local function initializeTrial(panel)
     trial.tiles={}
     for i,spec in ipairs(trial.spells) do
         local tile={visualSignals={},dial=dot("BACKGROUND",8,482+(i-1)*9,20),icon=dot("ARTWORK",4,132+(i-1)*6,0)}
-        tile.cooldown=CreateFrame("Cooldown",nil,frame,"CooldownFrameTemplate")
-        tile.cooldown:SetAllPoints(tile.dial)
-        tile.cooldown:SetDrawEdge(false);tile.cooldown:SetDrawSwipe(true)
-        tile.cooldown:SetSwipeColor(0,0,0,1);tile.cooldown:SetHideCountdownNumbers(true)
+        tile.cooldown=nativeCooldown(frame,tile.dial)
         for j=1,4 do
             local signal=dot("OVERLAY",4,70+(i-1)*24+(j-1)*6,0)
             ns.features.RangeTracking.initialize(signal,1,.65,0,1)
@@ -430,6 +434,12 @@ local function initializeNative(S)
     paladin.nativeStamp=rgbCells(4,44,0)
     paladin.divineShieldCells=rgbCells(6,446,12)
     paladin.divineShieldCancelCells=rgbCells(2,482,12)
+    -- Dedicated DI witness above the shield records. It never joins the
+    -- ordinary spell slots or acquires a self-cast binding.
+    local intervention={dial=cell("BACKGROUND",8,492,4),known=true,spellID=19752}
+    intervention.cooldown=nativeCooldown(panel,intervention.dial)
+    intervention.dial:Hide();intervention.cooldown:Hide()
+    paladin.interventionTile=intervention
     initializeTrial(panel)
     local function spellTile(key,index)
         local x,y=nativeTileOrigin(index)
@@ -439,8 +449,7 @@ local function initializeNative(S)
         local tile={icon=cell("ARTWORK",size,x,y),dial=cell("BACKGROUND",size,x+(large and 18 or 0),y+(large and 0 or 8)),visualSignals={}}
         local spec=previewSpecs[key:sub(9)]
         tile.offGlobalCooldown=spec and spec.offGlobalCooldown==true or false
-        tile.cooldown=CreateFrame("Cooldown",nil,band,"CooldownFrameTemplate");tile.cooldown:SetAllPoints(tile.dial)
-        tile.cooldown:SetDrawEdge(false);tile.cooldown:SetDrawSwipe(true);tile.cooldown:SetSwipeColor(0,0,0,1);tile.cooldown:SetHideCountdownNumbers(true)
+        tile.cooldown=nativeCooldown(band,tile.dial)
         if large or index==17 or index==firstUtility then tile.aura=aura(nativeAuraOrigin(index)) end
         for j=1,4 do
             local dot=cell("OVERLAY",4,x+(large and 0 or 10)+(j-1)*6,y+(large and 16 or 0))
@@ -1064,6 +1073,22 @@ function paladin.initializePreview()
             packet=packet:sub(1,15)..S.bytes(packet:byte(16)+32,1)..packet:sub(17)
                 ..S.bytes(code,1)..table.concat(trialRecords)..S.bytes(flags,1)..S.bytes(usage,1)
         end
+        local recovery=ns.features.PaladinWipeRecovery
+        local offer=recovery and recovery.offer(instanceCode)
+        local intervention=paladin.interventionTile
+        if offer and offer:byte(1)==3 then
+            intervention.dial:Show();intervention.cooldown:Show()
+            S.renderCooldown(intervention,true)
+            intervention.active=true
+        elseif intervention.active then
+            intervention.cooldown:Clear()
+            intervention.dial:Hide();intervention.cooldown:Hide()
+            intervention.active=nil
+        end
+        if offer then
+            assert(#offer==12)
+            packet=packet:sub(1,15)..S.bytes(packet:byte(16)+64,1)..packet:sub(17)..offer
+        end
         local checksum=encodeChecksum(packet)
         local activeID,activeKind=ns.features.CastTracking.activityIdentity()
         local active=S.bytes(activeID,4)..S.bytes(activeKind,1)
@@ -1087,7 +1112,7 @@ function paladin.initializePreview()
         end
         paladin.divineShieldPainted=divineShieldRecord~=nil
         for i,dot in ipairs(paladin.nativeStamp) do local value=math.floor(checksum/256^(i-1))%256/255;dot:SetColorTexture(value,value,value,1) end
-        packet=packet..S.bytes(checksum,4);assert(#packet<=(ossuary and 392 or 367))
+        packet=packet..S.bytes(checksum,4);assert(#packet<=(ossuary and 392 or 367)+(offer and 12 or 0))
         S.publishTransportPacket(ns.wire.ids.paladinPreview,packet)
         if (retClocks or paladin.combatAuraPage) and ns.setPaladinCombatSignalPage then ns.setPaladinCombatSignalPage(paladin.combatAuraPage,retClocks) end
     end
