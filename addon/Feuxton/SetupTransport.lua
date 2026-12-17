@@ -703,7 +703,7 @@ function S.collectSetup(performance,lead)
     local equipmentGroup=equipment and equipment.activeTalentGroup()
     local equipmentConfigMatches=false
     local confirmedTalentConfig
-    local hunterConfigConflict=false
+    local hunterConfigConflict,hunterCommittedTotals=false,false
     local className=S.setupString(group.player("className").value)
     local level=S.setupNumber(group.player("level").value)
     local specIndex=S.setupNumber(S.readableCall(GetSpecialization))
@@ -911,6 +911,11 @@ function S.collectSetup(performance,lead)
                             if not points[display.id] or i>1 and display.order==ordered[i-1].order then complete=false end
                         end
                         if complete then
+                            -- A mounted/pet refresh can lack a talent spell's
+                            -- display name. Verify the current branch separately
+                            -- from the detailed spell list, never from old totals.
+                            hunterCommittedTotals=class=="HUNTER" and equipmentConfigMatches
+                                and #groups==3 and committedRanksKnown and spentTotal==committedRanks
                             for i,display in ipairs(ordered) do
                                 S.setupTalentPoints[i]=points[display.id]
                                 treeNames[i]=display.name
@@ -926,6 +931,7 @@ function S.collectSetup(performance,lead)
     -- slower complete setup after rejecting it on the fast link.
     if class=="HUNTER" and (hunterConfigConflict or equipment and equipment.activeTalentGroup()~=equipmentGroup) then
         talentAvailable=false
+        hunterCommittedTotals=false
     end
     S.setupTalentsAvailable=talentAvailable
     -- Publish only committed, complete totals. The fast Paladin frame can
@@ -946,7 +952,7 @@ function S.collectSetup(performance,lead)
     local specIsMissing=not specName or specName==className or class and specName:upper()==class:upper()
     if specIsMissing or equipmentConfigMatches or class=="HUNTER" then
         local best,points,tied=nil,0,false
-        if talentAvailable and #trees==3 then
+        if (talentAvailable or hunterCommittedTotals) and #trees==3 then
             for i=1,3 do
                 local spent=S.setupTalentPoints[i]
                 if not spent or spent<0 or spent>100 or spent%1~=0 or not treeNames[i] then best=nil;break end
@@ -968,7 +974,7 @@ function S.collectSetup(performance,lead)
         -- spellbook finishes paging. Never publish a guessed build on a tie.
         if specIsMissing or class=="HUNTER" then character.spec=branch end
         if equipmentConfigMatches and equipment.activeTalentGroup()==equipmentGroup then
-            equipment.observeTalentGroup(equipmentGroup,branch)
+            equipment.observeTalentGroup(equipmentGroup,talentAvailable and branch or nil)
         end
     end
     if equipment and not equipmentConfigMatches then equipment.observeTalentGroup(equipmentGroup) end

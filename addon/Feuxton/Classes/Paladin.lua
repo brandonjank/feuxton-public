@@ -21,6 +21,87 @@ for _,spec in ipairs(paladin.specs) do
     if spec.key=="paladin.repentance" then spec.stopAttack=true end
     if spec.key=="paladin.swiftJudgement" and swiftUnleashesSeal then spec.unit="target" end
 end
+
+-- The Scryer trial has no reliable public start event. Only this instance
+-- supplies the optional HHPD extension. A selected creature identifies its
+-- own wave, so a wipe, skipped wave or target change needs no remembered phase.
+local trial={
+    spells={previewSpecs.sealJustice,previewSpecs.sealLight},
+    auraIDs={20357,20164,20293,20349},
+    ids={[14514]=1,[14518]=2,[14513]=3,[14520]=4,[14512]=5,[14519]=6,[14511]=7,[14521]=8,[14516]=9},
+    names={["Banal Spirit"]=1,["Aspect of Banality"]=2,["Malicious Spirit"]=3,["Aspect of Malice"]=4,
+        ["Corrupted Spirit"]=5,["Aspect of Corruption"]=6,["Shadowed Spirit"]=7,["Aspect of Shadow"]=8,
+        ["Death Knight Darkreaver"]=9},
+}
+function paladin.inScholomance(inside,kind)
+    local group=ns.features.GroupContext
+    if not inside then inside,kind=group.playerInstance() end
+    if inside.value~=true or kind.value~="party" then return false end
+    local map=group.read(GetInstanceInfo,8)
+    if map.status=="observed" and type(map.value)=="number" and map.value>0 then return map.value==289 end
+    return ns.state.readableCall(GetRealZoneText)=="Scholomance"
+end
+local function trialUnit(unit)
+    local read=ns.state.readableCall
+    local guid=read(UnitGUID,unit)
+    local id=read(UnitCreatureID,unit)
+    if guid~=nil then
+        if type(guid)~="string" then return 255 end
+        local entry=tonumber((guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-%x+$")))
+        if not entry then return 255 end
+        if id~=nil and id~=0 and id~=entry then return 255 end
+        return trial.ids[entry] or 0
+    end
+    if type(id)=="number" and id>0 and id==math.floor(id) then return trial.ids[id] or 0 end
+    if read(UnitIsPlayer,unit)~=false or read(UnitPlayerControlled,unit)~=false
+        or read(UnitCanAttack,"player",unit)~=true then return 255 end
+    local name=read(UnitName,unit)
+    if type(name)~="string" or name=="" then return 255 end
+    return trial.names[name] or 0
+end
+local function trialTarget()
+    local code=ns.state.readableCall(UnitExists,"target")==true and trialUnit("target") or 255
+    local now=GetTime()
+    if code>=1 and code<=8 then
+        trial.lastSpiritAt=now
+    elseif code==9 then
+        trial.lastSpiritAt=nil
+    elseif code==255 and not (trial.lastSpiritAt and now-trial.lastSpiritAt<12) then
+        -- A restricted target outside the room is no reason to interrupt
+        -- ordinary dungeon play. This does not authorize any trial action.
+        local room=ns.state.readableCall(GetSubZoneText)
+        if room~="The Great Ossuary" and room~="Great Ossuary" then return 0 end
+    end
+    return code
+end
+local function trialCrowd(code)
+    if code<1 or code>8 then return 0 end
+    local read=ns.state.readableCall
+    local count,found,complete=0,false,true
+    -- Count each nameplate once. A visible crowd is positive evidence even
+    -- when another plate is restricted. A sparse sample must include target.
+    for i=1,40 do
+        local unit="nameplate"..i
+        -- A successful nil means an unused nameplate token on some builds.
+        -- A failed query or a restricted result cannot certify a small pack.
+        local ok,exists=pcall(UnitExists,unit)
+        if not ok or ns.state.isSecret(exists) then complete=false
+        elseif exists==true then
+            local kind=trialUnit(unit)
+            if kind==255 then
+                if read(UnitCanAttack,"player",unit)~=false then complete=false end
+            elseif kind>=1 and kind<=8 then
+                local dead,combat=read(UnitIsDeadOrGhost,unit),read(UnitAffectingCombat,unit)
+                if dead==false and combat==true then
+                    count=count+1
+                    if read(UnitIsUnit,unit,"target")==true and kind==code then found=true end
+                elseif dead==nil or combat==nil then complete=false end
+            end
+        elseif exists~=false and exists~=nil then complete=false end
+    end
+    return (count>=3 and 16 or 0)+(found and complete and 32 or 0)
+end
+
 function paladin.capture()
     local group=ns.features.GroupContext
     local S=ns.state
@@ -112,6 +193,12 @@ for index,key in ipairs(ns.spellCatalog.PALADIN.utilityKeys) do
     for _,keys in ipairs({ordinaryKeys,retKeys,protectionKeys}) do keys[#keys+1]=short end
 end
 for _,keys in ipairs({ordinaryKeys,retKeys,protectionKeys}) do keys[#keys+1]="divineShield" end
+local trialKeys={}
+for _,keys in ipairs({ordinaryKeys,retKeys,protectionKeys}) do
+    local extended={unpack(keys)}
+    for _,spec in ipairs(trial.spells) do extended[#extended+1]=spec.key:sub(9) end
+    trialKeys[keys]=extended
+end
 local baseSlots=#paladin.packetKeys
 local protectionCount=#ns.spellCatalog.PALADIN.protectionKeys
 local utilityCount=#ns.spellCatalog.PALADIN.utilityKeys
@@ -281,6 +368,33 @@ function paladin.swingClockBytes()
     return S.bytes(flags,1)..S.bytes(clock.sequence,4)..S.bytes(age,2)..S.bytes(duration,2)..S.bytes(generation,1)
 end
 
+-- The two extra GCD dials and four exact-rank filters fit in the unused
+-- corners of the existing 500 px panel, clear of stamp and shield records.
+local function initializeTrial(panel)
+    local frame=CreateFrame("Frame",nil,panel)
+    frame:SetAllPoints(panel);frame:Hide()
+    trial.frame=frame
+    local function dot(layer,size,x,y)
+        local t=frame:CreateTexture(nil,layer)
+        t:SetSize(size,size);t:SetPoint("TOPLEFT",x,-y)
+        return t
+    end
+    for i=1,4 do dot("ARTWORK",8,446+(i-1)*9,20):SetColorTexture(0,.25,1,1) end
+    trial.tiles={}
+    for i,spec in ipairs(trial.spells) do
+        local tile={visualSignals={},dial=dot("BACKGROUND",8,482+(i-1)*9,20),icon=dot("ARTWORK",4,132+(i-1)*6,0)}
+        tile.cooldown=CreateFrame("Cooldown",nil,frame,"CooldownFrameTemplate")
+        tile.cooldown:SetAllPoints(tile.dial)
+        tile.cooldown:SetDrawEdge(false);tile.cooldown:SetDrawSwipe(true)
+        tile.cooldown:SetSwipeColor(0,0,0,1);tile.cooldown:SetHideCountdownNumbers(true)
+        for j=1,4 do
+            local signal=dot("OVERLAY",4,70+(i-1)*24+(j-1)*6,0)
+            ns.features.RangeTracking.initialize(signal,1,.65,0,1)
+            tile.visualSignals[j]=signal
+        end
+        trial.tiles[spec.key]=tile
+    end
+end
 local function initializeNative(S)
     local panel=CreateFrame("Frame",nil,S.hud);S.paladinNativePanel=panel
     panel:SetSize(500,68);panel:SetPoint("TOPLEFT",S.hud,"TOPLEFT",0,-626);panel:Hide()
@@ -316,6 +430,7 @@ local function initializeNative(S)
     paladin.nativeStamp=rgbCells(4,44,0)
     paladin.divineShieldCells=rgbCells(6,446,12)
     paladin.divineShieldCancelCells=rgbCells(2,482,12)
+    initializeTrial(panel)
     local function spellTile(key,index)
         local x,y=nativeTileOrigin(index)
         local band,offset=nativeBand(S,y)
@@ -430,6 +545,41 @@ local function sameAuraReadings(current,previous)
         nextSlot=i+1
     end
     return previous[nextSlot]==nil
+end
+-- Independent container so a Wisdom/Righteousness family slot cannot
+-- consume the aura before the exact-rank witness has seen it.
+local function trialSignals(enabled,S)
+    if not enabled then
+        if trial.active then trial.frame:Hide();trial.active=false;trial.lastSpiritAt=nil end
+        return 0
+    end
+    if not trial.active then
+        trial.frame:Show();trial.active=true
+        trial.settledAt=GetTime()+.6
+    end
+    if not trial.configured and S.readableCall(InCombatLockdown)==false then
+        trial.configured=true
+        local ok=pcall(function()
+            local container=CreateFrame("AuraContainer",nil,trial.frame,"CustomAuraContainerTemplate")
+            container:SetAllPoints(trial.frame)
+            local mask=0
+            for i,id in ipairs(trial.auraIDs) do
+                local x=446+(i-1)*9
+                local added=pcall(container.AddAuraSlot,container,"paladin.ossuary"..i,"HELPFUL",
+                    {candidateFilters={includeSpellIDs={[id]=true}},initializeFrame=function(button)
+                        button:SetSize(8,8);button:SetPoint("TOPLEFT",container,"TOPLEFT",x,-20);button:EnableMouse(false)
+                        local icon=button:CreateTexture(nil,"ARTWORK");icon:SetAllPoints(button);button:SetIcon(icon)
+                        local signal=button:CreateTexture(nil,"OVERLAY");signal:SetAllPoints(button);signal:SetColorTexture(0,1,0,1)
+                    end})
+                if added then mask=mask+2^(i-1) end
+            end
+            container:SetUnit("player");container:SetEnabled(true)
+            trial.mask=mask
+            trial.settledAt=GetTime()+.6
+        end)
+        if not ok then trial.mask=0 end
+    end
+    return GetTime()>=trial.settledAt and trial.mask or 0
 end
 local function refreshNativeAuras(readings,wisdomID,bulwarkID,S)
     local protection=S.paladinProtectionActive==true
@@ -602,6 +752,7 @@ function paladin.initializePreview()
             candidates={id=id}
             for _,mapping in ipairs(mappings) do
                 local correctTarget=not spec.harmfulOnly or mapping.harmfulOnly==true or mapping.hostileMacroSpell==spec.name
+                if spec.ossuary and not mapping.managed and mapping.kind~="spell" and mapping.selfMacroSpell~=spec.name then correctTarget=false end
                 if correctTarget and S.spellRankMatches(spec,mapping.id) and ((id>0 and mapping.id==id) or (not mapping.playerOwned and mapping.name==spec.name)) then
                     candidates[#candidates+1]=mapping
                 end
@@ -743,10 +894,15 @@ function paladin.initializePreview()
         local retTiming=retSignalContext(S)
         local retClocks=retTiming and {} or nil
         local records=protection and protectionKeys or retTiming and retKeys or ordinaryKeys
+        local inside,kind=group.playerInstance()
+        local ossuary=paladin.inScholomance(inside,kind)
+        local trialMask=trialSignals(ossuary,S)
+        local trialRecords
+        if ossuary then records=trialKeys[records];trialRecords={} end
         for index,shortKey in ipairs(records) do
             local divineShield=shortKey=="divineShield"
             local spec=previewSpecs[shortKey]
-            local ok,info=pcall(readInfo or function() end,spec.name)
+            local ok,info=pcall(readInfo or function() end,spec.ossuary and spec.rankIDs[1] or spec.name)
             local id=ok and group.field(info,"spellID") or {};id=id.status=="observed" and type(id.value)=="number" and id.value>0 and math.floor(id.value)==id.value and id.value or 0
             if not S.spellRankMatches(spec,id) then id=0 end
             local chosen,visualChosen,keyCode=chooseBinding(spec,id)
@@ -774,10 +930,21 @@ function paladin.initializePreview()
                 end
             end
             local auraCode=auras[spec.name] and 2 or complete and 1 or 0
+            if spec.ossuary and auraCode==2 and auraIDs[spec.name]~=bound then auraCode=0 end
             local flags=group.code(learned)+4*group.code(usable)+16*group.code(mana)+64*group.code(range)+256*readyCode+1024*auraCode
             local record=encodeAbility(bound,chosen,keyCode,flags)
             local extension=index-baseSlots
             if extension>0 and not protection then extension=2 end -- Reuse the Hammer tile's calibration.
+            if spec.ossuary then
+                local tile=trial.tiles[spec.key]
+                trialRecords[#trialRecords+1]=isLearned and record or string.rep(string.char(0),11)
+                tile.spellID=isLearned and bound or nil;tile.known=isLearned
+                S.renderSpellIcon(tile,isLearned and ok and not S.isSecret(info) and info or nil)
+                S.renderCooldown(tile,true)
+                local R=ns.features.RangeTracking
+                local _,usableOK=R.render(tile.visualSignals,isLearned and bound or 0,"player",nil,nil,usableRead,usableRaw,manaRaw,nil,usableSource)
+                R.paintFlag(tile.visualSignals[4],usableOK)
+            else
             if divineShield then
                 if isLearned then divineShieldRecord=record end
             elseif utilityIndex then
@@ -803,6 +970,7 @@ function paladin.initializePreview()
             end
             if spec.healing and bound>0 and learned.value==true then paladin.rangeSpecs[#paladin.rangeSpecs+1]={id=bound,name=spec.name} end
             end
+            end
         end
         if protection then nativeReadings[20]=paladin.protectionShield end
         local movement=group.read(GetUnitSpeed,1,"player");movement=movement.status=="observed" and type(movement.value)=="number" and {status="observed",value=movement.value>0} or {}
@@ -823,7 +991,6 @@ function paladin.initializePreview()
         for i,key in ipairs(ns.spellCatalog.PALADIN.packetKeys) do if i>16 then break end;usage=usage+S.spellUseCode(key)*4^(i-1) end
         packet=packet..S.bytes(S.auraGeneration,1)..S.bytes(usage,4)..S.executionBytes(2)
         -- Instance type is public context; unavailable/secret values stay unknown.
-        local inside,kind=group.playerInstance()
         local instanceCode=0
         if inside.status=="observed" and type(inside.value)=="boolean" then
             if inside.value==false then instanceCode=1
@@ -890,6 +1057,13 @@ function paladin.initializePreview()
             if bulwarkID and paladin.bulwarkRecoveryProof and paladin.bulwarkRecoveryProof(S,group,bulwarkID) then utilityFlags=utilityFlags+64 end
             packet=packet..S.bytes(utilityFlags,1)
         end
+        if ossuary then
+            local code=trialTarget()
+            local flags=trialMask+trialCrowd(code)
+            local usage=S.spellUseCode(trial.spells[1].key)+4*S.spellUseCode(trial.spells[2].key)
+            packet=packet:sub(1,15)..S.bytes(packet:byte(16)+32,1)..packet:sub(17)
+                ..S.bytes(code,1)..table.concat(trialRecords)..S.bytes(flags,1)..S.bytes(usage,1)
+        end
         local checksum=encodeChecksum(packet)
         local activeID,activeKind=ns.features.CastTracking.activityIdentity()
         local active=S.bytes(activeID,4)..S.bytes(activeKind,1)
@@ -913,7 +1087,7 @@ function paladin.initializePreview()
         end
         paladin.divineShieldPainted=divineShieldRecord~=nil
         for i,dot in ipairs(paladin.nativeStamp) do local value=math.floor(checksum/256^(i-1))%256/255;dot:SetColorTexture(value,value,value,1) end
-        packet=packet..S.bytes(checksum,4);assert(#packet<=367)
+        packet=packet..S.bytes(checksum,4);assert(#packet<=(ossuary and 392 or 367))
         S.publishTransportPacket(ns.wire.ids.paladinPreview,packet)
         if (retClocks or paladin.combatAuraPage) and ns.setPaladinCombatSignalPage then ns.setPaladinCombatSignalPage(paladin.combatAuraPage,retClocks) end
     end

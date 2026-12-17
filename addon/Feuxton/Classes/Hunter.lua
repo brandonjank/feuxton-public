@@ -343,22 +343,8 @@ function H.extraCandidates(candidates)
     if not spec or not spec.ids then return extra end
     for _,candidate in ipairs(candidates) do
         if candidate.abilityKey==stingKey then
-            for rank,id in ipairs(spec.ids) do
-                if id==candidate.id then
-                    local subtext=S.readableCall(S.spellAPI.GetSpellSubtext or GetSpellSubtext,id)
-                    if type(subtext)~="string" or subtext=="" then
-                        local locale=S.readableCall(GetLocale)
-                        if locale~="enUS" and locale~="enGB" then return extra end
-                        subtext="Rank "..rank
-                    end
-                    -- A fixed rank and a single secure recipient clause give
-                    -- no path to the selected target or the Hunter's pet.
-                    if #subtext>48 or subtext:find("[%c%[%]();]") or candidate.name:find("[%c%[%]();]") then return extra end
-                    extra[#extra+1]={id=id,name=candidate.name,abilityKey=mouseoverKey,unit="mouseover",managedName=mouseoverFamily,
-                        combatMouseoverSpell=candidate.name.."("..subtext..")"}
-                    return extra
-                end
-            end
+            extra[#extra+1]=S.hostileMouseoverCandidate(candidate,spec.ids,mouseoverKey,mouseoverFamily)
+            return extra
         end
     end
     return extra

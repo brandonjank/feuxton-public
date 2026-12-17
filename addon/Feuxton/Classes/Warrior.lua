@@ -46,9 +46,10 @@ local function equippedShield(S)
 end
 
 -- WRS1 shield byte, bits 2-3. Zero carries no exclusion, never proof
--- that the creature can bleed. Sample the selected target on this tick.
-local function rendExclusion(S)
-    local ok,name,id=pcall(UnitCreatureType,"target")
+-- that the creature can bleed. Sample the requested unit on this tick.
+-- Never infer a type from a creature name (e.g. Saltstone).
+function H.rendExclusion(S,unit)
+    local ok,name,id=pcall(UnitCreatureType,unit)
     if not ok then return 0 end
     local kind=uint(id,255)
     if kind and kind>0 then return kind==4 and 4 or kind==9 and 8 or 0 end
@@ -56,6 +57,20 @@ local function rendExclusion(S)
     local locale=S.readableCall(GetLocale)
     if locale~="enUS" and locale~="enGB" then return 0 end
     return name=="Elemental" and 4 or name=="Mechanical" and 8 or 0
+end
+
+local hoverKey,hoverFamily="warrior.mouseoverRend","Feuxton Mouseover Rend"
+local rendSpec
+for _,spec in ipairs(H.specs) do if spec.key=="warrior.rend" then rendSpec=spec end end
+
+-- A separate combat-only macro must never fall through to selected Rend.
+function H.extraCandidates(candidates)
+    for _,c in ipairs(candidates) do
+        if c.abilityKey==rendSpec.key then
+            return {ns.state.hostileMouseoverCandidate(c,rendSpec.rankIDs,hoverKey,hoverFamily)}
+        end
+    end
+    return {}
 end
 
 local yes,no={0,1,0,1},{1,0,0,1}
@@ -115,6 +130,46 @@ function H.initializePreview()
         return d
     end
     local combat,heroic,cleave,attack,melee=dot(460),dot(466),dot(472),dot(478),dot(484)
+    local hoverAura,hoverRange=dot(490),dot(496)
+    ns.features.RangeTracking.paintColor(hoverAura,0,.25,1,1)
+    local auraSpecs={}
+    for i,spec in ipairs(H.specs) do auraSpecs[i]=spec end
+    local hoverIndex=#auraSpecs+1
+    auraSpecs[hoverIndex]={name=rendSpec.name,key=hoverKey,aura="mouseover",nativeAuraIDs=rendSpec.nativeAuraIDs,
+        auraX=490,auraY=58,auraSize=4}
+    local generation=1
+    local events=CreateFrame("Frame")
+    events:RegisterEvent("UPDATE_MOUSEOVER_UNIT")
+    events:SetScript("OnEvent",function()generation=generation%4294967295+1 end)
+    local function identity()
+        local ok,guid=pcall(UnitGUID,"mouseover")
+        if not ok then return end
+        if S.isSecret(guid) then return "" end -- Only the current hover generation is available.
+        if type(guid)=="string" and #guid<=64 and guid:match("^Creature%-%w[%w%-]*$") then return guid end
+    end
+    -- Only emit an extension for a separate, visible, living and engaged NPC.
+    -- Its binding and range belong to this hover, never the selected enemy.
+    local function hoverPacket(r,observation,settled)
+        local read=S.readableCall
+        if not S.bindingsValid or r.learned.value~=true or G.player("combat").value==false
+            or read(UnitExists,"mouseover")~=true then return end
+        local start,guid=generation,identity()
+        if not guid or read(UnitIsUnit,"mouseover","target")~=false or read(UnitAffectingCombat,"mouseover")~=true
+            or read(UnitCanAttack,"player","mouseover")~=true or read(UnitIsDeadOrGhost,"mouseover")~=false
+            or read(UnitIsVisible,"mouseover")~=true or read(UnitPlayerControlled,"mouseover")~=false
+            or ns.features.TankAggro.isSelectedTotem("mouseover") or H.rendExclusion(S,"mouseover")~=0 then return end
+        local entry=S.managedSpells.delivery("WARRIOR",hoverFamily)
+        if not entry or entry.id~=r.id or entry.combatMouseoverKey~=hoverKey then return end
+        local code=S.compactBindingCode(entry.key)
+        if code==0 or code==binding(S,rendSpec,r) then return end
+        local ok,raw=pcall(S.spellAPI.IsSpellInRange,r.id,"mouseover")
+        if not ok then return end
+        if not S.isSecret(raw) and type(raw)=="number" then raw=raw==1 end
+        local flags=paint(hoverRange,raw)+4*G.code(observation.aura)
+        if settled and bridge.configured and bridge.configured[hoverIndex] then flags=flags+16 end
+        if generation~=start or identity()~=guid or read(UnitExists,"mouseover")~=true then return end
+        return S.bytes(start,4)..S.bytes(code,2)..S.bytes(flags,1)..S.bytes(#guid,1)..guid
+    end
     local function render()
         local level=uint(G.player("level").value,100)
         if not level or level==0 then error("Level unavailable") end
@@ -133,7 +188,9 @@ function H.initializePreview()
             r.castTime=uint(S.safeField(info,"castTime"),10000) or 65535
             readings[i]=r;byKey[spec.key]=r
         end
-        B.auras(bridge,H.specs,readings)
+        local rend=byKey[rendSpec.key]
+        readings[hoverIndex]={id=rend.id,learned=rend.learned}
+        B.auras(bridge,auraSpecs,readings)
         -- The coordinated scheduler advances the dense tick once after every
         -- producer has run. Repeated paints of stale tiles cannot match it.
         local tick=(S.denseBridge.tick+1)%4294967296
@@ -156,7 +213,8 @@ function H.initializePreview()
             ..bytes(currentSpell(S,heroic,byKey["warrior.heroicStrike"]),1)
             ..bytes(currentSpell(S,cleave,byKey["warrior.cleave"]),1)..bytes(bridge.auraRevision or 0,4)
         for i=1,3 do parts[#parts+1]=bytes(uint(S.setupTalentPoints and S.setupTalentPoints[i],100) or 255,1) end
-        parts[#parts+1]=bytes(paint(melee,range),1)..bytes(equippedShield(S)+rendExclusion(S),1)
+        parts[#parts+1]=bytes(paint(melee,range),1)..bytes(equippedShield(S)+H.rendExclusion(S,"target"),1)
+        parts[#parts+1]=hoverPacket(rend,readings[hoverIndex],settled)
         local packet=table.concat(parts)
         local sum=S.adler32(packet)
         for i,d in ipairs(bridge.stamp) do

@@ -22,6 +22,24 @@ local function bindingAction(key,overrides)
     return S.readableCall(GetBindingAction,key,overrides)
 end
 local scanPlayerBindings,playerMappingCurrent,selectPlayerMapping
+
+-- Pin a hostile mouseover macro to the learned rank. Binding it to an
+-- ordinary action button would silently redirect it to the selected enemy.
+function S.hostileMouseoverCandidate(candidate,ranks,key,family)
+    for rank,id in ipairs(ranks) do
+        if id==candidate.id then
+            local subtext=S.readableCall(S.spellAPI.GetSpellSubtext or GetSpellSubtext,id)
+            if type(subtext)~="string" or subtext=="" then
+                local locale=S.readableCall(GetLocale)
+                if locale~="enUS" and locale~="enGB" then return end
+                subtext="Rank "..rank
+            end
+            if #subtext>48 or subtext:find("[%c%[%]();]") or candidate.name:find("[%c%[%]();]") then return end
+            return {id=id,name=candidate.name,abilityKey=key,unit="mouseover",managedName=family,
+                combatMouseoverSpell=candidate.name.."("..subtext..")"}
+        end
+    end
+end
 function M.available()
     return type(SetOverrideBindingClick)=="function" and type(ClearOverrideBindings)=="function" and type(GetBindingAction)=="function"
 end
@@ -138,6 +156,9 @@ function M.catalog()
         if S.readableCall(S.spellAPI.IsSpellPassive or IsPassiveSpell,id)==true then return end
         if not spec and rankedSpecs[name] then
             spec=rankedSpecs[name];unit=spec.unit or unit
+            -- Trial seals are explicitly discovered on zoning into
+            -- Scholomance, never as a lower-rank generic book fallback.
+            if spec.ossuary then return end
         end
         local family=managedName or name
         local existing=byName[family]
@@ -170,6 +191,7 @@ function M.catalog()
     end
     local catalog=ns.classes[class]
     local specs=class=="HUNTER" and S.hunterSpecs or catalog and catalog.specs or {}
+    local ossuary=class=="PALADIN" and catalog and catalog.inScholomance and catalog.inScholomance()
     -- Reserve an emergency pet key before optional spellbook utilities. Pet
     -- ranks belong to the current demon, not IsSpellKnown's player bank.
     if class=="WARLOCK" and ns.features.PetSupport and ns.features.PetSupport.abilityCandidate then
@@ -177,8 +199,8 @@ function M.catalog()
     end
     for _,spec in ipairs(specs) do
         if spec.rankIDs then rankedSpecs[spec.name]=spec end
-        if not spec.petAbility and not spec.passive and not spec.itemID then
-            local info=S.readableCall(S.spellAPI.GetSpellInfo,spec.pinnedSpellID or spec.name)
+        if not spec.petAbility and not spec.passive and not spec.itemID and (not spec.ossuary or ossuary) then
+            local info=S.readableCall(S.spellAPI.GetSpellInfo,spec.pinnedSpellID or spec.ossuary and spec.rankIDs[1] or spec.name)
             local unit=spec.unit or "target"
             add(spec.pinnedSpellID or S.safeField(info,"spellID"),spec.name,unit,true,spec.startAttack,spec.petAttack,spec.managedName,spec)
         end
@@ -274,6 +296,7 @@ end
 local paladinSelfSeals={
     ["paladin.sealCommand"]=true,["paladin.sealRighteousness"]=true,
     ["paladin.sealCrusader"]=true,["paladin.sealFury"]=true,["paladin.sealWisdom"]=true,
+    ["paladin.sealJustice"]=true,["paladin.sealLight"]=true,
 }
 local function isSelfSeal(candidate)
     return candidate.unit=="player" and paladinSelfSeals[candidate.abilityKey]==true
@@ -783,7 +806,7 @@ scanPlayerBindings=function()
     return result
 end
 selectPlayerMapping=function(candidate,mappings,class)
-    if not candidate or candidate.id<=0 then return nil end
+    if not candidate or candidate.id<=0 or candidate.combatMouseoverSpell then return nil end
     if class=="HUNTER" and candidate.abilityKey=="hunter.revivePet" and candidate.id==982 or
         class=="PALADIN" and candidate.abilityKey=="paladin.consecration" and candidate.pinnedSpellID==candidate.id then
         for _,mapping in ipairs(mappings or {}) do

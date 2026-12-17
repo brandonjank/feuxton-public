@@ -73,6 +73,15 @@ do
         end
         return packet
     end
+    -- HHG7 byte 13 keeps binding validity in bit 0. The remaining bits
+    -- carry the bound Sniper rank's cast time rounded up to 50 ms, or zero
+    -- for an unavailable reading. Re-read during combat for haste changes.
+    local function sniperCastTicks(id)
+        local info=S.readableCall(S.spellAPI.GetSpellInfo,id)
+        if S.setupNumber(S.safeField(info,"spellID"))~=id then return 0 end
+        local ms=S.setupNumber(S.safeField(info,"castTime"))
+        return ms and ms>0 and ms<=6350 and math.ceil(ms/50) or 0
+    end
     local function render()
         local class=S.setupString(group.player("class").value)
         if class~="HUNTER" then
@@ -89,7 +98,8 @@ do
         local level=S.setupNumber(group.player("level").value) or 0
         if level<0 or level>100 then level=0 end
         local firstGuideSlot,lastGuideSlot=11,#S.hunterSpecs
-        local packet=ns.wire.schemas.guide..S.bytes(S.setupSession,4)..S.bytes(S.setupRevision,2)..S.bytes(class=="HUNTER" and 1 or 0,1)..S.bytes(level,1)..S.bytes(S.bindingsValid and 1 or 0,1)..S.bytes(lastGuideSlot-firstGuideSlot+1,1)..S.bytes(S.updateRateMs,2)..S.bytes(S.auraGeneration,1)
+        local flags=S.bindingsValid and 1 or 0
+        local packet=S.bytes(lastGuideSlot-firstGuideSlot+1,1)..S.bytes(S.updateRateMs,2)..S.bytes(S.auraGeneration,1)
         local boundIDs={}
         for tileIndex=firstGuideSlot,lastGuideSlot do
             local tile=S.tiles[tileIndex]
@@ -100,11 +110,15 @@ do
             local bound=S.boundSpellIDForMapping(tile,chosen)
             boundIDs[tileIndex]=bound
             local id=S.setupNumber(bound) or 0
+            if S.hunterSpecs[tileIndex].key=="hunter.sniperShot" and tile.known==true and key~="" and id>0 then
+                flags=flags+2*sniperCastTicks(id)
+            end
             local active
             if tile.known==true then active=S.readableCall(S.spellAPI.IsCurrentSpell or IsCurrentSpell,id) end
             local current=active==true and 2 or active==false and 1 or 0
             packet=packet..S.bytes(id,4)..S.bytes(slot,2)..S.bytes(chosen and (chosen.kind=="spell" and 1 or 2) or 0,1)..S.bytes(#key,1)..key..S.bytes(S.directSpellFlags(S.hunterSpecs[tileIndex].name,id,tile.known,S.hunterSpecs[tileIndex].unit)+current*64,1)..S.bytes(S.spellUseCode(S.hunterSpecs[tileIndex].key),1)
         end
+        packet=ns.wire.schemas.guide..S.bytes(S.setupSession,4)..S.bytes(S.setupRevision,2)..S.bytes(1,1)..S.bytes(level,1)..S.bytes(flags,1)..packet
         local count=hawkCount()
         local threat=S.setupNumber(S.readableCall(UnitThreatSituation,"player","target"))
         if not threat or threat<0 or threat>3 or threat~=math.floor(threat) then threat=255 end
