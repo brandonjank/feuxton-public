@@ -1,9 +1,9 @@
 {
     "schemaVersion":  1,
-    "addonVersion":  "1.211.0",
+    "addonVersion":  "1.211.1",
     "interfaceVersion":  16001,
     "contract":  "feuxton-dense-v109",
-    "sourceRevision":  "506614336047304b29610111f4c3c05ee0cc941e",
+    "sourceRevision":  "e446cf958423a15f49318b2652719ddf6fcd59fd",
     "files":  [
                   {
                       "path":  "Activity.lua",
@@ -12,8 +12,8 @@
                   },
                   {
                       "path":  "Bindings.lua",
-                      "sha256":  "6BC4F8B16E72D7D10D889BD51A57A7C4115C51F3BF14F06B3F389DC5EAE1EF86",
-                      "size":  69374
+                      "sha256":  "7124BD321573581ED81E65A314EA827126D02D486CE06D377815740C21A105F6",
+                      "size":  72022
                   },
                   {
                       "path":  "Classes/Druid.lua",
@@ -252,18 +252,18 @@
                   },
                   {
                       "path":  "Feuxton.lua",
-                      "sha256":  "2860D6627903CA25B76812BD1FE577E0DC21C971638A540888AB09B9D126FF05",
+                      "sha256":  "F01CE799C833B851558F5DA53EEBD068A5CBB66CDA05A5DA7AD9148F1425D706",
                       "size":  6378
                   },
                   {
                       "path":  "Feuxton.toc",
-                      "sha256":  "424408AC2060D13575CA51219FF89CFA8695300D07B4C4B1C9829BDDC50E677E",
+                      "sha256":  "F09A4E43ED1522EB88F160C8377200C2B96D2E412FA109254A8334FD493A9E5C",
                       "size":  1632
                   },
                   {
                       "path":  "GuideTransport.lua",
-                      "sha256":  "AFD6932B2D41518792AD569652D6CF5039EB1E72DF2566F95DD32E3BC9045EB0",
-                      "size":  25299
+                      "sha256":  "CC0DFDD39B7F6E04998F7AD3823373844C2582FA32A9D1D2D8C5E6CCA5F6C69C",
+                      "size":  25330
                   },
                   {
                       "path":  "Hud.lua",
