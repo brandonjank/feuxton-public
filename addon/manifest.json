@@ -1,9 +1,9 @@
 {
     "schemaVersion":  1,
-    "addonVersion":  "1.209.0",
+    "addonVersion":  "1.211.0",
     "interfaceVersion":  16001,
-    "contract":  "feuxton-dense-v108",
-    "sourceRevision":  "476e4af81a40fa4e7a97f7e4d6700413888ac658",
+    "contract":  "feuxton-dense-v109",
+    "sourceRevision":  "506614336047304b29610111f4c3c05ee0cc941e",
     "files":  [
                   {
                       "path":  "Activity.lua",
@@ -12,8 +12,8 @@
                   },
                   {
                       "path":  "Bindings.lua",
-                      "sha256":  "730928F10AF1C615C5C987202970750620C00829F69398352F10342842DBA37E",
-                      "size":  68970
+                      "sha256":  "6BC4F8B16E72D7D10D889BD51A57A7C4115C51F3BF14F06B3F389DC5EAE1EF86",
+                      "size":  69374
                   },
                   {
                       "path":  "Classes/Druid.lua",
@@ -32,8 +32,8 @@
                   },
                   {
                       "path":  "Classes/Paladin.lua",
-                      "sha256":  "32E179F0AD1C7B7CC4ADC66BCD2CDA5C2A781BEA622B915EEC29D10B92E7DB32",
-                      "size":  73550
+                      "sha256":  "82DAC5E373FEF414733D95B7E7A36B031A96FDF99D56D49E3A4B30D9DF5FA506",
+                      "size":  79233
                   },
                   {
                       "path":  "Classes/Priest.lua",
@@ -57,8 +57,8 @@
                   },
                   {
                       "path":  "Classes/Warrior.lua",
-                      "sha256":  "C9482DB656006B1F37E9A07F2B4C12E24E522B2681462F0CC4DAF258B44BF635",
-                      "size":  12219
+                      "sha256":  "504E912FBA1C9561409252525BC66A5E2C04C1514ACFBE677162A2EDA7A26486",
+                      "size":  13359
                   },
                   {
                       "path":  "CoreTransport.lua",
@@ -112,8 +112,8 @@
                   },
                   {
                       "path":  "Features/ControlEffects.lua",
-                      "sha256":  "D1ED2344CFAB841ED42052BA64460E2D813B4D5966E31AE080A9B49013866B4C",
-                      "size":  57589
+                      "sha256":  "4CFD89A1F772EA4BB7F252852359849134121437C081EA4999D5E7AE07F5A550",
+                      "size":  60979
                   },
                   {
                       "path":  "Features/Equipment.lua",
@@ -227,8 +227,8 @@
                   },
                   {
                       "path":  "Features/SpellBridge.lua",
-                      "sha256":  "7FD4FFC079773C00D1278112B52EDC73837224A094BB5A2A89F83E37503A4394",
-                      "size":  16205
+                      "sha256":  "285F5A620E02DFD7937E573E72FC6BB27053BA5D3FCFDA1F5DCEAA13CEB9E0DF",
+                      "size":  16739
                   },
                   {
                       "path":  "Features/TankAggro.lua",
@@ -252,12 +252,12 @@
                   },
                   {
                       "path":  "Feuxton.lua",
-                      "sha256":  "FB21BDD74BBD5382C8C482A40506977E05EF2C00677179BA0719B8307ED20272",
+                      "sha256":  "2860D6627903CA25B76812BD1FE577E0DC21C971638A540888AB09B9D126FF05",
                       "size":  6378
                   },
                   {
                       "path":  "Feuxton.toc",
-                      "sha256":  "ABE0BB1D0A51CAE093CF0F480909C80B953F495F290ADDF9F3281DF3D6431CC2",
+                      "sha256":  "424408AC2060D13575CA51219FF89CFA8695300D07B4C4B1C9829BDDC50E677E",
                       "size":  1632
                   },
                   {
@@ -312,8 +312,8 @@
                   },
                   {
                       "path":  "SpellCatalog.lua",
-                      "sha256":  "5509380C6D4037CDFCB302F6E71599CC61A5F3D94C14CC44157A566A4A4A5DE8",
-                      "size":  123360
+                      "sha256":  "F77FCF68408170284E26A30F8A2D8959A769E25B24E298AC9A6E27F7A5A16540",
+                      "size":  123894
                   },
                   {
                       "path":  "SpellWidgets.lua",
@@ -332,7 +332,7 @@
                   },
                   {
                       "path":  "WireMetadata.lua",
-                      "sha256":  "DFD0926E8BEDFDCC3E6970C19FA78E511D711D59514ECFA2131C9ABD238B3A46",
+                      "sha256":  "B156D89E540D8A8C6217AB2366D434C88AEACE094CD963524D7432D4C059009C",
                       "size":  7305
                   }
               ]
