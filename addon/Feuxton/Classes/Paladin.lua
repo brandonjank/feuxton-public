@@ -29,10 +29,104 @@ local trial={
     spells={previewSpecs.sealJustice,previewSpecs.sealLight},
     auraIDs={20357,20164,20293,20349},
     ids={[14514]=1,[14518]=2,[14513]=3,[14520]=4,[14512]=5,[14519]=6,[14511]=7,[14521]=8,[14516]=9},
-    names={["Banal Spirit"]=1,["Aspect of Banality"]=2,["Malicious Spirit"]=3,["Aspect of Malice"]=4,
-        ["Corrupted Spirit"]=5,["Aspect of Corruption"]=6,["Shadowed Spirit"]=7,["Aspect of Shadow"]=8,
-        ["Death Knight Darkreaver"]=9},
+    labels={"Banal Spirit","Aspect of Banality","Malicious Spirit","Aspect of Malice",
+        "Corrupted Spirit","Aspect of Corruption","Shadowed Spirit","Aspect of Shadow"},
+    names={["Death Knight Darkreaver"]=9},
 }
+for index,name in ipairs(trial.labels) do trial.names[name]=index end
+
+-- The last 54 pixels beside the packed vitals are outside all six digit
+-- columns. No Lua comparison, formatting or caching of a restricted name.
+-- The eight static references and selected name share the same font and HUD.
+local function createTrialStrip(S)
+    local profile=S.currentBridgeProfile
+    if not profile or not profile.packedVitals or profile.nativeVitalsTop~=189 then return end
+    local frame=CreateFrame("Frame",nil,S.hud)
+    frame:Hide();frame:EnableMouse(false);frame:SetSize(54,90)
+    frame:SetPoint("TOPLEFT",S.hud,"TOPLEFT",446,-(profile.nativeVitalsTop+18))
+    frame:SetClipsChildren(true)
+    local black=frame:CreateTexture(nil,"BACKGROUND")
+    black:SetAllPoints(frame);black:SetColorTexture(0,0,0,1)
+    local labels,marks={},{}
+    for i=0,8 do
+        local mark=frame:CreateTexture(nil,"ARTWORK")
+        mark:SetPoint("TOPLEFT",frame,"TOPLEFT",0,-10*i);mark:SetSize(2,2)
+        mark:SetColorTexture(1,1,1,1);marks[i]=mark
+        local label=frame:CreateFontString(nil,"OVERLAY")
+        label:SetPoint("TOPLEFT",frame,"TOPLEFT",3,-10*i)
+        label:SetSize(180,10);label:SetJustifyH("LEFT");label:SetJustifyV("MIDDLE")
+        label:SetShadowOffset(0,0);label:SetShadowColor(0,0,0,0);label:SetTextColor(1,1,1,1)
+        label:SetWordWrap(false);label:SetNonSpaceWrap(false)
+        labels[i]=label
+    end
+    for size=7,6,-1 do
+        local fits=true
+        for i=0,8 do
+            local label=labels[i]
+            if label:SetFont("Fonts\\ARIALN.TTF",size,"MONOCHROME")==false then fits=false end
+            if i>0 then
+                label:SetText(trial.labels[i])
+                local width=label:GetStringWidth()
+                if type(width)=="number" and width>49 then fits=false end
+            end
+        end
+        if fits then return {frame=frame,marks=marks,live=labels[0]} end
+    end
+end
+local function paintTrialStrip(S,tick,test)
+    if not trial.strip then trial.strip=createTrialStrip(S) end
+    local strip=trial.strip
+    if not strip then return false end
+    strip.live:SetText("")
+    if test and test>0 then
+        strip.live:SetText(trial.labels[test])
+    else
+        local name=UnitName("target")
+        strip.live:SetText(name)
+    end
+    local generation=S.auraGeneration
+    for i=0,8 do
+        strip.marks[i]:SetVertexColor(((test==0 and 36 or test and 26 or 16)+24*i)/255,(generation*37%256)/255,(tick*17%256)/255,1)
+    end
+    if not strip.visible then strip.frame:Show();strip.visible=true end
+    return true
+end
+local function showTrialStrip(S,tick,needed)
+    local test
+    if trial.checkAt then
+        local age=GetTime()-trial.checkAt
+        if age<0 or age>=180 or paladin.inScholomance() then
+            trial.checkAt=nil
+        elseif age<16 and S.readableCall(UnitAffectingCombat,"player")==false then
+            test=math.floor(age*2)%8+1
+        elseif S.readableCall(UnitExists,"target")==true and S.readableCall(UnitCanAttack,"player","target")==true
+            and S.readableCall(UnitIsDeadOrGhost,"target")==false then test=0 end
+    end
+    if needed or test then
+        local ok,painted=pcall(paintTrialStrip,S,tick,test)
+        if ok and painted then return true end
+    end
+    if trial.strip and trial.strip.visible then trial.strip.frame:Hide();trial.strip.visible=false end
+    return false
+end
+local function trialPreflight()
+    local S=ns.state
+    if not S.paladinPanel then
+        print("Feuxton trial check requires a Paladin.");return
+    end
+    if not S.currentBridgeProfile or not S.currentBridgeProfile.packedVitals then
+        print("Feuxton trial check requires the rectangular Paladin HUD.");return
+    end
+    if paladin.inScholomance() or S.readableCall(UnitAffectingCombat,"player")~=false then
+        print("Feuxton trial check is available outside combat and outside Scholomance.");return
+    end
+    trial.checkAt=GetTime()
+    print("Feuxton trial check started. Wait 16 seconds, then select an ordinary enemy within 3 minutes. This check sends no inputs.")
+end
+if type(SlashCmdList)=="table" then
+    SLASH_FEUXTONTRIALTEST1="/feuxtontrialtest"
+    SlashCmdList.FEUXTONTRIALTEST=trialPreflight
+end
 function paladin.inScholomance(inside,kind)
     local group=ns.features.GroupContext
     if not inside then inside,kind=group.playerInstance() end
@@ -56,26 +150,42 @@ local function trialUnit(unit)
     if read(UnitIsPlayer,unit)~=false or read(UnitPlayerControlled,unit)~=false
         or read(UnitCanAttack,"player",unit)~=true then return 255 end
     local name=read(UnitName,unit)
+    if type(name)~="string" or name=="" then name=read(UnitFullName,unit) end
+    if type(name)~="string" or name=="" then name=read(GetUnitName,unit,false) end
     if type(name)~="string" or name=="" then return 255 end
     return trial.names[name] or 0
 end
 local function trialTarget()
-    local code=ns.state.readableCall(UnitExists,"target")==true and trialUnit("target") or 255
+    local read=ns.state.readableCall
+    if read(UnitExists,"target")~=true then return 0 end
+    local code=trialUnit("target")
+    -- Only an exact match to the current selection can supply its identity.
+    -- Never borrow a nearby spirit's school for a different target.
+    if code==255 and read(UnitCanAttack,"player","target")==true then
+        for i=1,40 do
+            local unit="nameplate"..i
+            if read(UnitExists,unit)==true and read(UnitIsUnit,unit,"target")==true then
+                code=trialUnit(unit)
+                break
+            end
+        end
+    end
     local now=GetTime()
     if code>=1 and code<=8 then
         trial.lastSpiritAt=now
     elseif code==9 then
         trial.lastSpiritAt=nil
-    elseif code==255 and not (trial.lastSpiritAt and now-trial.lastSpiritAt<12) then
-        -- A restricted target outside the room is no reason to interrupt
-        -- ordinary dungeon play. This does not authorize any trial action.
-        local room=ns.state.readableCall(GetSubZoneText)
-        if room~="The Great Ossuary" and room~="Great Ossuary" then return 0 end
+    elseif code==255 then
+        -- In the room, leave the selection unresolved until a current
+        -- rendered name distinguishes ordinary trash from trial enemies.
+        local room=read(GetSubZoneText)
+        if room~="The Great Ossuary" and room~="Great Ossuary"
+            and (not trial.lastSpiritAt or now-trial.lastSpiritAt>=12) then return 0 end
     end
     return code
 end
-local function trialCrowd(code)
-    if code<1 or code>8 then return 0 end
+local function trialCrowd(code,native)
+    if not native and (code<1 or code>8) then return 0 end
     local read=ns.state.readableCall
     local count,found,complete=0,false,true
     -- Count each nameplate once. A visible crowd is positive evidence even
@@ -87,8 +197,17 @@ local function trialCrowd(code)
         local ok,exists=pcall(UnitExists,unit)
         if not ok or ns.state.isSecret(exists) then complete=false
         elseif exists==true then
-            local kind=trialUnit(unit)
-            if kind==255 then
+            local kind=not native and trialUnit(unit)
+            -- For a rendered target, the identity isn't known to Lua.
+            -- Count every possible hostile as an upper bound. Never
+            -- assert that extra unreadable plates are actually spirits.
+            if native then
+                if read(UnitCanAttack,"player",unit)~=false and read(UnitIsDeadOrGhost,unit)~=true
+                    and read(UnitAffectingCombat,unit)~=false then
+                    count=count+1
+                    if read(UnitIsUnit,unit,"target")==true then found=true end
+                end
+            elseif kind==255 then
                 if read(UnitCanAttack,"player",unit)~=false then complete=false end
             elseif kind>=1 and kind<=8 then
                 local dead,combat=read(UnitIsDeadOrGhost,unit),read(UnitAffectingCombat,unit)
@@ -99,6 +218,7 @@ local function trialCrowd(code)
             end
         elseif exists~=false and exists~=nil then complete=false end
     end
+    if native then return count<=2 and found and complete and 32 or 0 end
     return (count>=3 and 16 or 0)+(found and complete and 32 or 0)
 end
 
@@ -1066,9 +1186,10 @@ function paladin.initializePreview()
             if bulwarkID and paladin.bulwarkRecoveryProof and paladin.bulwarkRecoveryProof(S,group,bulwarkID) then utilityFlags=utilityFlags+64 end
             packet=packet..S.bytes(utilityFlags,1)
         end
+        local code=ossuary and trialTarget()
+        local native=showTrialStrip(S,tick,code==255)
         if ossuary then
-            local code=trialTarget()
-            local flags=trialMask+trialCrowd(code)
+            local flags=trialMask+trialCrowd(code,native)
             local usage=S.spellUseCode(trial.spells[1].key)+4*S.spellUseCode(trial.spells[2].key)
             packet=packet:sub(1,15)..S.bytes(packet:byte(16)+32,1)..packet:sub(17)
                 ..S.bytes(code,1)..table.concat(trialRecords)..S.bytes(flags,1)..S.bytes(usage,1)

@@ -75,8 +75,9 @@ end
 
 local yes,no={0,1,0,1},{1,0,0,1}
 -- These learned spells can have an empty power-cost result. Bloodrage
--- costs health, so zero here refers only to the rage pool.
+-- and Reckless Swings cost health, so zero refers only to the rage pool.
 local noRage={["warrior.attack"]=true,["warrior.charge"]=true,["warrior.bloodrage"]=true,["warrior.victoryRush"]=true,
+    ["warrior.berserkerRage"]=true,["warrior.recklessSwings"]=true,
     ["warrior.battleStance"]=true,["warrior.defensiveStance"]=true,["warrior.berserkerStance"]=true}
 local function paint(dot,raw)
     local R=ns.features.RangeTracking
@@ -120,7 +121,7 @@ function H.initializePreview()
     local S=ns.state
     local G,B,X=ns.features.GroupContext,ns.features.SpellBridge,ns.features.ControlEffects
     if G.text(G.read(UnitClass,2,"player"),16)~="WARRIOR" then return end
-    local bridge=B.create(S.hud,H.specs,true,{width=500,columns=13,stampX=440})
+    local bridge=B.create(S.hud,H.specs,true,{width=500,columns=14,stampX=440})
     H.bridge=bridge;S.warriorNativePanel=bridge.panel
     bridge.panel:SetHeight(64)
     local function dot(x)
@@ -132,11 +133,18 @@ function H.initializePreview()
     local combat,heroic,cleave,attack,melee=dot(460),dot(466),dot(472),dot(478),dot(484)
     local hoverAura,hoverRange=dot(490),dot(496)
     ns.features.RangeTracking.paintColor(hoverAura,0,.25,1,1)
+    local goreAura=dot(454)
+    ns.features.RangeTracking.paintColor(goreAura,0,.25,1,1)
     local auraSpecs={}
     for i,spec in ipairs(H.specs) do auraSpecs[i]=spec end
     local hoverIndex=#auraSpecs+1
     auraSpecs[hoverIndex]={name=rendSpec.name,key=hoverKey,aura="mouseover",nativeAuraIDs=rendSpec.nativeAuraIDs,
         auraX=490,auraY=58,auraSize=4}
+    -- Both talent ranks share 1323967. The proc is a separate helpful
+    -- effect, not the passive or the same-name triggered heal (1323968).
+    local goreIndex=hoverIndex+1
+    auraSpecs[goreIndex]={name="Gore Drinker",key="warrior.goreDrinker",aura="player",exactAuraID=1323969,
+        auraX=454,auraY=58,auraSize=4}
     local generation=1
     local events=CreateFrame("Frame")
     events:RegisterEvent("UPDATE_MOUSEOVER_UNIT")
@@ -190,6 +198,9 @@ function H.initializePreview()
         end
         local rend=byKey[rendSpec.key]
         readings[hoverIndex]={id=rend.id,learned=rend.learned}
+        -- This observation-only slot always watches the exact effect. Whether
+        -- the passive is learned is a separate public reading below.
+        readings[goreIndex]={id=auraSpecs[goreIndex].exactAuraID,learned=G.scalar(true)}
         B.auras(bridge,auraSpecs,readings)
         -- The coordinated scheduler advances the dense tick once after every
         -- producer has run. Repeated paints of stale tiles cannot match it.
@@ -214,6 +225,13 @@ function H.initializePreview()
             ..bytes(currentSpell(S,cleave,byKey["warrior.cleave"]),1)..bytes(bridge.auraRevision or 0,4)
         for i=1,3 do parts[#parts+1]=bytes(uint(S.setupTalentPoints and S.setupTalentPoints[i],100) or 255,1) end
         parts[#parts+1]=bytes(paint(melee,range),1)..bytes(equippedShield(S)+H.rendExclusion(S,"target"),1)
+        local known=S.bookAPI.IsSpellKnown or IsSpellKnown
+        local goreFlags=G.code(G.read(known,1,1323967))+4*G.code(readings[goreIndex].aura)
+            +64*G.code(G.read(known,1,1310185))
+        if settled and bridge.configured and bridge.configured[goreIndex] then
+            goreFlags=goreFlags+16+(bridge.absence[goreIndex] and 32 or 0)
+        end
+        parts[#parts+1]=bytes(goreFlags,1)
         parts[#parts+1]=hoverPacket(rend,readings[hoverIndex],settled)
         local packet=table.concat(parts)
         local sum=S.adler32(packet)

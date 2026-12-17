@@ -608,6 +608,33 @@ local function controlParent(S,y)
  end
  return parent,y-top
 end
+local function createControlSlot(S,key,witness,parent,x,relativeY,filters,group)
+ witness.ready=false;witness.error=nil
+ -- The native aura engine owns filtering and protected visibility. No aura
+ -- field, secret numeric argument or visibility result is read by Lua.
+ local base=parent:CreateTexture(nil,"OVERLAY");base:SetSize(4,4);base:SetPoint("TOPLEFT",x,-relativeY)
+ if group then base:SetColorTexture(0,0,1,1) else base:SetColorTexture(1,.65,0,1) end
+ local native
+ local ok,err=pcall(function()
+  native=CreateFrame("AuraContainer",nil,parent,"CustomAuraContainerTemplate")
+  native:SetPoint("TOPLEFT",parent,"TOPLEFT",x,-relativeY);native:SetSize(4,4)
+  native:AddAuraSlot(key,witness.filterString or "HARMFUL",{candidateFilters=filters,initializeFrame=function(button)
+   local rendered,why=pcall(function()
+    button:SetSize(4,4);button:SetPoint("TOPLEFT",native,"TOPLEFT",0,0);button:EnableMouse(false)
+    local dot=button:CreateTexture(nil,"OVERLAY");dot:SetAllPoints(button)
+    if group then dot:SetColorTexture(witness.r,witness.g,witness.b,1) else dot:SetColorTexture(0,1,0,1) end
+   end)
+   if not rendered then
+    witness.ready=false;witness.error=S.describe(why)
+    if group and group.marker then group.marker:Hide() end
+   end
+  end})
+  native:SetUnit(witness.unit);native:SetEnabled(true)
+ end)
+ witness.ready=ok and witness.error==nil
+ if not ok then witness.error=S.describe(err);if native then pcall(native.Hide,native)end end
+ return base
+end
 local function prepareNativeControl(key)
  local witness=X.nativeControl[key]
  if witness.attempted or not ns.state.hud or value(InCombatLockdown)~=false then return end
@@ -619,25 +646,65 @@ local function prepareNativeControl(key)
  local x=paladin and witness.x-264 or narrow and witness.x-310 or hunter and witness.x-312 or witness.x
  local y=(paladin or hunter) and 8 or narrow and 134 or 2
  local parent,relativeY=controlParent(S,y)
- witness.ready=false;witness.error=nil
- -- The native aura engine owns filtering and protected visibility. No aura
- -- field, secret numeric argument or visibility result is read by Lua.
- local base=parent:CreateTexture(nil,"OVERLAY");base:SetSize(4,4);base:SetPoint("TOPLEFT",x,-relativeY);base:SetColorTexture(1,.65,0,1)
- local native
- local ok,err=pcall(function()
-  native=CreateFrame("AuraContainer",nil,parent,"CustomAuraContainerTemplate")
-  native:SetPoint("TOPLEFT",parent,"TOPLEFT",x,-relativeY);native:SetSize(4,4)
-  native:AddAuraSlot(key,"HARMFUL",{candidateFilters={includeSpellIDs=witness.ids},initializeFrame=function(button)
-   local rendered,why=pcall(function()
-    button:SetSize(4,4);button:SetPoint("TOPLEFT",native,"TOPLEFT",0,0);button:EnableMouse(false)
-    local dot=button:CreateTexture(nil,"OVERLAY");dot:SetAllPoints(button);dot:SetColorTexture(0,1,0,1)
-   end)
-   if not rendered then witness.ready=false;witness.error=S.describe(why)end
-  end})
-  native:SetUnit(witness.unit);native:SetEnabled(true)
- end)
- witness.ready=ok and witness.error==nil
- if not ok then witness.error=S.describe(err);if native then pcall(native.Hide,native)end end
+ createControlSlot(S,key,witness,parent,x,relativeY,{includeSpellIDs=witness.ids})
+end
+-- Optional Paladin header at (128,18). Each type gets an independent
+-- container, so simultaneous types cannot consume one another's slots.
+-- The magenta marker certifies configuration only. Blue is never evidence
+-- of absence, and no category implies a spell ID or a complete scan.
+local function prepareSelfDispels(S)
+ if X.selfDispels or value(InCombatLockdown)~=false then return end
+ local dispel={
+  {kind="Magic",unit="player",r=0,g=1,b=1},
+  {kind="Disease",unit="player",r=1,g=1,b=0},
+  {kind="Poison",unit="player",r=0,g=1,b=0},
+ }
+ X.selfDispels=dispel
+ -- The client may keep its evaluator in the secure UI. When public, first
+ -- check it on synthetic positive and negative examples without live auras.
+ local passes=type(AuraContainerUtil)=="table" and AuraContainerUtil.DoesAuraPassCandidateFilters
+ for _,slot in ipairs(dispel) do
+  slot.filters={includeDispelTypes={[slot.kind]=true}}
+  if type(passes)=="function" then
+   for _,kind in ipairs({"Magic","Disease","Poison","Curse",false}) do
+    local sample={isHarmful=true,dispelName=kind or nil}
+    if value(passes,"player",sample,slot.filters)~=(kind==slot.kind) then return end
+   end
+  end
+ end
+ local parent,y=controlParent(S,18)
+ for i,slot in ipairs(dispel) do
+  createControlSlot(S,"self"..slot.kind,slot,parent,128+4*i,y,slot.filters,dispel)
+  if not slot.ready then return end
+ end
+ -- Always include a live negative control. An ignored type filter would
+ -- also match this deliberately nonexistent type, turning the marker red
+ -- and invalidating the entire group in the same frame.
+ local guard={unit="player",r=1,g=0,b=0}
+ local marker=createControlSlot(S,"selfDispelGuard",guard,parent,128,y,
+  {includeDispelTypes={FeuxtonNoDispel=true}},dispel)
+ if not guard.ready then return end
+ for _,slot in ipairs(dispel) do if not slot.ready then return end end
+ marker:SetColorTexture(1,0,1,1)
+ dispel.marker=marker
+end
+-- Divine Intervention received from a different Paladin is the helpful
+-- aura 19753, distinct from the caster spell 19752. Its stop-only signal
+-- has an independent negative control so it also works without dispels.
+local function prepareSelfIntervention(S)
+ if value(InCombatLockdown)~=false then return end
+ local group={}
+ X.selfIntervention=group
+ local parent,y=controlParent(S,18)
+ local aura={unit="player",filterString="HELPFUL",r=1,g=1,b=1}
+ createControlSlot(S,"selfDivineIntervention",aura,parent,144,y,{includeSpellIDs={[19753]=true}},group)
+ if not aura.ready then return end
+ local guard={unit="player",filterString="HELPFUL",r=1,g=0,b=0}
+ local marker=createControlSlot(S,"selfInterventionGuard",guard,parent,148,y,
+  {includeSpellIDs={[2147483647]=true}},group)
+ if not guard.ready or not aura.ready then return end
+ marker:SetColorTexture(1,0,1,1)
+ group.marker=marker
 end
 local function undead(race)return race=="Scourge" or race=="Undead" end
 local function makeCleanseTile(S,x,y,dotWidth)
@@ -666,6 +733,8 @@ function X.native(class,race)
  prepareNativeControl("selfMovement")
  if class=="PALADIN" then
   prepareNativeControl("hoverMovement")
+  if paladin and not X.selfIntervention then prepareSelfIntervention(S) end
+  if paladin and not X.selfDispels then prepareSelfDispels(S) end
   if not X.cleanseTile then X.cleanseTile=makeCleanseTile(S,paladin and 110 or narrow and 24 or 332,dialY,3) end
  end
  if undead(race) then prepareNativeControl("selfForsaken") end

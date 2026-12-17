@@ -107,6 +107,8 @@ function B.stackCount(unit,name,maximum,firstIndex)
 end
 function B.tileOrigin(index,columns)
     columns=columns or 18
+    -- Two rows on the 500px Warrior panel. A tile uses 34px including its dial.
+    if columns==14 then return 5+(index-1)%14*35,4+math.floor((index-1)/14)*24 end
     return 12+(index-1)%columns*36,4+math.floor((index-1)/columns)*24
 end
 function B.create(parent,specs,withManaCost,geometry)
@@ -165,6 +167,7 @@ function B.auras(bridge,specs,readings,observeAura)
     end
     local function actualAuraID(spec,reading)
         local observed=bridge.verifiedAuras[spec.auraName or spec.name]
+        if spec.exactAuraID and observed~=spec.exactAuraID then return nil end
         if observed then return observed end
         -- Optional class calibration certifies only the exact client build,
         -- bound spell rank and currently readable effect name. It configures
@@ -192,8 +195,8 @@ function B.auras(bridge,specs,readings,observeAura)
                 if not ok or S.isSecret(aura) then break end
                 if aura==nil then scan.complete=true;break end
                 local name=G.text(G.field(aura,"name"),80);if name=="" then break end
-                scan.names[name]=true
                 local id=G.field(aura,"spellId")
+                scan.names[name]=id.status=="observed" and id.value or true
                 if id.status=="observed" and type(id.value)=="number" and id.value>0 then bridge.verifiedAuras[name]=id.value end
                 if observeAura then observeAura(unit,name,aura,id) end
             end
@@ -202,6 +205,7 @@ function B.auras(bridge,specs,readings,observeAura)
     for i,spec in ipairs(specs) do if spec.aura then
         local scan=scans[spec.aura];local found=scan.names[spec.auraName or spec.name]
         readings[i].aura=found and {status="observed",value=true} or scan.complete and {status="observed",value=false} or {}
+        if spec.exactAuraID and found and found~=spec.exactAuraID then readings[i].aura={} end
         signature[#signature+1]=i..":"..readings[i].id..":"..G.code(readings[i].learned)..":"..(actualAuraID(spec,readings[i]) or 0)..":"..table.concat(candidates(spec),",")..":"..(filters[spec.aura] or "HARMFUL|PLAYER")
     end end
     signature=table.concat(signature,"|")
@@ -220,6 +224,8 @@ function B.auras(bridge,specs,readings,observeAura)
                 for _,known in ipairs(S.setupKnownSpells or {}) do if known.name==(spec.auraName or spec.name) then ids[known.id]=true end end
                 if actual then ids[actual]=true;certified[i]=true end
                 for _,id in ipairs(candidates(spec)) do ids[id]=true end
+                -- A passive talent, its proc and its heal can share a name.
+                if spec.exactAuraID then ids={[spec.exactAuraID]=true} end
                 local x,y=B.tileOrigin(i,bridge.columns);x,y=spec.auraX or x,spec.auraY or y+16
                 -- An unresolved alias must not create an empty filter that
                 -- the client could interpret as matching every aura.
