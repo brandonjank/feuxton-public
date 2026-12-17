@@ -117,10 +117,77 @@ local function missingSwing(S,spec)
     return {}
 end
 
+-- A target's UNIT_COMBAT dodge can belong to somebody else's swing. Watch
+-- only the player's explicit reactive spell notifications. The wrong stance
+-- can hide usability, so this is a reason to check again in Battle, never
+-- permission to attack. Overpower has no aura filter. Its WRS1 aura bits
+-- carry true for this opportunity and otherwise stay unknown.
+local function watchOverpower(S)
+    local frame=CreateFrame("Frame")
+    local read=S.readableCall
+    local rank,shown,opportunity
+    local function listen(event)
+        return pcall(frame.RegisterEvent,frame,event) and read(frame.IsEventRegistered,frame,event)==true
+    end
+    local function engaged()
+        return read(UnitAffectingCombat,"player")==true and read(UnitExists,"target")==true
+            and read(UnitCanAttack,"player","target")==true and read(UnitIsDeadOrGhost,"target")==false
+            and read(UnitAffectingCombat,"target")==true
+    end
+    local function fresh(now)
+        local p=opportunity
+        return p and p.rank==rank and p.session==S.setupSession and p.generation==S.auraGeneration
+            and type(now)=="number" and now>=p.at and now-p.at<4.5
+    end
+    for _,event in ipairs({"PLAYER_TARGET_CHANGED","PLAYER_REGEN_ENABLED","PLAYER_DEAD",
+            "PLAYER_LEAVING_WORLD","PLAYER_ENTERING_WORLD","UNIT_SPELLCAST_SUCCEEDED"}) do
+        if not listen(event) then return function() end end
+    end
+    listen("COMBAT_TEXT_UPDATE")
+    if listen("SPELL_ACTIVATION_OVERLAY_GLOW_HIDE") then listen("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW") end
+    frame:SetScript("OnEvent",function(_,event,arg,_,spellID)
+        if event=="UNIT_SPELLCAST_SUCCEEDED" then
+            if S.isSecret(arg) or arg=="player" and (S.isSecret(spellID) or spellID==rank) then opportunity=nil end
+            return
+        elseif event=="SPELL_ACTIVATION_OVERLAY_GLOW_HIDE" then
+            if S.isSecret(arg) or arg==rank then opportunity=nil end
+            if not S.isSecret(arg) and arg==shown then shown=nil end
+            return
+        elseif event=="SPELL_ACTIVATION_OVERLAY_GLOW_SHOW" then
+            if not rank or S.isSecret(arg) or arg~=rank or shown==rank then return end
+            shown=rank -- Ignore repeated shows, including after expiry, until a matching hide.
+        elseif event=="COMBAT_TEXT_UPDATE" then
+            if not rank or S.isSecret(arg) or arg~="SPELL_ACTIVE" then return end
+            local api=S.safeField(C_CombatText,"GetCurrentEventInfo") or GetCurrentCombatTextEventInfo
+            local value=read(api)
+            if value~=rank then
+                if type(value)~="string" or value=="" then return end
+                local info=read(S.spellAPI.GetSpellInfo,rank)
+                if S.safeField(info,"spellID")~=rank or S.safeField(info,"name")~=value then return end
+            end
+        else
+            opportunity=nil
+            if event~="PLAYER_TARGET_CHANGED" then shown=nil end
+            return
+        end
+        local now=read(GetTime)
+        if type(now)=="number" and not fresh(now) and engaged() then
+            opportunity={rank=rank,session=S.setupSession,generation=S.auraGeneration,at=now}
+        end
+    end)
+    return function(spell)
+        rank=spell.learned.value==true and spell.id>0 and spell.id or nil
+        if not opportunity then return end
+        if not fresh(read(GetTime)) or not engaged() then opportunity=nil;return end
+        spell.aura={status="observed",value=true}
+    end
+end
+
 function H.initializePreview()
     local S=ns.state
     local G,B,X=ns.features.GroupContext,ns.features.SpellBridge,ns.features.ControlEffects
     if G.text(G.read(UnitClass,2,"player"),16)~="WARRIOR" then return end
+    local observeOverpower=watchOverpower(S)
     local bridge=B.create(S.hud,H.specs,true,{width=500,columns=14,stampX=440})
     H.bridge=bridge;S.warriorNativePanel=bridge.panel
     bridge.panel:SetHeight(64)
@@ -202,6 +269,7 @@ function H.initializePreview()
         -- the passive is learned is a separate public reading below.
         readings[goreIndex]={id=auraSpecs[goreIndex].exactAuraID,learned=G.scalar(true)}
         B.auras(bridge,auraSpecs,readings)
+        observeOverpower(byKey["warrior.overpower"])
         -- The coordinated scheduler advances the dense tick once after every
         -- producer has run. Repeated paints of stale tiles cannot match it.
         local tick=(S.denseBridge.tick+1)%4294967296
