@@ -399,6 +399,7 @@ do
     end
     local update=S.profileFunction(function(delta)
         S.flushCombatSpellData()
+        S.refreshActionPage()
         if ns.beginNativeCooldownBatch then pcall(ns.beginNativeCooldownBatch) end
         S.beginPacketUpdate()
         local friendly=ns.features.Healing

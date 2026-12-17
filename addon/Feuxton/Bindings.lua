@@ -765,29 +765,66 @@ playerMappingCurrent=function(mapping)
         and (not mapping.playerFriendly or playerFriendlyEligible(mapping.playerFriendlyCandidate,mapping))
         and (not mapping.playerContextSelf or playerHelpfulButtonEligible(mapping)) and true or false
 end
+-- A stance/form is a hint, not a page number. Manual paging can expose
+-- several different pages in the same form. Remember only what the main
+-- buttons actually showed and never reuse an invalidated delivery object.
+local mainNames,formPages,activePage={},{},nil
+for i=1,12 do mainNames[i]="ActionButton"..i end
+local function currentForm()
+    local index=S.readableCall(GetShapeshiftForm)
+    if type(index)=="number" and index>=0 and index<=10 and index==math.floor(index) then return index end
+end
+local function buttonSlot(button) return button.action end
+local function visibleSlot(button)
+    if button and not S.isSecret(button) and S.readableCall(button.IsVisible,button)==true then
+        local slot=S.readableCall(buttonSlot,button)
+        if type(slot)=="number" and slot>0 and slot<math.huge and slot==math.floor(slot) then return slot end
+    end
+end
+local function readMapping(button,name,group,index,slot,prior)
+    if not slot then return end
+    local ok,actionType,actionID=pcall(GetActionInfo,slot)
+    if not ok or S.isSecret(actionType) or S.isSecret(actionID) or type(actionID)~="number" or actionID<=0 then return end
+    local id,kind=actionSpell(slot,actionType,actionID)
+    if not id or id<=0 then return end
+    local action=S.safeField(button,"bindingAction")
+    if type(action)~="string" or action=="" then action=group[2]..index end
+    local key,key2=playerKeys(action)
+    if not key then action="CLICK "..name..":LeftButton";key,key2=playerKeys(action) end
+    if not key or action:match("^CLICK Feuxton") then return end
+    -- Only reuse a plain spell after matching the current button, exact
+    -- rank and both effective keys. A macro can change body under the same ID.
+    if prior and actionType=="spell" and prior.actionType==actionType and prior.actionID==actionID and
+        prior.button==button and prior.slot==slot and prior.id==id and prior.name and
+        prior.action==action and prior.key==key and prior.key2==key2 then return prior end
+    local info=S.readableCall(S.spellAPI.GetSpellInfo,id)
+    return {playerOwned=true,id=id,spellID=id,name=S.safeField(info,"name"),slot=slot,key=key,key2=key2,kind=kind,
+        action=action,button=button,actionType=actionType,actionID=actionID,
+        selectedMacro=actionType~="macro" or macroTargetsSelected(actionID)}
+end
 scanPlayerBindings=function()
     local result={}
+    local form=currentForm()
+    local prior=form and formPages[form]
+    local page={form=form,buttons={},slots={},spells={}}
     for _,group in ipairs(S.buttonGroups)do for index=1,12 do
-        local name=group[1]..index;local button=_G[name]
-        if button and S.readableCall(button.IsVisible,button)==true then
-            local slot=S.setupNumber(S.safeField(button,"action"))
-            if slot and slot>0 then
-                local ok,actionType,actionID=pcall(GetActionInfo or function()end,slot)
-                if ok and not S.isSecret(actionType) and not S.isSecret(actionID) and type(actionID)=="number" and actionID>0 then
-                    local id,kind=actionSpell(slot,actionType,actionID)
-                    if id and id>0 then
-                        local action=S.safeField(button,"bindingAction")
-                        if type(action)~="string" or action=="" then action=group[2]..index end
-                        local key,key2=playerKeys(action)
-                        if not key then action="CLICK "..name..":LeftButton";key,key2=playerKeys(action) end
-                        if key and not action:match("^CLICK Feuxton") then
-                            local info=S.readableCall(S.spellAPI.GetSpellInfo,id)
-                            result[#result+1]={playerOwned=true,id=id,spellID=id,name=S.safeField(info,"name"),slot=slot,key=key,key2=key2,kind=kind,action=action,button=button,actionType=actionType,actionID=actionID,selectedMacro=actionType~="macro" or macroTargetsSelected(actionID)}
-                        end
-                    end
-                end
+        local main=group[1]=="ActionButton"
+        local name=main and mainNames[index] or group[1]..index
+        local button=_G[name]
+        local slot=visibleSlot(button)
+        local entry=readMapping(button,name,group,index,slot,main and prior and prior.spells[index])
+        if main then
+            page.buttons[index]=button
+            page.slots[index]=slot
+            if entry and entry.actionType=="spell" and form then
+                -- Selection adds routing fields and invalidation flags. Keep
+                -- the per-form template independent of that mutable lifetime.
+                page.spells[index]=entry
+                entry={}
+                for key,value in pairs(page.spells[index]) do entry[key]=value end
             end
         end
+        if entry then result[#result+1]=entry end
     end end
     local forms=S.readableCall(GetNumShapeshiftForms)
     if type(forms)=="number" and forms>0 and forms<=10 and forms==math.floor(forms) then
@@ -807,7 +844,24 @@ scanPlayerBindings=function()
             end
         end
     end
+    activePage=page
     return result
+end
+
+-- The page event can arrive before the new slots. Check once per HUD update
+-- on both sides of combat, without scanning actions on an unchanged bar.
+function S.refreshActionPage()
+    if not activePage or M.refreshing then return end
+    if activePage.form~=currentForm() then return S.discoverBindings() end
+    for i=1,12 do
+        local button=_G[mainNames[i]]
+        if activePage.buttons[i]~=button or activePage.slots[i]~=visibleSlot(button) then
+            return S.discoverBindings()
+        end
+    end
+    -- A scan during the stance event may still show the previous page.
+    -- Remember the latest page per form only after its slots have settled.
+    if activePage.form then formPages[activePage.form]=activePage end
 end
 selectPlayerMapping=function(candidate,mappings,class)
     if not candidate or candidate.id<=0 or candidate.combatMouseoverSpell then return nil end
