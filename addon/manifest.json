@@ -1,9 +1,9 @@
 {
     "schemaVersion":  1,
-    "addonVersion":  "1.208.0",
+    "addonVersion":  "1.209.0",
     "interfaceVersion":  16001,
-    "contract":  "feuxton-dense-v107",
-    "sourceRevision":  "03ffc55a8ca6c2560c867aeeee958a6f61522c33",
+    "contract":  "feuxton-dense-v108",
+    "sourceRevision":  "476e4af81a40fa4e7a97f7e4d6700413888ac658",
     "files":  [
                   {
                       "path":  "Activity.lua",
@@ -32,8 +32,8 @@
                   },
                   {
                       "path":  "Classes/Paladin.lua",
-                      "sha256":  "9116F380CB6FDC94A0265A54FBC5362554BE605E51197440AA4C0F67304C8896",
-                      "size":  72551
+                      "sha256":  "32E179F0AD1C7B7CC4ADC66BCD2CDA5C2A781BEA622B915EEC29D10B92E7DB32",
+                      "size":  73550
                   },
                   {
                       "path":  "Classes/Priest.lua",
@@ -186,6 +186,11 @@
                       "size":  10830
                   },
                   {
+                      "path":  "Features/PaladinWipeRecovery.lua",
+                      "sha256":  "E5FACB933B588C7B22DD9EEA175E27A399B094A4F9CD29CA7F4E90B7F62AA3A9",
+                      "size":  13538
+                  },
+                  {
                       "path":  "Features/PetSupport.lua",
                       "sha256":  "57C9EA8B5FAF6145D45822F4FD143DC773D761CCBF083CE12B87BC6DEB35415F",
                       "size":  16507
@@ -247,13 +252,13 @@
                   },
                   {
                       "path":  "Feuxton.lua",
-                      "sha256":  "EEE9DDB5305828A6CF3587BB49F2E8A51CC64E33EF2C079791917EFE7C1D6B6D",
+                      "sha256":  "FB21BDD74BBD5382C8C482A40506977E05EF2C00677179BA0719B8307ED20272",
                       "size":  6378
                   },
                   {
                       "path":  "Feuxton.toc",
-                      "sha256":  "D420F93450A73814F936CBCF6E05C8E31199CB48102D71576E4E32C85C643612",
-                      "size":  1598
+                      "sha256":  "ABE0BB1D0A51CAE093CF0F480909C80B953F495F290ADDF9F3281DF3D6431CC2",
+                      "size":  1632
                   },
                   {
                       "path":  "GuideTransport.lua",
@@ -327,7 +332,7 @@
                   },
                   {
                       "path":  "WireMetadata.lua",
-                      "sha256":  "66C48F0A61F93A2C6D3039BB1FFCE0D89FFDF19A50FFC6E1DBEA2D2165366869",
+                      "sha256":  "DFD0926E8BEDFDCC3E6970C19FA78E511D711D59514ECFA2131C9ABD238B3A46",
                       "size":  7305
                   }
               ]
