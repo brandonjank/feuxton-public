@@ -1,6 +1,6 @@
 -- Generated from shared/wire-metadata.json.
 local _, ns = ...
-ns.contractRevision = 109
+ns.contractRevision = 110
 local ids = { rosterFirst = 16, rosterLast = 21,
     core = 1,
     guide = 2,
@@ -71,7 +71,7 @@ local schemas = {
     equipment = "HFE2",
     fishing = "HFF2",
     bindingInspection = "HBI1",
-    paladinTankSwap = "PTK1",
+    paladinTankSwap = "PTK2",
     tankAggro = "TAG1",
     auraDiagnostics = "HAO1",
     hunterMouseoverSting = "HMS1",

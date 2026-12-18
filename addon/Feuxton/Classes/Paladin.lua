@@ -1039,6 +1039,7 @@ function paladin.initializePreview()
         -- The first readable aura match owns the proc count, even if later rows are restricted.
         local protection=S.paladinProtectionActive==true
         local auras,auraIDs,complete={},{},false
+        S.righteousFuryDueAt=nil
         local holyShieldCount,wrathStacks,continueWrath
         local B=ns.features.SpellBridge
         if type(C_UnitAuras)=="table" and type(C_UnitAuras.GetAuraDataByIndex)=="function" then
@@ -1050,6 +1051,14 @@ function paladin.initializePreview()
                 if name=="" then break end;auras[name]=true
                 local auraID=group.field(aura,"spellId")
                 if auraID.status=="observed" and type(auraID.value)=="number" and auraID.value>0 and auraID.value<2147483648 and math.floor(auraID.value)==auraID.value then auraIDs[name]=auraID.value end
+                if protection and auraID.status=="observed" and auraID.value==25780 then
+                    -- Share the public scan. Restricted or timeless auras cannot request a refresh.
+                    local expiry=group.field(aura,"expirationTime")
+                    if expiry.status=="observed" and type(expiry.value)=="number" then
+                        local now=GetTime()
+                        if expiry.value>now and expiry.value-now<300 then S.righteousFuryDueAt=now end
+                    end
+                end
                 if wrathStacks==nil and name=="Unsealed Wrath" then wrathStacks=B.stackCountFromAura("player",name,3,aura,auraID) end
                 if protection and name=="Holy Shield" then
                     local count=group.field(aura,"applications")

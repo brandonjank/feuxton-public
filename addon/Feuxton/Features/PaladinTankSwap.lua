@@ -9,7 +9,7 @@ local request,requestSequence
 local episodes,episodeCount,episodeSequence={},0,0
 local requestLifetime=8
 local maxUInt32=4294967295
-local raidTankUnits
+local raidTankUnits,scannedRaid
 
 local function read(fn,...)
     return S.readableCall(fn,...)
@@ -117,13 +117,14 @@ local function assignedTank(unit)
     return read(UnitGroupRolesAssigned,unit)=="TANK" or read(GetPartyAssignment,"MAINTANK",unit)==true
 end
 
-local function anotherTankHasSecureThreat()
-    if not raidTankUnits then
+local function anotherTankHasSecureThreat(raid)
+    if not raidTankUnits or scannedRaid~=raid then
         local count=read(GetNumGroupMembers)
         if not integer(count,1,40) then return false end
-        raidTankUnits={}
+        raidTankUnits,scannedRaid={},raid
+        if not raid then count=math.min(count-1,4) end
         for index=1,count do
-            local unit="raid"..index
+            local unit=(raid and "raid" or "party")..index
             if assignedTank(unit) then raidTankUnits[#raidTankUnits+1]=unit end
         end
     end
@@ -157,7 +158,7 @@ events:SetScript("OnEvent",function(_,event)
     end
 end)
 
-local function victim()
+local function victim(raid)
     local present=read(UnitExists,"targettarget")
     if present==false then return 4 end
     if present~=true then return 0 end
@@ -167,10 +168,18 @@ local function victim()
     local player=read(UnitIsPlayer,"targettarget")
     if player==false then return 3 end
     if player~=true then return 0 end
-    local index=read(UnitInRaid,"targettarget")
-    if not integer(index,1,40) then return 0 end
-    local unit="raid"..index
-    if read(UnitIsUnit,"targettarget",unit)~=true or read(UnitIsDeadOrGhost,unit)~=false then return 0 end
+    local unit
+    if raid then
+        local index=read(UnitInRaid,"targettarget")
+        if not integer(index,1,40) then return 0 end
+        unit="raid"..index
+        if read(UnitIsUnit,"targettarget",unit)~=true then return 0 end
+    else
+        for i=1,4 do
+            if read(UnitIsUnit,"targettarget","party"..i)==true then unit="party"..i;break end
+        end
+    end
+    if not unit or read(UnitIsDeadOrGhost,unit)~=false then return 0 end
     local role=read(UnitGroupRolesAssigned,unit)
     local mainTank=role~="TANK" and read(GetPartyAssignment,"MAINTANK",unit)
     if role=="TANK" or mainTank==true then return 2,unit end
@@ -221,24 +230,34 @@ end
 
 function T.packet(now,tick)
     local raid=read(IsInRaid)
-    if raid~=true and not request then return end
+    local protection=S.paladinProtectionActive==true
+    local party=protection and raid==false and read(IsInGroup)==true
+    local refresh=protection and S.righteousFuryDueAt and now>=S.righteousFuryDueAt and
+        now-S.righteousFuryDueAt<=.20 and read(UnitAffectingCombat,"player")==false
+    if raid~=true and not party and not request and not refresh then return end
     local generation=S.auraGeneration
     local targetState=hostileTarget()
     local manual=currentRequest(now,targetState)
-    if raid~=true and manual==0 then return end
+    if raid~=true and manual==0 and not refresh and not (party and targetState==true) then return end
 
     local owner,threat,episode,spellId,own,other=0,255,0,0,nil,nil
-    if raid==true and targetState==true then
+    local context=tri(raid)+(refresh and 4 or 0)
+    if (raid==true or party) and targetState==true then
         local holder
-        owner,holder=victim()
+        owner,holder=victim(raid)
+        if protection then
+            for index=1,5 do
+                if read(UnitIsUnit,"target","boss"..index)==true then context=context+8;break end
+            end
+        end
         local status=read(UnitThreatSituation,"player","target")
         if integer(status,0,3) then threat=status end
-        if owner==0 and threat<=1 and anotherTankHasSecureThreat() then
+        if owner==0 and threat<=1 and anotherTankHasSecureThreat(raid) then
             -- Enough for the non-taunting seal. A swap-rule episode still
             -- requires an exact, readable targettarget holder below.
             owner=2
         end
-        local enemy=holder and unitGUID("target")
+        local enemy=raid and holder and unitGUID("target")
         local rule=selectedRule(enemy)
         local holderGUID=rule and unitGUID(holder)
         if holderGUID then
@@ -259,7 +278,7 @@ function T.packet(now,tick)
     end
     if generation~=S.auraGeneration then return end
     local packet=ns.wire.schemas.paladinTankSwap..S.bytes(S.setupSession,4)..S.bytes(tick,4)
-        ..string.char(generation,tri(raid),owner,threat,tri(own),tri(other))
+        ..string.char(generation,context,owner,threat,tri(own),tri(other))
         ..S.bytes(manual,4)..S.bytes(episode,4)..S.bytes(spellId,4)
     return packet..S.bytes(S.adler32(packet),4)
 end
