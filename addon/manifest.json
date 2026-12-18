@@ -1,9 +1,9 @@
 {
     "schemaVersion":  1,
-    "addonVersion":  "1.211.3",
+    "addonVersion":  "1.212.0",
     "interfaceVersion":  16001,
     "contract":  "feuxton-dense-v109",
-    "sourceRevision":  "0380574308ad788c63ee1a50dab40b4491a1e2b4",
+    "sourceRevision":  "8bc1098c716d82352c8a89154df83603a2a286ee",
     "files":  [
                   {
                       "path":  "Activity.lua",
@@ -72,8 +72,8 @@
                   },
                   {
                       "path":  "Features/ActionTarget.lua",
-                      "sha256":  "2FCF3B8B5DBE954775767D5CB5EE69AF89F2F8C59124F1EE6B5D8196C2206F4D",
-                      "size":  12226
+                      "sha256":  "BE7D6B2098114D94EF88D24D954D51BAA03A4A2AAC7DF156D4174D1AEA255E8B",
+                      "size":  12939
                   },
                   {
                       "path":  "Features/AuraDiagnostics.lua",
@@ -212,8 +212,8 @@
                   },
                   {
                       "path":  "Features/RecipientTargeting.lua",
-                      "sha256":  "6BF07B905F1C394C41C17159CB4DC5703AE8081FCBCA0C6CF383FE025D81F478",
-                      "size":  14789
+                      "sha256":  "DEAECE64C894BCA5F0A76E2213BD8C93BC4B04FC01D2A1D1EA2DA2FA11FBEE05",
+                      "size":  15538
                   },
                   {
                       "path":  "Features/Rendering.lua",
@@ -231,9 +231,14 @@
                       "size":  16739
                   },
                   {
+                      "path":  "Features/Tangleclaw.lua",
+                      "sha256":  "0D7F5DA2533AAC3C13739060181C2D1E168F674BD55D7B63C5589106DA95A6C3",
+                      "size":  6349
+                  },
+                  {
                       "path":  "Features/TankAggro.lua",
-                      "sha256":  "1D164CFA5054792CA9759057203584002D529E5471B450606E2118D38D8A5388",
-                      "size":  13446
+                      "sha256":  "BDAD01C2881AC40C1BC66FE746CB3C58A090D8E1D70B707438D03ACCB521B42E",
+                      "size":  14194
                   },
                   {
                       "path":  "Features/Threat.lua",
@@ -252,13 +257,13 @@
                   },
                   {
                       "path":  "Feuxton.lua",
-                      "sha256":  "3D400A67D5EA69FED1089066CFF8FAEB6BDE39A91E760DAD6BA0EF650D30B359",
+                      "sha256":  "FF2D8B4207A6558301C65B3CD08B5CF122B563EC4C688AA54E472702D1E0D828",
                       "size":  6378
                   },
                   {
                       "path":  "Feuxton.toc",
-                      "sha256":  "D834C7D84E0EFD96051392875ED64B32F142D26AF861FF0CA4E4607D11C8CCB9",
-                      "size":  1632
+                      "sha256":  "6805C4B8B0D8A9CDBEBEDD8DFC777A88A31B985A010E83CACB994A2A42D6B680",
+                      "size":  1657
                   },
                   {
                       "path":  "GuideTransport.lua",
