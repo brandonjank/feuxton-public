@@ -1,9 +1,9 @@
 {
     "schemaVersion":  1,
-    "addonVersion":  "1.213.0",
+    "addonVersion":  "1.213.1",
     "interfaceVersion":  16001,
     "contract":  "feuxton-dense-v109",
-    "sourceRevision":  "cb86c049aea693c21efdb127b9409d2a93d64710",
+    "sourceRevision":  "a46e920209da659ee088eb2e047be8791986e8f4",
     "files":  [
                   {
                       "path":  "Activity.lua",
@@ -232,8 +232,8 @@
                   },
                   {
                       "path":  "Features/Tangleclaw.lua",
-                      "sha256":  "D4F0817BE5B7268D88D1C903072CA5CDDC05AE594F8214B91FD425A6BCF66E68",
-                      "size":  12218
+                      "sha256":  "2A8E70DEA98F3CF20FF2C5BD8C7900FCA2028BC42887724B3A113A6D4B460AEE",
+                      "size":  12392
                   },
                   {
                       "path":  "Features/TankAggro.lua",
@@ -257,12 +257,12 @@
                   },
                   {
                       "path":  "Feuxton.lua",
-                      "sha256":  "19AE3AA6979F450F2650E837C93FEB0844FD774702DB9434506BBBE0AFC6877C",
+                      "sha256":  "3907DB4111DC512C4F7CDE1D94BCDD64A5E7E26B5B53C15F53109F0A5A63FE8D",
                       "size":  6378
                   },
                   {
                       "path":  "Feuxton.toc",
-                      "sha256":  "560BC663E0DF29EB816990DC6466631CC7A4A36729EC8E3603C87394F0C9562D",
+                      "sha256":  "6F4FEFF9B1D24804DE0ED62501B15E4FCEE37962CE58F3B24A2F9A77C524BF3D",
                       "size":  1657
                   },
                   {
