@@ -117,16 +117,24 @@ local function sameActivity(state,guid,id)
 end
 -- A request can precede CHANNEL_START by several captures. It only withholds
 -- idle, never establishes a cast, channel, item use or lifecycle identity.
-function P.firstAidSent(state,guid,id)
+function P.protectedSent(state,guid,id)
     id=publicValue(id,"number")
-    if state~=P.currentActivity or not bandageUse(id) or state.channelStart then return false end
+    if state~=P.currentActivity or state.channelStart or (id~=5384 and not bandageUse(id)) then return false end
     local at=activityTime();if not at then return false end
-    state.bandageSent={at=at,guid=publicValue(guid,"string"),id=id}
+    -- Feign is instant. Withhold idle until its aura or receipt can reach
+    -- the app. A request alone must never authorize Pet Follow.
+    local request={at=at,guid=publicValue(guid,"string"),id=id}
+    if id==5384 then state.feignSent=request else state.bandageSent=request end
     return true
 end
 function P.channelFlag(state,value)
-    if value==true or not (state.bandageSent or state.channelStart) then return value end
+    if value==true or not (state.feignSent or state.bandageSent or state.channelStart) then return value end
     local now=activityTime()
+    if state.feignSent then
+        local request=state.feignSent
+        if now and now>=request.at and now-request.at<(request.succeeded and .3 or .75) then return nil end
+        state.feignSent=nil
+    end
     if state.bandageSent then
         local at=state.bandageSent.at
         if now and now>=at and now-at<.75 then return nil end
@@ -155,9 +163,17 @@ function P.activityEvent(state,event,guid,id)
     guid=publicValue(guid,"string");id=publicValue(id,"number")
     if event=="PLAYER_ENTERING_WORLD" or event=="PLAYER_DEAD" then
         advanceActivity(state)
-        state.bandageSent=nil;state.channelStart=nil
+        state.bandageSent=nil;state.channelStart=nil;state.feignSent=nil
         clearPolledIdle(state);state.cast=nil;state.channel=nil;state.mode=nil;state.guid=nil;state.id=nil;return true
     end
+    if state==P.currentActivity and event=="UNIT_SPELLCAST_SUCCEEDED" and not state.channelStart then
+        -- A unit event can be the first public ID, including when SENT
+        -- was restricted. Repaint immediately, before the periodic pass.
+        if id==5384 and P.protectedSent(state,guid,id) then state.feignSent.succeeded=true;return true end
+        if not state.bandageSent and bandageUse(id) and P.protectedSent(state,guid,id) then return true end
+    end
+    if state.feignSent and (event=="UNIT_SPELLCAST_FAILED" or event=="UNIT_SPELLCAST_INTERRUPTED") and
+       sameActivity(state.feignSent,guid,id) then state.feignSent=nil end
     if event=="UNIT_SPELLCAST_START" or event=="UNIT_SPELLCAST_CHANNEL_START" then
         if state==P.currentActivity then
             local channel=event=="UNIT_SPELLCAST_CHANNEL_START"
@@ -174,7 +190,7 @@ function P.activityEvent(state,event,guid,id)
         state.guid=guid;state.id=id;return true
     end
     if state.bandageSent and (event=="UNIT_SPELLCAST_FAILED" or event=="UNIT_SPELLCAST_INTERRUPTED" or
-       event=="UNIT_SPELLCAST_STOP" or event=="UNIT_SPELLCAST_CHANNEL_STOP") and sameActivity(state.bandageSent,guid,id) then
+       event=="UNIT_SPELLCAST_CHANNEL_STOP") and sameActivity(state.bandageSent,guid,id) then
         state.bandageSent=nil
     end
     if not state.mode then

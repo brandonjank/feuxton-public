@@ -225,7 +225,12 @@ function B.auras(bridge,specs,readings,observeAura)
                 if actual then ids[actual]=true;certified[i]=true end
                 for _,id in ipairs(candidates(spec)) do ids[id]=true end
                 -- A passive talent, its proc and its heal can share a name.
-                if spec.exactAuraID then ids={[spec.exactAuraID]=true} end
+                if spec.exactAuraID then
+                    -- A candidate also needs a matching client spell name
+                    -- or an observed ID. Never add a same-name passive.
+                    local id=spec.exactAuraID
+                    ids={[id]=not spec.nativeAuraCandidates or ids[id]}
+                end
                 local x,y=B.tileOrigin(i,bridge.columns);x,y=spec.auraX or x,spec.auraY or y+16
                 -- An unresolved alias must not create an empty filter that
                 -- the client could interpret as matching every aura.

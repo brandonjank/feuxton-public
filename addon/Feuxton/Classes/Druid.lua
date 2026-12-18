@@ -4,7 +4,11 @@ local H={coreSlotCount=2,denseBridgeLayout={key="druid-slim-v1",gridPitch=1,gaug
 ns.classes.DRUID=H
 H.specs=ns.spellCatalog.DRUID.specs
 -- Class-owned native certificates, rank choices and form/queue handling.
-local spellOverrides={["druid.wrath"]={["nativeAuraCandidates"]={48518},["auraName"]="Eclipse (Lunar)",["aura"]="player"},["druid.starfire"]={["nativeAuraCandidates"]={48517},["auraName"]="Eclipse (Solar)",["aura"]="player"},["druid.moonkinForm"]={["noToggle"]=true},["druid.bearForm"]={["noToggle"]=true},["druid.direBearForm"]={["noToggle"]=true},["druid.catForm"]={["noToggle"]=true},["druid.prowl"]={["noToggle"]=true,["aura"]="player"},["druid.faerieFireFeral"]={["auraName"]="Faerie Fire"},["druid.markOfTheWild"]={["aura"]="player"},["druid.thorns"]={["aura"]="player"},["druid.barkskin"]={["aura"]="player"},["druid.frenziedRegeneration"]={["aura"]="player"},["druid.enrage"]={["aura"]="player"},["druid.innervate"]={["aura"]="player"},["druid.naturesSwiftness"]={["aura"]="player"},["druid.healingTouchEfficient"]={["pinnedSpellID"]=5188}}
+-- Forever logs the Wrath proc as Eclipse (408255). The existing Wrath
+-- aura slot feeds Starfire. Never infer charges from a cast or a talent.
+local spellOverrides={
+ ["druid.wrath"]={aura="player",auraName="Eclipse",exactAuraID=408255,nativeAuraCandidates={408255}},
+ ["druid.starfire"]={["nativeAuraCandidates"]={48517},["auraName"]="Eclipse (Solar)",["aura"]="player"},["druid.moonkinForm"]={["noToggle"]=true},["druid.bearForm"]={["noToggle"]=true},["druid.direBearForm"]={["noToggle"]=true},["druid.catForm"]={["noToggle"]=true},["druid.prowl"]={["noToggle"]=true,["aura"]="player"},["druid.faerieFireFeral"]={["auraName"]="Faerie Fire"},["druid.markOfTheWild"]={["aura"]="player"},["druid.thorns"]={["aura"]="player"},["druid.barkskin"]={["aura"]="player"},["druid.frenziedRegeneration"]={["aura"]="player"},["druid.enrage"]={["aura"]="player"},["druid.innervate"]={["aura"]="player"},["druid.naturesSwiftness"]={["aura"]="player"},["druid.healingTouchEfficient"]={["pinnedSpellID"]=5188}}
 -- Mike's 70938 recordings show native positives for these Rake and Rip
 -- ranks. The 71309 recording also shows rank 9904 Rake present and expiring.
 -- This certifies the filter identity only; current native pixels still own

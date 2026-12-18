@@ -80,7 +80,7 @@ do
         if S.isSecret(unit) or unit~="player" then return end
         if event=="UNIT_SPELLCAST_SENT" then
             -- SENT carries target name before the GUID and spell ID.
-            if tracking.firstAidSent(castActivity,id,extra) then S.drawFlag(dots[2],nil) end
+            if tracking.protectedSent(castActivity,id,extra) then S.drawFlag(dots[2],nil) end
             return
         end
         if tracking.activityEvent(castActivity,event,guid,id) then

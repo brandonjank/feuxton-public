@@ -41,6 +41,11 @@ for index,name in ipairs(trial.labels) do trial.names[name]=index end
 local function createTrialStrip(S)
     local profile=S.currentBridgeProfile
     if not profile or not profile.packedVitals or profile.nativeVitalsTop~=189 then return end
+    -- Never allocate another nine FontStrings per tick if the client cannot
+    -- render a set of reference names. Retry only on a new HUD or explicit test.
+    if trial.attemptedOn==S.hud then return end
+    trial.attemptedOn=S.hud
+    trial.stage="frame"
     local frame=CreateFrame("Frame",nil,S.hud)
     frame:Hide();frame:EnableMouse(false);frame:SetSize(54,90)
     frame:SetPoint("TOPLEFT",S.hud,"TOPLEFT",446,-(profile.nativeVitalsTop+18))
@@ -48,6 +53,7 @@ local function createTrialStrip(S)
     local black=frame:CreateTexture(nil,"BACKGROUND")
     black:SetAllPoints(frame);black:SetColorTexture(0,0,0,1)
     local labels,marks={},{}
+    trial.stage="labels"
     for i=0,8 do
         local mark=frame:CreateTexture(nil,"ARTWORK")
         mark:SetPoint("TOPLEFT",frame,"TOPLEFT",0,-10*i);mark:SetSize(2,2)
@@ -56,27 +62,41 @@ local function createTrialStrip(S)
         label:SetPoint("TOPLEFT",frame,"TOPLEFT",3,-10*i)
         label:SetSize(180,10);label:SetJustifyH("LEFT");label:SetJustifyV("MIDDLE")
         label:SetShadowOffset(0,0);label:SetShadowColor(0,0,0,0);label:SetTextColor(1,1,1,1)
-        label:SetWordWrap(false);label:SetNonSpaceWrap(false)
+        label:SetWordWrap(false)
+        if label.SetNonSpaceWrap then label:SetNonSpaceWrap(false) end
         labels[i]=label
     end
-    for size=7,6,-1 do
-        local fits=true
+    -- At physical HUD scale Aspect of Corruption measured 63/54/51/37
+    -- pixels at sizes 7/6/5/4. UIParent measurements differ. Only measure
+    -- our eight public reference labels, never the selected name.
+    trial.stage="font"
+    for size=7,4,-1 do
+        local fits,widest=true,0
         for i=0,8 do
             local label=labels[i]
             if label:SetFont("Fonts\\ARIALN.TTF",size,"MONOCHROME")==false then fits=false end
             if i>0 then
                 label:SetText(trial.labels[i])
                 local width=label:GetStringWidth()
-                if type(width)=="number" and width>49 then fits=false end
+                if type(width)=="number" then
+                    widest=math.max(widest,width)
+                    if width>49 then fits=false end
+                end
             end
         end
-        if fits then return {frame=frame,marks=marks,live=labels[0]} end
+        trial.widest=widest
+        if fits then
+            trial.stage="ready"
+            return {frame=frame,marks=marks,live=labels[0],size=size}
+        end
     end
+    trial.stage="references too wide or font unavailable"
 end
 local function paintTrialStrip(S,tick,test)
     if not trial.strip then trial.strip=createTrialStrip(S) end
     local strip=trial.strip
     if not strip then return false end
+    trial.stage="native text"
     strip.live:SetText("")
     if test and test>0 then
         strip.live:SetText(trial.labels[test])
@@ -84,18 +104,33 @@ local function paintTrialStrip(S,tick,test)
         local name=UnitName("target")
         strip.live:SetText(name)
     end
+    trial.stage="stamps"
     local generation=S.auraGeneration
     for i=0,8 do
         strip.marks[i]:SetVertexColor(((test==0 and 36 or test and 26 or 16)+24*i)/255,(generation*37%256)/255,(tick*17%256)/255,1)
     end
     if not strip.visible then strip.frame:Show();strip.visible=true end
+    trial.stage="rendered"
     return true
 end
-local function showTrialStrip(S,tick,needed)
+-- A diagnostic inside the dungeon is only allowed while idle with no
+-- selection. A restricted or failed query cannot certify an empty target.
+local function emptyTrialSelection(S)
+    if S.readableCall(UnitAffectingCombat,"player")~=false then return false end
+    local ok,exists=pcall(UnitExists,"target")
+    return ok and not S.isSecret(exists) and (exists==nil or exists==false)
+end
+local function showTrialStrip(S,tick,needed,inDungeon)
     local test
     if trial.checkAt then
         local age=GetTime()-trial.checkAt
-        if age<0 or age>=180 or paladin.inScholomance() then
+        if trial.localCheck then
+            if age>=0 and age<16 and inDungeon and not needed and emptyTrialSelection(S) then
+                test=math.floor(age*2)%8+1
+            else
+                trial.checkAt=nil;trial.localCheck=nil
+            end
+        elseif age<0 or age>=180 or inDungeon then
             trial.checkAt=nil
         elseif age<16 and S.readableCall(UnitAffectingCombat,"player")==false then
             test=math.floor(age*2)%8+1
@@ -104,23 +139,33 @@ local function showTrialStrip(S,tick,needed)
     end
     if needed or test then
         local ok,painted=pcall(paintTrialStrip,S,tick,test)
-        if ok and painted then return true end
+        if ok and painted then return true,test~=nil and trial.localCheck end
     end
     if trial.strip and trial.strip.visible then trial.strip.frame:Hide();trial.strip.visible=false end
     return false
 end
-local function trialPreflight()
+local function trialPreflight(command)
     local S=ns.state
+    if command=="status" then
+        local strip=trial.strip
+        print("Feuxton trial reader",trial.stage or "idle",strip and strip.size or "-",strip and strip.visible and "visible" or "hidden","width",trial.widest or "-")
+        return
+    end
     if not S.paladinPanel then
         print("Feuxton trial check requires a Paladin.");return
     end
     if not S.currentBridgeProfile or not S.currentBridgeProfile.packedVitals then
         print("Feuxton trial check requires the rectangular Paladin HUD.");return
     end
-    if paladin.inScholomance() or S.readableCall(UnitAffectingCombat,"player")~=false then
-        print("Feuxton trial check is available outside combat and outside Scholomance.");return
+    local inside=paladin.inScholomance()
+    if S.readableCall(UnitAffectingCombat,"player")~=false or inside and not emptyTrialSelection(S) then
+        print("Feuxton trial check needs you out of combat with no target in Scholomance.");return
     end
-    trial.checkAt=GetTime()
+    if not trial.strip then trial.attemptedOn=nil end
+    trial.checkAt=GetTime();trial.localCheck=inside
+    if inside then
+        print("Feuxton trial check started. Stay out of combat with no target for 16 seconds. No Scryer needed.");return
+    end
     print("Feuxton trial check started. Wait 16 seconds, then select an ordinary enemy within 3 minutes. This check sends no inputs.")
 end
 if type(SlashCmdList)=="table" then
@@ -1187,8 +1232,10 @@ function paladin.initializePreview()
             packet=packet..S.bytes(utilityFlags,1)
         end
         local code=ossuary and trialTarget()
-        local native=showTrialStrip(S,tick,code==255)
-        if ossuary then
+        local native,checking=showTrialStrip(S,tick,code==255,ossuary)
+        -- A diagnostic marker is never valid as a gameplay identity.
+        -- Omit the optional extension only for a proven empty test frame.
+        if ossuary and not (checking and code==0) then
             local flags=trialMask+trialCrowd(code,native)
             local usage=S.spellUseCode(trial.spells[1].key)+4*S.spellUseCode(trial.spells[2].key)
             packet=packet:sub(1,15)..S.bytes(packet:byte(16)+32,1)..packet:sub(17)
