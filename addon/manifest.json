@@ -1,9 +1,9 @@
 {
     "schemaVersion":  1,
-    "addonVersion":  "1.211.2",
+    "addonVersion":  "1.211.3",
     "interfaceVersion":  16001,
     "contract":  "feuxton-dense-v109",
-    "sourceRevision":  "a6de1cfc78694d0711ae7442461a82ba3384dd92",
+    "sourceRevision":  "0380574308ad788c63ee1a50dab40b4491a1e2b4",
     "files":  [
                   {
                       "path":  "Activity.lua",
@@ -57,8 +57,8 @@
                   },
                   {
                       "path":  "Classes/Warrior.lua",
-                      "sha256":  "6725B43587EEBE6D03C14C344398255692E0042678FF15100BDC8DFD93E2EFB5",
-                      "size":  16921
+                      "sha256":  "03B98FEB76D5F32F55A6BE89AD5A8185F1A551F677BF028F11672803856F6678",
+                      "size":  18970
                   },
                   {
                       "path":  "CoreTransport.lua",
@@ -252,12 +252,12 @@
                   },
                   {
                       "path":  "Feuxton.lua",
-                      "sha256":  "D8035E2F33F7440464742D5FCDE4C0E72DA5A509CA7376FF7D60A48009852338",
+                      "sha256":  "3D400A67D5EA69FED1089066CFF8FAEB6BDE39A91E760DAD6BA0EF650D30B359",
                       "size":  6378
                   },
                   {
                       "path":  "Feuxton.toc",
-                      "sha256":  "9F7A2B416285E5889ED4A78C2E7AD2F7DE9B0ED3F7EB3119D9355949A719E366",
+                      "sha256":  "D834C7D84E0EFD96051392875ED64B32F142D26AF861FF0CA4E4607D11C8CCB9",
                       "size":  1632
                   },
                   {
