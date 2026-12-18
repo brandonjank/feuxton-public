@@ -125,7 +125,16 @@ end
 local function watchOverpower(S)
     local frame=CreateFrame("Frame")
     local read=S.readableCall
-    local rank,shown,opportunity
+    local rank,shown,opportunity,base
+    for _,spec in ipairs(H.specs) do
+        if spec.key=="warrior.overpower" then base=spec.rankIDs[1];break end
+    end
+    local function matches(id)
+        -- An activation can name the base ability. Keep spell delivery
+        -- tied to the currently learned rank and reject unrelated ranks.
+        return rank~=nil and not S.isSecret(id) and (id==rank or id==base)
+    end
+    local previous,previousTick,previousGeneration,previousSession
     local function listen(event)
         return pcall(frame.RegisterEvent,frame,event) and read(frame.IsEventRegistered,frame,event)==true
     end
@@ -139,6 +148,21 @@ local function watchOverpower(S)
         return p and p.rank==rank and p.session==S.setupSession and p.generation==S.auraGeneration
             and type(now)=="number" and now>=p.at and now-p.at<4.5
     end
+    local function activate(polled)
+        local now=read(GetTime)
+        if type(now)=="number" and not fresh(now) and engaged() then
+            opportunity={rank=rank,session=S.setupSession,generation=S.auraGeneration,at=now,polled=polled}
+        end
+    end
+    local function overlay()
+        local api=S.safeField(C_SpellActivationOverlay,"IsSpellOverlayed") or IsSpellOverlayed
+        if type(api)~="function" then return end
+        local current=read(api,rank)
+        if current==true or rank==base then return current end
+        local first=read(api,base)
+        if first==true then return true end
+        if first==false and current==false then return false end
+    end
     for _,event in ipairs({"PLAYER_TARGET_CHANGED","PLAYER_REGEN_ENABLED","PLAYER_DEAD",
             "PLAYER_LEAVING_WORLD","PLAYER_ENTERING_WORLD","UNIT_SPELLCAST_SUCCEEDED"}) do
         if not listen(event) then return function() end end
@@ -147,36 +171,53 @@ local function watchOverpower(S)
     if listen("SPELL_ACTIVATION_OVERLAY_GLOW_HIDE") then listen("SPELL_ACTIVATION_OVERLAY_GLOW_SHOW") end
     frame:SetScript("OnEvent",function(_,event,arg,_,spellID)
         if event=="UNIT_SPELLCAST_SUCCEEDED" then
-            if S.isSecret(arg) or arg=="player" and (S.isSecret(spellID) or spellID==rank) then opportunity=nil end
+            if S.isSecret(arg) or arg=="player" and (S.isSecret(spellID) or matches(spellID)) then
+                opportunity,previous=nil,nil
+            end
             return
         elseif event=="SPELL_ACTIVATION_OVERLAY_GLOW_HIDE" then
-            if S.isSecret(arg) or arg==rank then opportunity=nil end
-            if not S.isSecret(arg) and arg==shown then shown=nil end
+            if S.isSecret(arg) or matches(arg) then opportunity,previous=nil,nil end
+            if matches(arg) then shown=nil end
             return
         elseif event=="SPELL_ACTIVATION_OVERLAY_GLOW_SHOW" then
-            if not rank or S.isSecret(arg) or arg~=rank or shown==rank then return end
+            if not matches(arg) or shown==rank then return end
             shown=rank -- Ignore repeated shows, including after expiry, until a matching hide.
         elseif event=="COMBAT_TEXT_UPDATE" then
             if not rank or S.isSecret(arg) or arg~="SPELL_ACTIVE" then return end
             local api=S.safeField(C_CombatText,"GetCurrentEventInfo") or GetCurrentCombatTextEventInfo
             local value=read(api)
-            if value~=rank then
+            if not matches(value) then
                 if type(value)~="string" or value=="" then return end
                 local info=read(S.spellAPI.GetSpellInfo,rank)
                 if S.safeField(info,"spellID")~=rank or S.safeField(info,"name")~=value then return end
             end
         else
-            opportunity=nil
+            opportunity,previous=nil,nil
             if event~="PLAYER_TARGET_CHANGED" then shown=nil end
             return
         end
-        local now=read(GetTime)
-        if type(now)=="number" and not fresh(now) and engaged() then
-            opportunity={rank=rank,session=S.setupSession,generation=S.auraGeneration,at=now}
-        end
+        activate(false)
     end)
     return function(spell)
-        rank=spell.learned.value==true and spell.id>0 and spell.id or nil
+        local learned=spell.learned.value==true and spell.id>0 and spell.id or nil
+        if rank~=learned then opportunity,previous,shown=nil,nil,nil;rank=learned end
+        if not rank then return end
+        -- A glow already present on target selection is ambiguous. Only a
+        -- public false-to-true edge on consecutive engaged ticks may start
+        -- an opportunity. A continuously lit icon cannot extend its life.
+        if read(UnitAffectingCombat,"player")==true then
+            local tick=S.denseBridge.tick
+            local state=overlay()
+            if state==false and not engaged() then state=nil end
+            if state==true and previous==false and previousSession==S.setupSession and
+                previousGeneration==S.auraGeneration and (tick-previousTick)%4294967296==1 then
+                activate(true)
+            end
+            previous,previousTick,previousSession,previousGeneration=state,tick,S.setupSession,S.auraGeneration
+            if opportunity and opportunity.polled and state~=true then opportunity=nil end
+        else
+            previous,opportunity=nil,nil
+        end
         if not opportunity then return end
         if not fresh(read(GetTime)) or not engaged() then opportunity=nil;return end
         spell.aura={status="observed",value=true}
