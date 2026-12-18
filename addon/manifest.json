@@ -1,9 +1,9 @@
 {
     "schemaVersion":  1,
-    "addonVersion":  "1.212.0",
+    "addonVersion":  "1.213.0",
     "interfaceVersion":  16001,
     "contract":  "feuxton-dense-v109",
-    "sourceRevision":  "8bc1098c716d82352c8a89154df83603a2a286ee",
+    "sourceRevision":  "cb86c049aea693c21efdb127b9409d2a93d64710",
     "files":  [
                   {
                       "path":  "Activity.lua",
@@ -72,8 +72,8 @@
                   },
                   {
                       "path":  "Features/ActionTarget.lua",
-                      "sha256":  "BE7D6B2098114D94EF88D24D954D51BAA03A4A2AAC7DF156D4174D1AEA255E8B",
-                      "size":  12939
+                      "sha256":  "DA38EC3A1D06B0E29837D785CE0D515B3B25788463269BC3FBEBA8DC854998DB",
+                      "size":  12996
                   },
                   {
                       "path":  "Features/AuraDiagnostics.lua",
@@ -232,8 +232,8 @@
                   },
                   {
                       "path":  "Features/Tangleclaw.lua",
-                      "sha256":  "0D7F5DA2533AAC3C13739060181C2D1E168F674BD55D7B63C5589106DA95A6C3",
-                      "size":  6349
+                      "sha256":  "D4F0817BE5B7268D88D1C903072CA5CDDC05AE594F8214B91FD425A6BCF66E68",
+                      "size":  12218
                   },
                   {
                       "path":  "Features/TankAggro.lua",
@@ -257,12 +257,12 @@
                   },
                   {
                       "path":  "Feuxton.lua",
-                      "sha256":  "FF2D8B4207A6558301C65B3CD08B5CF122B563EC4C688AA54E472702D1E0D828",
+                      "sha256":  "19AE3AA6979F450F2650E837C93FEB0844FD774702DB9434506BBBE0AFC6877C",
                       "size":  6378
                   },
                   {
                       "path":  "Feuxton.toc",
-                      "sha256":  "6805C4B8B0D8A9CDBEBEDD8DFC777A88A31B985A010E83CACB994A2A42D6B680",
+                      "sha256":  "560BC663E0DF29EB816990DC6466631CC7A4A36729EC8E3603C87394F0C9562D",
                       "size":  1657
                   },
                   {
