@@ -37,7 +37,7 @@ end
 
 -- Each selector has its own key. Target the enemy directly, without borrowing
 -- a friendly selector or using /assist, which can also start attacking.
-local tankSelector,focusSelector,setFocusSelector,tank,nextTankScan,tankPinUntil
+local tankSelector,focusSelector,setFocusSelector,elderSelector,tank,nextTankScan,tankPinUntil
 local tankEvents=CreateFrame("Frame")
 for _,event in ipairs({"PLAYER_LOGIN","PLAYER_ENTERING_WORLD","PLAYER_REGEN_ENABLED",
  "GROUP_ROSTER_UPDATE","PLAYER_ROLES_ASSIGNED","UPDATE_BINDINGS"}) do
@@ -97,7 +97,7 @@ end
 local function disarmFocus(button)
  if ns.state.readableCall(InCombatLockdown)==false then button:SetAttribute("type",nil) end
 end
-local function refreshSelector(e,name,unit)
+local function refreshSelector(e,name,unit,macro)
  if not unit then
   if e and e.unit then
    e.button:SetAttribute("type",nil);e.unit=nil;e.validUntil=nil
@@ -115,7 +115,9 @@ local function refreshSelector(e,name,unit)
  end
  if e.unit~=unit then
   e.unit=unit
-  if unit~="setfocus" then e.button:SetAttribute("unit",unit);e.button:SetAttribute("type","target") end
+  if macro then
+   e.button:SetAttribute("unit",nil);e.button:SetAttribute("macrotext",macro);e.button:SetAttribute("type","macro")
+  elseif unit~="setfocus" then e.button:SetAttribute("unit",unit);e.button:SetAttribute("type","target") end
  end
  if not T.current(e) then
   if e.key then
@@ -127,6 +129,18 @@ local function refreshSelector(e,name,unit)
   if not e.key then assignManaged(e,false) end
  end
  return e
+end
+-- Fixed, target-only selector. Never reassign a button or chord in combat.
+function T.prepareElder(enabled)
+ if ns.state.readableCall(InCombatLockdown)~=false or not ns.state.managedSpells.available() then return end
+ local feature=ns.features.Tangleclaw
+ elderSelector=refreshSelector(elderSelector,"FeuxtonRecipientElderTotem",enabled and "elder",feature.macro)
+ return not enabled or T.current(elderSelector)
+end
+function T.elderKey()
+ if elderSelector and elderSelector.unit and T.current(elderSelector) then
+  return ns.state.compactBindingCode(elderSelector.key)
+ end
 end
 local function refreshTank(now)
  local S=ns.state

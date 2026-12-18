@@ -191,15 +191,26 @@ end
 function A.sentryPacket(tick,coreMode,budget)
     if budget and budget<A.legacySentryPackedSize then return nil end
     if coreMode~=A.inactive or A.mode()~=A.inactive or S.bindingsValid~=true
-        or not ordinal(tick,uintLimit) or not ordinal(S.setupSession,uintLimit) or not ordinal(S.auraGeneration,256)
-        or type(UnitReaction)~="function" or not tapSupported() then return nil end
+        or not ordinal(tick,uintLimit) or not ordinal(S.setupSession,uintLimit) or not ordinal(S.auraGeneration,256) then return nil end
     local read,hard=S.readableCall,S.auraGeneration
     local exists=read(UnitExists,"target")
     if type(exists)~="boolean" then return nil end
     local dead,hostile,tap,guid,stationary
+    if exists then dead=read(UnitIsDeadOrGhost,"target") end
+    local elder=ns.features.Tangleclaw
+    if elder and (elder.active or elder.prepare) and (not budget or budget>=A.sentryPackedSize) then
+        local ok,request,key=pcall(elder.offer,exists,dead,hard)
+        if ok and request then
+            if hard~=S.auraGeneration or read(UnitExists,"target")~=exists then return nil end
+            -- 'T' has no movement, Tab or assist fields. Fits the normal 23-byte page.
+            local packet=ns.wire.schemas.actionTarget..S.bytes(S.setupSession,4)..S.bytes(tick,4)
+                ..string.char(hard,84,tri(exists)+4*tri(dead),0,request)..S.bytes(key,2)
+            return packet..S.bytes(S.adler32(packet),4)
+        end
+    end
+    if type(UnitReaction)~="function" or not tapSupported() then return nil end
     if exists then
         guid=read(UnitGUID,"target")
-        dead=read(UnitIsDeadOrGhost,"target")
         if dead==false then
             hostile=hostileNpc(read,guid)
             tap=tapAllowed(read)

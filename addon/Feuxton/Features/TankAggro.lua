@@ -32,6 +32,11 @@ local function read(fn,...)
     return S.readableCall(fn,...)
 end
 
+function T.playerInCombat()
+    local combat=G.player("combat").value
+    return combat==true or combat==nil and combatEvent==true
+end
+
 local function identity(unit)
     local guid=read(UnitGUID,unit)
     if type(guid)=="string" and #guid>0 and #guid<=80 then return guid end
@@ -62,30 +67,44 @@ end
 
 -- Elder Tangleclaw's summons can have non-Totem or restricted creature types.
 -- All four resisted Mark and Sting in the raid. A positive ID beats a name.
-local elderEntries={[267484]=true,[267487]=true,[267488]=true,[267489]=true}
-local elderNames={["Earth Totem"]=true,["Fire Totem"]=true,["Water Totem"]=true,["Wind Totem"]=true}
+-- The index is also the ranged kill order. Keep the selected-target reader
+-- and the encounter selector on the same creature and exact-name list.
+T.elderTargets={{268428,"Crushing Waters"},{267487,"Fire Totem"},{267489,"Wind Totem"},{267488,"Water Totem"},{267484,"Earth Totem"}}
+local elderEntries,elderNames={},{}
+for i,row in ipairs(T.elderTargets) do elderEntries[row[1]]=i;elderNames[row[2]]=row[1] end
 local function instanceID() return select(8,GetInstanceInfo()) end
 local function creatureEntry(guid)
     return tonumber((guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-%x+$")))
 end
-local function encounterTotemIdentity(unit)
+function T.elderEntry(unit,includeBoss)
     local entry=read(UnitCreatureID,unit)
     if type(entry)=="number" and entry>0 then
-        if not elderEntries[entry] then return entry==scorchingTotemID,false end
+        if not elderEntries[entry] and not includeBoss then return entry end
         -- A conflicting GUID can still identify a totem, but can't authorize direct casts.
         local guid=identity(unit)
-        return true,not guid or creatureEntry(guid)==entry
+        return entry,not guid or creatureEntry(guid)==entry
     end
     local guid=identity(unit)
     if guid then
         entry=creatureEntry(guid)
         if not entry then return nil end
-        local elder=elderEntries[entry]==true
-        return entry==scorchingTotemID or elder,elder
+        return entry,true
     end
-    if elderNames[read(UnitName,unit)] and read(instanceID)==3052 and
-        read(UnitIsPlayer,unit)==false and read(UnitPlayerControlled,unit)==false then return true,true end
+    local name=read(UnitName,unit)
+    entry=elderNames[name]
+    if includeBoss then
+        if name=="Elder Tangleclaw" then entry=259904 elseif name=="Raging Rumbler" then entry=267629 end
+    end
+    if entry and (includeBoss or entry~=268428) and read(instanceID)==3052 and
+        read(UnitIsPlayer,unit)==false and read(UnitPlayerControlled,unit)==false then return entry,true end
     return nil
+end
+function T.elderPriority(entry) return elderEntries[entry] end
+local function encounterTotemIdentity(unit)
+    local entry,consistent=T.elderEntry(unit)
+    if not entry then return nil end
+    local elder=elderEntries[entry]~=nil and entry~=268428
+    return entry==scorchingTotemID or elder,elder and consistent==true
 end
 
 function T.isSelectedTotem(unit)
@@ -139,8 +158,7 @@ function T.begin(now,tick)
     if grouped~=true and read(IsInRaid)~=true then reset();return end
     if read(UnitGroupRolesAssigned,"player")~="TANK" and read(GetPartyAssignment,"MAINTANK","player")~=true then reset();return end
 
-    local combat=G.player("combat").value
-    local playerCombat=combat==true or combat==nil and combatEvent==true
+    local playerCombat=T.playerInCombat()
     local focus=friendlyVictim("focus")
     local focusId=focus==true and identity("focus") or nil
     local direct={}
