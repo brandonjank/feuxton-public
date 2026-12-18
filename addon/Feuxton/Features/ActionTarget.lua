@@ -199,12 +199,12 @@ function A.sentryPacket(tick,coreMode,budget)
     if exists then dead=read(UnitIsDeadOrGhost,"target") end
     local elder=ns.features.Tangleclaw
     if elder and (elder.active or elder.prepare) and (not budget or budget>=A.sentryPackedSize) then
-        local ok,request,key=pcall(elder.offer,exists,dead,hard)
+        local ok,request,key,nativeReason=pcall(elder.offer,exists,dead,hard,tick)
         if ok and request then
             if hard~=S.auraGeneration or read(UnitExists,"target")~=exists then return nil end
             -- 'T' has no movement, Tab or assist fields. Fits the normal 23-byte page.
             local packet=ns.wire.schemas.actionTarget..S.bytes(S.setupSession,4)..S.bytes(tick,4)
-                ..string.char(hard,84,tri(exists)+4*tri(dead),0,request)..S.bytes(key,2)
+                ..string.char(hard,nativeReason and 69 or 84,tri(exists)+4*tri(dead),nativeReason or 0,request)..S.bytes(key,2)
             return packet..S.bytes(S.adler32(packet),4)
         end
     end
