@@ -25,6 +25,9 @@ local plates={}
 local serial=0
 local waveAt,prisonAt,followAt,lastPriority,lastGeneration,lastSeen,deadGeneration,offered
 local pairAt,firstPlate,fireAt,windAt,frost,hiddenLoss
+-- Damage ticks every 1.5 s. Allow one missed tick plus 0.75 s of jitter.
+-- A new prison on the same player was observed 4.6 s after the last hit.
+local frostGap=3.75
 local labelStrip
 local function activate(on)
     B.active=on
@@ -92,7 +95,7 @@ local function event(_,e,u,cast,id,amount,school)
             -- frost victim can signal a prison before any readable aura exists.
             local now=GetTime()
             if school==16 then
-                if not frost[u] or now-frost[u]>10 then prisonAt=signal(now,prisonAt) end
+                if not frost[u] or now-frost[u]>frostGap then prisonAt=signal(now,prisonAt) end
                 frost[u]=now
             elseif school==4 then
                 if (not fireAt or now-fireAt>4) and (not waveAt or now-waveAt>9) then waveAt=signal(now,waveAt) end
