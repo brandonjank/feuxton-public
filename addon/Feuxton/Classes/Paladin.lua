@@ -1106,10 +1106,8 @@ function paladin.initializePreview()
             if bound>0 and not spec.offGlobalCooldown and type(api.GetSpellCooldown)=="function" then
                 local cdOK,cd=pcall(readCooldown,bound)
                 if cdOK then
-                    local start,duration,enabled=group.field(cd,"startTime"),group.field(cd,"duration"),group.field(cd,"isEnabled")
-                    if start.status=="observed" and duration.status=="observed" and type(start.value)=="number" and type(duration.value)=="number" and enabled.status=="observed" and enabled.value==true then
-                        readyCode=(duration.value==0 or start.value+duration.value<=GetTime()) and 2 or 1
-                    end
+                    local ready=group.cooldownReady(cd)
+                    readyCode=ready==true and 2 or ready==false and 1 or 0
                 end
             end
             local auraCode=auras[spec.name] and 2 or complete and 1 or 0

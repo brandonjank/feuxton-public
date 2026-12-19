@@ -19,9 +19,10 @@ function S.readableCall(fn, ...)
     if not ok or S.isSecret(value) then return nil end
     return value
 end
+local function readField(object,key) return object[key] end
 function S.safeField(object, key)
     if S.isSecret(object) or type(object) ~= "table" then return nil end
-    local ok, value = pcall(function() return object[key] end)
+    local ok, value = pcall(readField,object,key)
     if not ok or S.isSecret(value) then return nil end
     return value
 end

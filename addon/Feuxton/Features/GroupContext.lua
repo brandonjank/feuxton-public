@@ -17,10 +17,20 @@ function feature.scalar(value)
     if kind=="number" and (value~=value or value==math.huge or value==-math.huge) then return {status="unknown"} end
     return {status="observed",value=value}
 end
-function feature.read(fn, index, ...)
-    if type(fn) ~= "function" then return {status="unavailable"} end
-    local args={...}
-    local ok,value=pcall(function() return select(index,fn(unpack(args))) end)
+-- Pass the API and arguments directly. A closure and packed argument table for
+-- each field add up across six roster rows, even when the player is alone.
+local function indexedResult(index,fn,...) return select(index,fn(...)) end
+local function packedResult(index,fn,...) return select(index,fn(unpack({...}))) end
+function feature.read(fn,index,...)
+    if type(fn)~="function" then return {status="unavailable"} end
+    local ok,value
+    -- Keep Lua 5.1's original unpack boundary for sparse or trailing nils.
+    -- The common zero, one and two argument calls need no scratch table.
+    local count=select("#",...)
+    if count>2 or (count>0 and type(select(count,...))=="nil") then
+        ok,value=pcall(packedResult,index,fn,...)
+    elseif index==1 then ok,value=pcall(fn,...)
+    else ok,value=pcall(indexedResult,index,fn,...) end
     if not ok then return {status="error"} end
     return feature.scalar(value)
 end
@@ -76,6 +86,19 @@ function feature.field(object, key)
     local ok,value=pcall(fieldValue,object,key)
     if not ok then return {status="error"} end
     return feature.scalar(value)
+end
+-- Cooldown callers need a tri-state, not three temporary observations. Keep
+-- the field access protected even if a client supplies a restricted object.
+local function cooldownFields(cd) return cd.startTime,cd.duration,cd.isEnabled end
+local function publicOnly() return false end
+function feature.cooldownReady(cd)
+    local secret=issecretvalue or publicOnly
+    if secret(cd) or type(cd)~="table" then return nil end
+    local ok,start,duration,enabled=pcall(cooldownFields,cd)
+    if not ok or secret(start) or secret(duration) or secret(enabled) or enabled~=true
+        or type(start)~="number" or type(duration)~="number"
+        or not (math.abs(start)<math.huge and math.abs(duration)<math.huge) then return nil end
+    return duration==0 or start+duration<=GetTime()
 end
 function feature.auraSummary(unit)
     local api=type(C_UnitAuras)=="table" and C_UnitAuras or {}

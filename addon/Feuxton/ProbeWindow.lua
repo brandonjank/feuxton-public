@@ -715,7 +715,10 @@ do
             local n=string.byte(enemy,18)
             if n and #enemy==32+n then
                 targetSequence=unsignedLE(enemy,20+n,2);targetChecksum=unsignedLE(enemy,#enemy-3,4);targetLead=unsignedLE(enemy,23+n,2)
-                if string.byte(enemy,19+n)==2 then targetKind=string.byte(enemy,22+n) end
+                if string.byte(enemy,19+n)==2 then
+                    targetKind=string.byte(enemy,22+n)
+                    if targetKind>=128 and targetKind<=227 then targetKind=2 end
+                end
             end
         end
         local enemySequence=ns.features.Interrupts and ns.features.Interrupts.activitySequence

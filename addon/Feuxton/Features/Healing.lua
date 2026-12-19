@@ -341,7 +341,7 @@ function F.spell(spec,unit)
     if cached then
         -- Metadata is shared per spell; a caller owns its per-unit range view.
         -- Never change an earlier caller's record when the next unit is read.
-        local result={};for key,value in pairs(cached) do result[key]=value end
+        local result={id=cached.id,learned=cached.learned,usable=cached.usable,mana=cached.mana,ready=cached.ready}
         local rangeOK,rangeRaw;local rangeSource=api.IsSpellInRange
         if cached.id>0 then result.range,rangeOK,rangeRaw=R.observeRange(rangeSource or IsSpellInRange,rangeSource and cached.id or spec.name,unit) else result.range={} end
         return result,rangeOK,rangeRaw,nil,nil,nil,rangeSource
@@ -357,7 +357,9 @@ function F.spell(spec,unit)
             return missing
         end
     end
-    if not id or G.read(book.IsSpellKnown or IsSpellKnown,1,id).value~=true then
+    local queriedID=id
+    local knownRank=id and G.read(book.IsSpellKnown or IsSpellKnown,1,id)
+    if not knownRank or knownRank.value~=true then
         local candidate,ambiguous
         for _,known in ipairs(S.setupKnownSpells or {}) do
             if known.name==spec.name and type(known.id)=="number" and G.read(book.IsSpellKnown or IsSpellKnown,1,known.id).value==true then
@@ -378,11 +380,11 @@ function F.spell(spec,unit)
         end
         if chosen and type(chosen.id)=="number" and chosen.id>0 then id=chosen.id end
     end
-    local result={id=id or 0,learned={},usable={},mana={},range={},ready={}}
+    local result={id=id or 0,learned=nil,usable=nil,mana=nil,range=nil,ready={}}
     local rangeOK,rangeRaw,usableOK,usableRaw,manaRaw,usableSource
     local rangeSource=api.IsSpellInRange
     if id then
-        result.learned=G.read(book.IsSpellKnown or IsSpellKnown,1,id)
+        result.learned=id==queriedID and knownRank or G.read(book.IsSpellKnown or IsSpellKnown,1,id)
         result.usable,result.mana,usableOK,usableRaw,manaRaw,usableSource=R.readUsability(api.IsSpellUsable or IsUsableSpell,id)
         result.range,rangeOK,rangeRaw=R.observeRange(rangeSource or IsSpellInRange,rangeSource and id or spec.name,unit)
         -- Off-GCD abilities need the native cooldown's ignore-GCD mode; a
@@ -390,10 +392,12 @@ function F.spell(spec,unit)
         if not spec.offGlobalCooldown then
             local cdOK,cd=pcall(api.GetSpellCooldown or function() end,id)
             if cdOK then
-                local start,duration,enabled=G.field(cd,"startTime"),G.field(cd,"duration"),G.field(cd,"isEnabled")
-                if start.status=="observed" and duration.status=="observed" and type(start.value)=="number" and type(duration.value)=="number" and enabled.status=="observed" and enabled.value==true then result.ready={status="observed",value=duration.value==0 or start.value+duration.value<=GetTime()} end
+                local ready=G.cooldownReady(cd)
+                if ready~=nil then result.ready.status="observed";result.ready.value=ready end
             end
         end
+    else
+        result.learned,result.usable,result.mana,result.range={},{},{},{}
     end
     if F.spellUpdateActive then F.spellStatus[spec.key]=result end
     return result,rangeOK,rangeRaw,usableOK,usableRaw,manaRaw,rangeSource,usableSource
@@ -407,8 +411,10 @@ function F.memberBytes(index,unit,identity,class,role,now,spells)
     local packet=(F.druid and S.bytes(#F.deliverySpecs(),1) or "")..S.bytes(F.revision,4)..S.bytes(scope,1)..S.bytes(G.code(F.melee(unit,class,role)),1)..S.bytes(math.min(65535,age),2)
     for action,spec in ipairs(F.deliverySpecs()) do
         local spell=spells and spells[spec.key] or F.spell(spec,unit);local aura=F.druid and (F.druidAuras and F.druidAuras[unit] and F.druidAuras[unit][spec.key] or {}) or values[blessing(spec.name) or 0] or {}
-        local flags=0
-        for i,v in ipairs({spell.learned,spell.usable,spell.mana,spell.ready,spell.range,aura.present or {},aura.own or {},aura.other or {}}) do flags=flags+G.code(v)*4^(i-1) end
+        -- G.code already maps missing flags to unknown. Avoid eight-element
+        -- scratch arrays and placeholder tables for every spell on every unit.
+        local flags=G.code(spell.learned)+G.code(spell.usable)*4+G.code(spell.mana)*16+G.code(spell.ready)*64
+            +G.code(spell.range)*256+G.code(aura.present)*1024+G.code(aura.own)*4096+G.code(aura.other)*16384
         flags=flags+S.spellUseCode(spec.key)*65536
         packet=packet..S.bytes(spell.id,4)..S.bytes(flags,3)..S.bytes(F.druid and (aura.nativeFlags or 0) or 0,1)
     end
@@ -460,7 +466,7 @@ do
             packet=packet..S.bytes(flags,2)..S.bytes(G.code(F.melee(unit,class,role)),1)..S.bytes(scope,1)..S.bytes(age,2)..S.bytes(classID,1)..S.bytes(roleID,1)..S.bytes(#identity,1)..identity..S.bytes(#name,1)..name
             for action,spec in ipairs(F.actions) do
                 local spell=F.spell(spec,unit);local aura=values[action] or {};local code=0
-                local f=0;for i,v in ipairs({spell.range,aura.present or {},aura.own or {},aura.other or {}}) do f=f+G.code(v)*4^(i-1) end
+                local f=G.code(spell.range)+G.code(aura.present)*4+G.code(aura.own)*16+G.code(aura.other)*64
                 packet=packet..S.bytes(f,1)..S.bytes(code,1)
             end
         end
