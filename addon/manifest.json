@@ -1,9 +1,9 @@
 {
     "schemaVersion":  1,
-    "addonVersion":  "1.215.0",
+    "addonVersion":  "1.216.0",
     "interfaceVersion":  16001,
-    "contract":  "feuxton-dense-v110",
-    "sourceRevision":  "7d81577894a3128b81523a5fe3c828b4510604a2",
+    "contract":  "feuxton-dense-v111",
+    "sourceRevision":  "7da9908064b2ba9d6e0faa1fb3eb359441e42b70",
     "files":  [
                   {
                       "path":  "Activity.lua",
@@ -32,8 +32,8 @@
                   },
                   {
                       "path":  "Classes/Paladin.lua",
-                      "sha256":  "7F18E21D260D945155B73E9DD2387DAAB3BD63BABF55715F3B74B656483F2A91",
-                      "size":  82167
+                      "sha256":  "BA65E39CCAEAA75FFCC0681926DBD534131654901827C01E21B3A035CC47FB7B",
+                      "size":  81827
                   },
                   {
                       "path":  "Classes/Priest.lua",
@@ -127,8 +127,8 @@
                   },
                   {
                       "path":  "Features/GroupContext.lua",
-                      "sha256":  "3695A52FD720199A039F206D162DB710C31716DFD4909D068A8C2FD10D15753D",
-                      "size":  16230
+                      "sha256":  "F16AD484DEEDF2BFC894D636994DE3BCF36C039507AD0EA4E6A0073F287820DF",
+                      "size":  17648
                   },
                   {
                       "path":  "Features/GuildDiscovery.lua",
@@ -152,8 +152,8 @@
                   },
                   {
                       "path":  "Features/Healing.lua",
-                      "sha256":  "E2B2C56469B1E66C02843CA41A373B2A1F571CF1A03D498C0315BA6ABF940128",
-                      "size":  31409
+                      "sha256":  "9A4C19F38C94D6A407328CAD64BCC245AE4EF32F9A3B6A7947BA8DD9E0F5C097",
+                      "size":  31504
                   },
                   {
                       "path":  "Features/HunterFeeding.lua",
@@ -167,8 +167,8 @@
                   },
                   {
                       "path":  "Features/Interrupts.lua",
-                      "sha256":  "3811D3ED577CE65FDD72EE988DC704B02828865A1620C440E9D1C80F735A40A4",
-                      "size":  21187
+                      "sha256":  "6D94BBD92E1A8850C18D806885BC58B45A8F18C2D76450D7F1004D0CFCB12272",
+                      "size":  21196
                   },
                   {
                       "path":  "Features/MineralTracking.lua",
@@ -257,12 +257,12 @@
                   },
                   {
                       "path":  "Feuxton.lua",
-                      "sha256":  "191F46ED92A22BC2701141C75694B61CC644AF9BDAAA80AFF546335B5F075450",
+                      "sha256":  "CC1DF5006E11D18DD7E24993BE83C8083B43AC9829DE344ACAE3E73AE2268793",
                       "size":  6378
                   },
                   {
                       "path":  "Feuxton.toc",
-                      "sha256":  "ADB60CF194A226D93E16EA6842C5384CE5B26228CBB8A330FB9C16FC3367DEFB",
+                      "sha256":  "F8DDAAFFA9482BB8D269F6BC7DD3372939948BF944610FC47DFCC528D23F7FC9",
                       "size":  1657
                   },
                   {
@@ -282,8 +282,8 @@
                   },
                   {
                       "path":  "HunterSpells.lua",
-                      "sha256":  "FA66E24E1E754DC0B3F775B5945917163577B16C89814CBE6771BA9DFA0FC4A3",
-                      "size":  4476
+                      "sha256":  "F611238D2E12C3D621D2810B6C7763CB32E9E9B6EEDA260E6A75B26114A85068",
+                      "size":  4524
                   },
                   {
                       "path":  "LICENSE",
@@ -297,8 +297,8 @@
                   },
                   {
                       "path":  "ProbeWindow.lua",
-                      "sha256":  "FDAC47F300086C633059D515458C8CD82FE9673905762EC5CC3C494A09762EB4",
-                      "size":  51515
+                      "sha256":  "DAD22CBDD4E8D36DEFAB8BD21F1521533927B1F7E37C7B537DACDE5944AFC7AE",
+                      "size":  51635
                   },
                   {
                       "path":  "ResourceGauges.lua",
@@ -337,7 +337,7 @@
                   },
                   {
                       "path":  "WireMetadata.lua",
-                      "sha256":  "606F91DEA825212FC3E076D2171EF183F2F75069BC97A189A3BAD476683F68B8",
+                      "sha256":  "7FC1BCC697719D1232B58C48D15DAE9005E69E148AA075F5E34B2E3DFE60436D",
                       "size":  7305
                   }
               ]
