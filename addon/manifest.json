@@ -1,9 +1,9 @@
 {
     "schemaVersion":  1,
-    "addonVersion":  "1.216.0",
+    "addonVersion":  "1.216.1",
     "interfaceVersion":  16001,
     "contract":  "feuxton-dense-v111",
-    "sourceRevision":  "7da9908064b2ba9d6e0faa1fb3eb359441e42b70",
+    "sourceRevision":  "f3332e91273940417cd8d7261da169a78e95f5ed",
     "files":  [
                   {
                       "path":  "Activity.lua",
@@ -102,8 +102,8 @@
                   },
                   {
                       "path":  "Features/CastTracking.lua",
-                      "sha256":  "EEF344FD626ACA4B9DD32BABB04C74984A7D191DC303BEE7901257ECFCE7E699",
-                      "size":  22281
+                      "sha256":  "1CF4799767B5EDF066EF4601793CF500E428CD6407E8C5A66E34FE53D1215A23",
+                      "size":  22907
                   },
                   {
                       "path":  "Features/Consumables.lua",
@@ -127,8 +127,8 @@
                   },
                   {
                       "path":  "Features/GroupContext.lua",
-                      "sha256":  "F16AD484DEEDF2BFC894D636994DE3BCF36C039507AD0EA4E6A0073F287820DF",
-                      "size":  17648
+                      "sha256":  "912A4274CA5DD2595AFFCB42BA4A651ABEFAD18421F37FAA7C333147D244AACB",
+                      "size":  17863
                   },
                   {
                       "path":  "Features/GuildDiscovery.lua",
@@ -152,8 +152,8 @@
                   },
                   {
                       "path":  "Features/Healing.lua",
-                      "sha256":  "9A4C19F38C94D6A407328CAD64BCC245AE4EF32F9A3B6A7947BA8DD9E0F5C097",
-                      "size":  31504
+                      "sha256":  "F764F3468A89D64B4C2E95990C93B7CCD437C9E40524AA2762F9D774112511CB",
+                      "size":  31653
                   },
                   {
                       "path":  "Features/HunterFeeding.lua",
@@ -257,12 +257,12 @@
                   },
                   {
                       "path":  "Feuxton.lua",
-                      "sha256":  "CC1DF5006E11D18DD7E24993BE83C8083B43AC9829DE344ACAE3E73AE2268793",
+                      "sha256":  "AE9AFE0F6CE728CE0976AFA3591F6C8E6C5BEB5CB22B1EC7581E082B7B52F693",
                       "size":  6378
                   },
                   {
                       "path":  "Feuxton.toc",
-                      "sha256":  "F8DDAAFFA9482BB8D269F6BC7DD3372939948BF944610FC47DFCC528D23F7FC9",
+                      "sha256":  "7F82F005A26761BFB079D3FF0D6E7D1C89C72AE4E19B9A2C12865441DEE0F187",
                       "size":  1657
                   },
                   {
