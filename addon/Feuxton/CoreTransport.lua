@@ -8,6 +8,7 @@ local emptyBinding = string.rep("\0",8)
 -- Match the exact full-immunity aura, including rank, after the localized
 -- name lookup. A school immunity or failed spell is not target immunity.
 local immunityAuras={
+    {spell=1247237,filter="HELPFUL",ids={[1247237]=true}}, -- Profane Protection, not Purify
     {spell=642,filter="HELPFUL",ids={[642]=true,[1020]=true}},
     {spell=11958,filter="HELPFUL",ids={[11958]=true}},
     {spell=710,filter="HARMFUL",ids={[710]=true,[18647]=true,[457569]=true}},
@@ -20,7 +21,8 @@ local function targetImmune()
         local name=effect.name or S.readableCall(S.spellAPI.GetSpellName,effect.spell)
         if type(name)=="string" and name~="" then
             effect.name=name
-            local id=S.safeField(S.readableCall(api,"target",name,effect.filter),"spellId")
+            local aura=S.readableCall(api,"target",name,effect.filter)
+            local id=S.safeField(aura,"spellId") or S.safeField(aura,"spellID")
             if id and effect.ids[id] then return true end
         end
     end
@@ -167,8 +169,9 @@ function S.renderFastSetup()
     end
     end
     local aspectFlags=classID==1 and (S.spellUseCode("hunter.aspectHawk")+S.spellUseCode("hunter.aspectCheetah")*4+S.spellUseCode("hunter.aspectMonkey")*16) or 0
-    if ns.classes[class] and S.readableCall(GetBindingAction,"TAB",true)=="TARGETNEARESTENEMY" then
-        aspectFlags=aspectFlags+64+(targetImmune() and 128 or 0)
+    if ns.classes[class] then
+        if S.readableCall(GetBindingAction,"TAB",true)=="TARGETNEARESTENEMY" then aspectFlags=aspectFlags+64 end
+        if targetImmune() then aspectFlags=aspectFlags+128 end
     end
     packet=packet..S.bytes(aspectFlags,1)
     if classID==1 then

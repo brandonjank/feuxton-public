@@ -74,6 +74,19 @@ function feature.player(field)
     if playerUpdate then return playerUpdate[field] end
     return playerReaders[field]()
 end
+-- Spell-cost bars share a public maximum only inside one synchronous
+-- update. Restricted values travel directly to the requesting widget.
+function feature.playerPowerMaximum(powerType)
+    local current=playerUpdate
+    if current and current.maximumType==powerType and current.maximumAPI==UnitPowerMax then
+        return current.maximum
+    end
+    local maximum=UnitPowerMax("player",powerType)
+    if current and not ns.state.isSecret(maximum) and type(maximum)=="number" and maximum>0 and maximum<math.huge then
+        current.maximumType,current.maximumAPI,current.maximum=powerType,UnitPowerMax,maximum
+    end
+    return maximum
+end
 function feature.playerInstance()
     if playerUpdate then return playerUpdate.inside,playerUpdate.instance end
     return feature.readPair(IsInInstance)
@@ -187,7 +200,7 @@ function feature.initialize()
         local back=bar:CreateTexture(nil,"BACKGROUND");back:SetAllPoints();back:SetColorTexture(0.18,0.18,0.18,1)
         displays[index]={unit=unit,bar=bar}
         displays[index].healRanges={}
-        for action=1,3 do local dot=bar:CreateTexture(nil,"OVERLAY");dot:SetSize(4,4);dot:SetPoint("TOPLEFT",bar,"TOPLEFT",108+(action-1)*6,0);ns.features.RangeTracking.initialize(dot,1,.65,0,1);displays[index].healRanges[action]=dot end
+        for action=1,3 do local dot=bar:CreateTexture(nil,"OVERLAY");dot:SetSize(4,4);dot:SetPoint("TOPLEFT",bar,"TOPLEFT",108+(action-1)*6,0);ns.features.RangeTracking.initialize(dot,1,.65,0,1);dot:Hide();displays[index].healRanges[action]=dot end
     end
     local tick,total=0,0
     panel:SetScript("OnUpdate",function(self,elapsed)
@@ -231,11 +244,18 @@ function feature.initialize()
                 -- go to its packet, while raw restricted range goes only to
                 -- that row's native indicator. No global sample map is needed.
                 local spells=friendly and {} or nil
+                -- Only Shaman uses the three shared range pixels. Druid
+                -- owns six separate pixels and must not expose a second row.
+                local showRanges=friendly and friendly.shaman==true or false
+                if display.showRanges~=showRanges then
+                    for _,dot in ipairs(display.healRanges) do if showRanges then dot:Show() else dot:Hide() end end
+                    display.showRanges=showRanges
+                end
                 if friendly then for action,spec in ipairs(friendly.deliverySpecs()) do
                     local spell,rangeOK,rangeRaw=friendly.spell(spec,unit);spells[spec.key]=spell
                     if friendly.shaman or friendly.druid then
                         local druid=ns.classes.DRUID
-                        local dot=friendly.druid and druid.recipientDots and druid.recipientDots[index].range[action] or display.healRanges[action];dot:Show()
+                        local dot=friendly.druid and druid.recipientDots and druid.recipientDots[index].range[action] or display.healRanges[action]
                         local painted,result=pcall(ns.features.RangeTracking.paintBoolean,dot,rangeRaw,{0,1,0,1},{1,0,0,1})
                         if not rangeOK or not painted or result~=true or spell.id==0 then ns.features.RangeTracking.paintColor(dot,1,.65,0,1) end
                     end
@@ -247,7 +267,6 @@ function feature.initialize()
                     if not range then range=ns.features.RangeTracking.readRange(api.IsSpellInRange or IsSpellInRange,api.IsSpellInRange and spell.id or spell.name,unit) end
                     ranges=ranges+feature.code(range)*4^(i-1)
                 end
-                if not friendly or not (friendly.shaman or friendly.druid) then for _,dot in ipairs(display.healRanges) do dot:Hide() end end
                 local packet=(friendly and (friendly.druid and ns.wire.schemas.druidRoster or friendly.shaman and ns.wire.schemas.shamanRoster or ns.wire.schemas.roster) or ns.wire.schemas.rosterDefault)..S.bytes(S.setupSession,4)..S.bytes(tick,4)..S.bytes(index,1)..S.bytes(raid,1)..S.bytes(count,1)..S.bytes(flags,3)..S.bytes(roleID,1)..S.bytes(classID,1)..S.bytes(#guid,1)..guid..S.bytes(#name,1)..name..S.bytes(ranges,1)..S.bytes(rendered and 2 or 0,1)
                 if friendly then packet=packet..friendly.memberBytes(index,unit,guid,class,role,now,spells) end
                 packet=packet..S.bytes(S.adler32(packet),4);assert(#packet<=(friendly and friendly.druid and 256 or 198))

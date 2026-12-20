@@ -374,6 +374,17 @@ function S.denseStatePacket(now,tick)
             end
         end
     end
+    if supportPacketReady and count<limit and controlEffects.raidPoisonPacket and wire.sourceSchema(classID,source.raidPoison) then
+        local budget=2304-liveBytes-courtesyBudget-setupBudget
+        local ok,page=pcall(controlEffects.raidPoisonPacket,tick,budget)
+        if ok and page then
+            local chunk=sourceChunk(source.raidPoison,0,packedSource(source.raidPoison,page,classID))
+            if #chunk<=budget then
+                chunks[#chunks+1]=chunk;count=count+1;liveBytes=liveBytes+#chunk
+                optionalSlotLimit=limit
+            end
+        end
+    end
     local hunter=ns.classes.HUNTER
     local stanceRead,petStance,observedMode,passiveHold,nativeStance
     if hunter and wire.sourceSchema(classID,source.hunterPetAttack) then

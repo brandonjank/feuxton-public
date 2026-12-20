@@ -131,7 +131,10 @@ local function cooldownColor(tile,rendered)
         tile.feuxtonCooldownColor=rendered
     end
 end
-function S.renderCooldown(tile,skipObservation)
+local function applyTiming(tile,data)
+    tile.cooldown:SetCooldown(data.startTime,data.duration)
+end
+function S.renderCooldown(tile,skipObservation,cooldownSample)
     -- The shared diagnostic registry observes only public identity; duration
     -- objects continue through this renderer without being retained or decoded.
     if skipObservation~=true and ns.observeNativeCooldown then pcall(ns.observeNativeCooldown,tile) end
@@ -171,11 +174,10 @@ function S.renderCooldown(tile,skipObservation)
     -- Some builds offer only numeric timing. Pass it directly to the widget;
     -- do not inspect, compare, or do arithmetic with secret timing fields.
     if type(S.spellAPI.GetSpellCooldown) == "function" then
-        local ok, data = pcall(S.spellAPI.GetSpellCooldown, tile.spellID)
+        local ok,data=true,cooldownSample
+        if data==nil then ok,data=pcall(S.spellAPI.GetSpellCooldown,tile.spellID) end
         if ok and not S.isSecret(data) and type(data) == "table" then
-            local rendered, err = pcall(function()
-                tile.cooldown:SetCooldown(data.startTime, data.duration)
-            end)
+            local rendered, err = pcall(applyTiming,tile,data)
             if rendered then
                 cooldownColor(tile,true)
                 tile.renderStatus = "numeric timing passed to native widget (includes GCD)"

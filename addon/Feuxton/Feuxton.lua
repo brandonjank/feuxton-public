@@ -1,8 +1,18 @@
 -- Shared addon namespace. Keep this file first in the TOC.
 local addonName, ns = ...
 ns.addonName = addonName
-ns.version = "1.216.1"
+ns.version = "1.220.0"
 ns.state = {bridgeLabels={}}
+
+-- The shared spell atlas has room for three 24px rows before the gauges.
+-- Each class owns its marker and the unused space after its last spell.
+function ns.spellPanelLayout(key,marker,requiredSignals)
+    return {key=key,marker=marker,requiredSignals=requiredSignals,narrowSpellPanel=true,
+        width=500,gridPitch=1,gauges=98,units=98,unitHeight=20,activity=14,
+        headerActivity=true,resources=98,setup=112,grid=112,roster=112,
+        rosterX=280,rosterPitch=108,nativeVitalsTop=150,nativeVitalsHeight=110,
+        nativeSignalsTop=260,coreStamp=108,targetStamp=122}
+end
 function ns.state.bridgeLabel(label) ns.state.bridgeLabels[#ns.state.bridgeLabels+1]=label end
 function ns.state.spellRankMatches(spec,id)
     if not spec or not spec.rankIDs then return true end

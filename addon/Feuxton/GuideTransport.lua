@@ -255,7 +255,7 @@ do
             point(settingsButton,S.hud,320,0)
         elseif profile.narrowHunter then
             point(settingsButton,S.hud,420,0)
-        elseif profile.narrowWarlock or profile.narrowWarrior then
+        elseif profile.narrowSpellPanel then
             point(settingsButton,S.hud,68,3)
         else
             point(settingsButton,S.hud,576,0)
@@ -297,7 +297,12 @@ do
             point(S.paladinNativePanel,S.hud,0,profile.native)
             ns.classes.PALADIN.configureNativeBands(profile)
         elseif class=="SHAMAN" then
-            point(S.shamanNativePanel,S.hud,0,26);point(ns.features.Totems.panel,S.hud,552,54)
+            point(S.shamanNativePanel,S.hud,0,26);point(ns.features.Totems.panel,S.hud,390,78)
+            -- The compact roster has no side gutter. Keep each member's
+            -- three healing ranges in a dedicated cell after the last tile.
+            for i,display in ipairs(S.groupDisplays) do
+                for j,dot in ipairs(display.healRanges) do point(dot,S.hud,200+(i-1)*24+(j-1)*6,80) end
+            end
         elseif class=="WARLOCK" then point(S.warlockNativePanel,S.hud,0,26)
         elseif class=="WARRIOR" then point(S.warriorNativePanel,S.hud,0,26)
         elseif class=="DRUID" then point(S.druidNativePanel,S.hud,0,26) end

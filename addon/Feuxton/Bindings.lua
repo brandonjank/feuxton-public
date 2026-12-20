@@ -327,8 +327,8 @@ local function availableManagedKey(candidate)
     -- In LBRS, both pinned Consecration ranks timed out on Shift+F19/F20.
     -- Exact player rank matches still win when choosing the delivery.
     -- A spec swap can leave only high function keys in the primary bank.
-    -- Swift is a targeted spell on Forever and has the same delivery issue.
-    if candidate.hunterPet or candidate.abilityKey=="paladin.swiftJudgement"
+    -- Swift and Hammer of Wrath have both timed out on those shortcuts.
+    if candidate.hunterPet or candidate.abilityKey=="paladin.swiftJudgement" or candidate.abilityKey=="paladin.hammerWrath"
         or (candidate.abilityKey=="paladin.consecration" and candidate.pinnedSpellID==candidate.id) then
         return freeManagedKey(M.extendedKeys) or freeManagedKey(M.keys)
     end
@@ -353,7 +353,7 @@ local function allocationOrder(candidates)
     for _,candidate in ipairs(candidates) do
         local key=candidate.abilityKey
         local priority=fallbackKeys(candidate) or candidate.petAbility or isSelfSeal(candidate) or isSelfBulwark(candidate) or candidate.support
-            or key=="racial.forsaken" or key=="paladin.holyWrath" or key=="paladin.holyShock" or key=="paladin.swiftJudgement"
+            or key=="racial.forsaken" or key=="paladin.holyWrath" or key=="paladin.holyShock" or key=="paladin.swiftJudgement" or key=="paladin.hammerWrath"
         local queue=candidate.hunterPet and optionalPet or priority and ordered or ordinary
         queue[#queue+1]=candidate
     end

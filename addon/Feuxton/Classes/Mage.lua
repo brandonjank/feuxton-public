@@ -1,6 +1,6 @@
 -- Mage catalog, current MGS1 packet and native widgets. Rotation/input remain app-owned.
 local _,ns=...
-local H={coreSlotCount=2,denseBridgeLayout={key="mage-slim-v1",gridPitch=1,requiredSignals=true,gauges=102,units=102,unitHeight=20,activity=14,headerActivity=true,resources=102,setup=122,grid=122,roster=122,coreStamp=108,targetStamp=122,marker={70/255,191/255,1}}}
+local H={coreSlotCount=2,denseBridgeLayout=ns.spellPanelLayout("mage-500-v1",{64/255,239/255,88/255},true)}
 ns.classes.MAGE=H
 H.specs=ns.spellCatalog.MAGE.specs
 local function obs(value) if type(value)=="boolean" then return {status="observed",value=value} end;return {} end
@@ -74,9 +74,9 @@ function H.extraCandidates()
 end
 function H.initializePreview()
  local S=ns.state;local G=ns.features.GroupContext;if G.text(G.read(UnitClass,2,"player"),16)~="MAGE" then return end
- local B=ns.features.SpellBridge;local bridge=B.create(S.hud,H.specs,true);H.bridge=bridge;S.mageNativePanel=bridge.panel
- local combatDot=bridge.panel:CreateTexture(nil,"OVERLAY");combatDot:SetSize(6,6);combatDot:SetPoint("TOPLEFT",bridge.panel,"TOPLEFT",120,-52)
- local wandDot=bridge.panel:CreateTexture(nil,"OVERLAY");wandDot:SetSize(6,6);wandDot:SetPoint("TOPLEFT",bridge.panel,"TOPLEFT",132,-52)
+ local B=ns.features.SpellBridge;local bridge=B.create(S.hud,H.specs,true,B.compactGeometry);H.bridge=bridge;S.mageNativePanel=bridge.panel
+ local combatDot=bridge.panel:CreateTexture(nil,"OVERLAY");combatDot:SetSize(6,6);combatDot:SetPoint("TOPLEFT",bridge.panel,"TOPLEFT",406,-52)
+ local wandDot=bridge.panel:CreateTexture(nil,"OVERLAY");wandDot:SetSize(6,6);wandDot:SetPoint("TOPLEFT",bridge.panel,"TOPLEFT",418,-52)
  local tick,elapsed=0,0
  local function render()
   if not S.executionBytes then return end

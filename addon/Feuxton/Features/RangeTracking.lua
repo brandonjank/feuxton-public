@@ -70,6 +70,24 @@ local function color(dot,value,yes,no)
     dot:SetVertexColor(unpack(value and yes or no));return true
 end
 R.paintBoolean=color
+
+-- These flags describe whether the current render succeeded, never its
+-- restricted value. Only the dedicated flag pixels may skip repeated writes.
+function R.spellFlags(signals,rangeOK,usableOK,direct,amber)
+    local code=rangeOK and (direct and 2 or 1) or (amber and 3 or 0)
+    if signals.rangeFlag~=code then
+        signals.rangeFlag=nil
+        if code==2 then signals[2]:SetVertexColor(0,1,1,1)
+        elseif code==3 then signals[2]:SetVertexColor(1,.65,0,1)
+        else R.paintFlag(signals[2],rangeOK) end
+        signals.rangeFlag=code
+    end
+    if signals.usableFlag~=usableOK then
+        signals.usableFlag=nil
+        R.paintFlag(signals[4],usableOK)
+        signals.usableFlag=usableOK
+    end
+end
 -- Movement may also be restricted in combat. Paint the native boolean without
 -- testing its value in Lua; the desktop observes the rendered flag.
 function R.movement(dot)
@@ -415,6 +433,10 @@ do
     local tokens,order={}, {41,42}
     for i=1,40 do tokens[i]="nameplate"..i;order[#order+1]=i end
     tokens[41]="target";tokens[42]="mouseover"
+    -- Only the immediate HUD consumer opts in to read-only constant rows.
+    -- Run sample() for every slot and never reuse a prior observation.
+    local absentRows={}
+    for i,token in ipairs(tokens) do absentRows[i]={unit=token,status=1,reason=1,alias=0} end
     local cachedProbe
     local function public(fn,...)
         if type(fn)~="function" then return nil end
@@ -493,7 +515,7 @@ do
         if not ok or ns.state.isSecret(inRange) or type(inRange)~="boolean" then return 0,10,0,false end
         return inRange and 2 or 1,inRange and 0 or 11,0,false
     end
-    function C.capture(includeRecords)
+    function C.capture(includeRecords,sharedAbsent)
         local selected=probe();local result={probeID=selected.id,rangeYards=selected.range,minRangeYards=selected.minRangeYards,maxRangeYards=selected.maxRangeYards,
             confirmed=0,unknown=0,excluded=0,sampled=42,duplicate=0,identityUnknown=0}
         local seen,playerGUID={},identity("player")
@@ -508,7 +530,10 @@ do
             elseif state==1 then result.excluded=result.excluded+1
             else result.duplicate=result.duplicate+1 end
             if identityUnknown then result.identityUnknown=result.identityUnknown+1 end
-            if result.records then result.records[index]={unit=tokens[index],status=state,reason=reason,alias=alias} end
+            if result.records then
+                result.records[index]=sharedAbsent==true and state==1 and reason==1 and alias==0 and absentRows[index]
+                    or {unit=tokens[index],status=state,reason=reason,alias=alias}
+            end
         end
         return result
     end

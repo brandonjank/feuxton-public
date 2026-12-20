@@ -349,7 +349,16 @@ function F.spell(spec,unit)
         if cached.id>0 then result.range,rangeOK,rangeRaw=R.observeRange(rangeSource or IsSpellInRange,rangeSource and cached.id or spec.name,unit) else result.range={} end
         return result,rangeOK,rangeRaw,nil,nil,nil,rangeSource
     end
-    local ok,info=pcall(api.GetSpellInfo or function() end,spec.name);local id=ok and numeric(G.field(info,"spellID")) or nil
+    -- The Paladin producer just resolved these healing ranks by name. Do
+    -- not share a binding override, an uncertain rank or any per-unit data.
+    local preview=F.spellUpdateActive and spec.healing and not spec.pinnedSpellID and F.spellStatus[spec.name]
+    local id,knownRank
+    if preview and preview.infoAPI==api.GetSpellInfo and preview.knownAPI==(book.IsSpellKnown or IsSpellKnown) then
+        id=preview.id;knownRank=G.scalar(true)
+    else
+        local ok,info=pcall(api.GetSpellInfo or function() end,spec.name)
+        id=ok and numeric(G.field(info,"spellID")) or nil
+    end
     if spec.pinnedSpellID then
         local learned=G.read(book.IsSpellKnown or IsSpellKnown,1,spec.pinnedSpellID)
         local pinnedInfo=S.readableCall(api.GetSpellInfo,spec.pinnedSpellID)
@@ -361,7 +370,7 @@ function F.spell(spec,unit)
         end
     end
     local queriedID=id
-    local knownRank=id and G.read(book.IsSpellKnown or IsSpellKnown,1,id)
+    knownRank=knownRank or id and G.read(book.IsSpellKnown or IsSpellKnown,1,id)
     if not knownRank or knownRank.value~=true then
         local candidate,ambiguous
         for _,known in ipairs(S.setupKnownSpells or {}) do

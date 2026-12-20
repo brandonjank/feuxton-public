@@ -5,7 +5,7 @@ local T={slots={}}
 ns.features.Totems=T
 function T.initialize(parent)
     if T.panel then return end
-    local panel=CreateFrame("Frame",nil,parent);panel:SetSize(108,20);panel:SetPoint("TOPLEFT",552,-54);T.panel=panel
+    local panel=CreateFrame("Frame",nil,parent);panel:SetSize(108,20);panel:SetPoint("TOPLEFT",390,-78);T.panel=panel
     T.combat=panel:CreateTexture(nil,"OVERLAY");T.combat:SetSize(4,4);T.combat:SetPoint("TOPLEFT",98,-4)
     for slot=1,4 do
         local active=panel:CreateTexture(nil,"OVERLAY");active:SetSize(4,4);active:SetPoint("TOPLEFT",(slot-1)*24,-4)

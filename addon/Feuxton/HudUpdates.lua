@@ -2,12 +2,15 @@
 local _, ns = ...
 local S = ns.state
 
+local function transferColor(dot,source,method)
+    dot:SetVertexColor(source[method](source))
+end
 function S.mirrorColor(dot, source, method,whiteBase)
     if not whiteBase then dot:SetColorTexture(1, 1, 1, 1) end
     if not source or type(source[method]) ~= "function" then return false end
     -- Forward the native color straight to another native renderer. Do not
     -- inspect, branch on, stringify or serialize any of its channels.
-    return pcall(function() dot:SetVertexColor(source[method](source)) end)
+    return pcall(transferColor,dot,source,method)
 end
 S.signalElapsed = 0
 S.signalUpdater = CreateFrame("Frame", nil, S.hud)
@@ -35,8 +38,7 @@ S.signalUpdater:SetScript("OnUpdate", function(self, elapsed)
             end
         end
         local R=ns.features.RangeTracking
-        R.paintFlag(tile.visualSignals[2], rangeOK)
-        R.paintFlag(tile.visualSignals[4], usableOK)
+        R.spellFlags(tile.visualSignals,rangeOK,usableOK,false,false)
         if not rangeOK then R.paintColor(tile.visualSignals[1],1,.65,0,1); tile.binding:SetVertexColor(1,1,1,1) end
         if not usableOK then R.paintColor(tile.visualSignals[3],1,.65,0,1) end
     end

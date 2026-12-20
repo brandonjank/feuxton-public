@@ -429,7 +429,7 @@ do
         state.usedSlots=used
         local sampler=ns.features and ns.features.RangeCensus;local census={}
         if sampler and type(sampler.capture)=="function" then
-            local ok,value=pcall(sampler.capture,true)
+            local ok,value=pcall(sampler.capture,true,true)
             assert(ok and not S.isSecret(value) and type(value)=="table","Native health census unavailable");census=value
         end
         local records={}
@@ -590,11 +590,23 @@ do
     end
     -- Declare in the ordered public spec loop, before any native button is
     -- allocated. Aura arrival order can therefore never renumber a page.
-    function ns.declareNativeSignalAura(owner,key,unit,revision,filter,proof)
+    function ns.declareNativeSignalAura(owner,key,unit,revision,filter,proof,retiredKey)
         if query(InCombatLockdown)~=false or type(key)~="string" or #key<1 or #key>80 or key:find("[^A-Za-z0-9_.%-]") or not signalUnits[unit] then return nil end
         local family=key:match("^([a-z]+)%.");local class=ns.features.GroupContext.text(ns.features.GroupContext.read(UnitClass,2,"player"),16)
         if not family or family:upper()~=class then return nil end
         local state=signalState();local lookup=unit..":"..key;local entry=state.byKey[lookup]
+        -- Two mutually exclusive filters can share one fixed slot. Do not
+        -- recycle a live button, another producer's slot or an old wrapper.
+        if not entry and retiredKey then
+            local oldLookup=unit..":"..retiredKey
+            local old=state.byKey[oldLookup]
+            if old and old.owner==owner and old.active==false then
+                entry={index=old.index,key=key,unit=unit}
+                state.entries[entry.index]=entry
+                state.byKey[oldLookup]=nil
+                state.byKey[lookup]=entry
+            end
+        end
         if not entry then
             if #state.entries>=64 then state.registryFull=true;return nil end
             entry={index=#state.entries+1,key=key,unit=unit};state.entries[entry.index]=entry;state.byKey[lookup]=entry
@@ -741,8 +753,17 @@ do
         state.cooldownPage=state.retCooldowns and #state.retCooldowns>0 and 0 or ((state.cooldownPage or -1)+1)%cdPages
         local cdPage=state.cooldownPage
         local pageKind=3
-        if query(InCombatLockdown)==false then
-            state.page=number(state.retAuraPage,pages-1) or (state.page+1)%pages
+        local pinned=number(state.retAuraPage,pages-1)
+        local unlocked=query(InCombatLockdown)==false
+        -- Paladin pages stay on one set of native buttons. Rewriting their
+        -- alpha every update can lose the entire page at combat entry.
+        -- Only reuse the layout, never a value. Replacing a wrapper, retiring
+        -- a producer or clearing the strip invalidates the certificate.
+        if pinned and state.auraVisibilityCertified and state.auraVisiblePage==pinned
+                and state.auraVisibleRevision==state.revision then
+            if unlocked then pageKind=2 end
+        elseif unlocked then
+            state.page=pinned or (state.page+1)%pages
             local configured=hideSignalWrappers(state,false)
             if configured then
                 for index=state.page*5+1,math.min(state.page*5+5,#state.entries) do
@@ -752,10 +773,12 @@ do
             end
             state.auraVisibilityCertified=configured
             state.auraVisiblePage=configured and state.page or nil
+            state.auraVisibleRevision=configured and state.revision or nil
             if configured then pageKind=2;state.lastAuraError=nil
             else recordNativeError(state,"Native aura page visibility unavailable",false) end
         end
-        local auraPage=state.auraVisibilityCertified and number(state.auraVisiblePage,pages-1) or nil
+        local auraPage=state.auraVisibilityCertified and state.auraVisibleRevision==state.revision and state.auraVisiblePage or nil
+        if pinned and auraPage~=pinned then auraPage=nil end
         local records={}
         for _,text in ipairs(state.cooldownTexts) do clearText(text) end
         for index=(auraPage or 0)*5+1,math.min((auraPage or 0)*5+5,#state.entries) do

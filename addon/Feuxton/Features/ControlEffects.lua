@@ -3,6 +3,7 @@
 local _,ns=...
 local X={cache={}}
 ns.features.ControlEffects=X
+local checkControlUntil
 -- Freedom has its own recipient receipt but shares the Paladin's GCD.
 -- Both public cooldown reads and the native dial must include it.
 X.freedom={key="paladin.freedom",name="Blessing of Freedom",support=true,offGlobalCooldown=false}
@@ -449,20 +450,24 @@ function X.targetMelee(id,reach,class)
  local ok,painted=pcall(ns.features.RangeTracking.paintBoolean,X.meleeDot,range,inRangeColor,outOfRangeColor)
  if not ok or painted~=true then ns.features.RangeTracking.paintColor(X.meleeDot,1,.65,0,1) end
 end
-function X.effects(unit)
+function X.effects(unit,dispelOnly)
  local S=ns.state;local G=ns.features.GroupContext;local result={debuffs={}};local complete=false;local idsComplete=true
  if value(UnitExists,unit)~=true then return result end
  local seenIDs={}
  local api=type(C_LossOfControl)=="table" and C_LossOfControl or {}
  local count
- if unit=="player" then count=value(api.GetActiveLossOfControlDataCount) else count=value(api.GetActiveLossOfControlDataCountByUnit,unit) end
+ if not dispelOnly then
+  if unit=="player" then count=value(api.GetActiveLossOfControlDataCount) else count=value(api.GetActiveLossOfControlDataCountByUnit,unit) end
+ end
  if type(count)=="number" and count>=0 and count<=64 and count==math.floor(count) then
   complete=true
   for i=1,count do
    local event
    if unit=="player" then event=value(api.GetActiveLossOfControlData,i) else event=value(api.GetActiveLossOfControlDataByUnit,unit,i) end
    local kind=S.safeField(event,"locType")
-   local auraKind,excluded=controlKind(S.safeField(event,"spellID") or S.safeField(event,"spellId"))
+   local id=S.safeField(event,"spellID") or S.safeField(event,"spellId")
+   if unit=="player" and id==1245154 then result.thunderRoar=true end
+   local auraKind,excluded=controlKind(id)
    if type(kind)~="string" then complete=false end
    if auraKind then applyControl(result,auraKind)
    elseif excluded then -- known different mechanic; do not infer from a generic LoC type
@@ -480,6 +485,7 @@ function X.effects(unit)
   if aura==nil then scanned=true;break end
   local name=S.safeField(aura,"name");local dispel=S.safeField(aura,"dispelName")
   local id=S.safeField(aura,"spellId") or S.safeField(aura,"spellID")
+  if unit=="player" and id==1245154 then result.thunderRoar=true end
   local kind=debuffTypes[dispel]
   if kind then
    if type(id)~="number" or id<=0 or id>2147483647 or id~=math.floor(id) then idsComplete=false
@@ -577,7 +583,7 @@ X.nativeControl={
  hoverMovement={x=328,unit="mouseover",ids=movementIDs},
 }
 local function narrowNativeSupport(S)
- return S.currentBridgeProfile and (S.currentBridgeProfile.narrowWarlock or S.currentBridgeProfile.narrowWarrior)
+ return S.currentBridgeProfile and S.currentBridgeProfile.narrowSpellPanel
 end
 local function paladinNativeSupport(S)
  return S.currentBridgeProfile and S.currentBridgeProfile.narrowPaladin
@@ -691,16 +697,16 @@ end
 -- Divine Intervention received from a different Paladin is the helpful
 -- aura 19753, distinct from the caster spell 19752. Its stop-only signal
 -- has an independent negative control so it also works without dispels.
-local function prepareSelfIntervention(S)
+local function prepareGuardedAura(S,field,key,filter,id,x,row,unit)
  if value(InCombatLockdown)~=false then return end
  local group={}
- X.selfIntervention=group
- local parent,y=controlParent(S,18)
- local aura={unit="player",filterString="HELPFUL",r=1,g=1,b=1}
- createControlSlot(S,"selfDivineIntervention",aura,parent,144,y,{includeSpellIDs={[19753]=true}},group)
+ X[field]=group
+ local parent,y=controlParent(S,row or 18)
+ local aura={unit=unit or "player",filterString=filter,r=1,g=1,b=1}
+ createControlSlot(S,key,aura,parent,x,y,{includeSpellIDs={[id]=true}},group)
  if not aura.ready then return end
- local guard={unit="player",filterString="HELPFUL",r=1,g=0,b=0}
- local marker=createControlSlot(S,"selfInterventionGuard",guard,parent,148,y,
+ local guard={unit=aura.unit,filterString=filter,r=1,g=0,b=0}
+ local marker=createControlSlot(S,field.."Guard",guard,parent,x+4,y,
   {includeSpellIDs={[2147483647]=true}},group)
  if not guard.ready or not aura.ready then return end
  marker:SetColorTexture(1,0,1,1)
@@ -733,7 +739,14 @@ function X.native(class,race)
  prepareNativeControl("selfMovement")
  if class=="PALADIN" then
   prepareNativeControl("hoverMovement")
-  if paladin and not X.selfIntervention then prepareSelfIntervention(S) end
+  if paladin and not X.selfIntervention then prepareGuardedAura(S,"selfIntervention","selfDivineIntervention","HELPFUL",19753,144) end
+  -- 1295490 is the player's debuff. The source aura and cast event cannot
+  -- tell us when the player steps out of the effect.
+  if paladin and not X.selfPutrescent then prepareGuardedAura(S,"selfPutrescent","selfPutrescentAura","HARMFUL",1295490,168) end
+  -- Header row 22, between the two poison banks. A boss cast does not
+  -- establish that the player was stunned, or that a totem is protected.
+  if paladin and not X.selfThunderRoar then prepareGuardedAura(S,"selfThunderRoar","playerThunderRoar","HARMFUL",1245154,156,22) end
+  if paladin and not X.targetProfane then prepareGuardedAura(S,"targetProfane","targetProfaneProtection","HELPFUL",1247237,164,22,"target") end
   if paladin and not X.selfDispels then prepareSelfDispels(S) end
   if not X.cleanseTile then X.cleanseTile=makeCleanseTile(S,paladin and 110 or narrow and 24 or 332,dialY,3) end
  end
@@ -831,6 +844,133 @@ function X.mouseoverDispelPacket(tick,groupedHover)
  for _,aura in ipairs(debuffs)do packet=packet..S.bytes(aura.id,4)..S.bytes(aura.types,1) end
  return packet..S.bytes(S.adler32(packet),4)
 end
+-- Fixed raid-unit filters. Never move a protected slot or rewrite a spell
+-- button in combat. The selected enemy and the player's mouseover are unused.
+local raidSpells={
+ PALADIN={{key="paladin.purify",name="Purify",pinnedSpellID=1152},cleanseSpec},
+ DRUID={{key="druid.raidPoison",name="Cure Poison",pinnedSpellID=8946},
+        {key="druid.raidPoison",name="Abolish Poison",pinnedSpellID=2893}},
+ SHAMAN={{key="shaman.raidPoison",name="Cure Poison",pinnedSpellID=526}},
+}
+local raid={banks={},ranges={},cursor=1}
+local function preparePoison(S,class,now,count,party)
+ if not now or raid.refresh and now<raid.refresh or value(InCombatLockdown)~=false then return end
+ raid.refresh=now+1
+ local T=ns.features.RecipientTargeting
+ if not T or not T.preparePoison then return end
+ local spec
+ if count>0 and S.bindingsValid then
+  for _,candidate in ipairs(raidSpells[class]) do
+   if S.spellUseCode(candidate.key)~=1 and value(S.bookAPI.IsSpellKnown or IsSpellKnown,candidate.pinnedSpellID)==true
+    and S.safeField(value(S.spellAPI.GetSpellInfo,candidate.pinnedSpellID),"name")==candidate.name then spec=candidate;break end
+  end
+ end
+ T.preparePoison(spec and count or 0,spec and spec.pinnedSpellID,party)
+ raid.spec=spec
+ if raid.party~=party or not spec then
+  if raid.parent then raid.parent:Hide() end
+  raid.party=party;raid.cursor=1
+ end
+ if not spec then return end
+ local root=controlParent(S,18)
+ -- Party and raid buttons keep immutable units. Only the prepared bank
+ -- can draw in these cells, including when party units exist in a raid.
+ local bank=raid.banks[party]
+ if not bank then
+  local layer=CreateFrame("Frame",nil,root);layer:SetAllPoints(root);layer:EnableMouse(false)
+  bank={parent=layer,slots={}};raid.banks[party]=bank
+ end
+ raid.slots=bank.slots;raid.parent=bank.parent;raid.parent:Show()
+ local parent=bank.parent
+ for i=#raid.slots+1,count do
+  local group={}
+  raid.slots[i]=group
+  local x=i<=34 and 176+((i-1)%17)*8 or 108+(i-35)*8
+  local y=i<=17 and 18 or 22
+  local aura={unit=T.poisonUnit(i,party),r=0,g=1,b=0}
+  local guard={unit=aura.unit,r=1,g=0,b=0}
+  createControlSlot(S,"raidPoison"..i,aura,parent,x,y,{includeDispelTypes={Poison=true}},group)
+  local marker=createControlSlot(S,"raidGuard"..i,guard,parent,x+4,y,{includeDispelTypes={FeuxtonNoDispel=true}},group)
+  if guard.ready and aura.ready then marker:SetColorTexture(1,0,1,1);group.marker=marker end
+ end
+ for i=#raid.ranges+1,8 do
+  local dot=root:CreateTexture(nil,"OVERLAY");dot:SetSize(4,4);dot:SetPoint("TOPLEFT",120+(i-1)*4,-14)
+  ns.features.RangeTracking.initialize(dot,1,.65,0,1);raid.ranges[i]=dot
+ end
+end
+local function groupSize()
+ local isRaid=value(IsInRaid)
+ if type(isRaid)~="boolean" then return 0 end
+ local count=value(GetNumGroupMembers)
+ if type(count)~="number" or count<2 or count>(isRaid and 40 or 5) or math.floor(count)~=count then return 0 end
+ return count,not isRaid
+end
+local function prepareRaidSpell(S,G,F,class,combat,now,tick)
+ raid.tick=nil
+ if not raidSpells[class] or not narrowNativeSupport(S) and not paladinNativeSupport(S) then return end
+ if combat==false then
+  if raid.spec or value(IsInGroup)==true or value(IsInRaid)==true then preparePoison(S,class,now,groupSize()) end
+  return
+ end
+ local spec=raid.spec
+ if combat~=true or not spec or not S.bindingsValid or S.spellUseCode(spec.key)==1 then return end
+ local count,party=groupSize()
+ if count==0 or party~=raid.party then return end
+ -- Paladins already draw both dispel dials. Other classes have a spare
+ -- self-dispel tile at the same location as the narrow Purify dial.
+ local spell,_,use,flags=selfCleanseReading(S,G,F,spec,class,class~="PALADIN" and X.purifyTile or nil)
+ if spell.id~=spec.pinnedSpellID or not learned(spell) then return end
+ raid.tick=tick;raid.flags=flags;raid.use=use;raid.class=class
+end
+local function raidEntry(S,i,offset,budget)
+ local T=ns.features.RecipientTargeting
+ local unit=T.poisonUnit(i,raid.party)
+ local key=T.poisonCode(i,raid.spec.pinnedSpellID,raid.party)
+ if not key or key==0 or value(UnitExists,unit)~=true or value(UnitIsPlayer,unit)~=true or
+    value(UnitCanAssist,"player",unit)~=true or value(UnitIsDeadOrGhost,unit)~=false or
+    value(UnitIsConnected,unit)~=true or value(UnitIsVisible,unit)~=true then return end
+ local guid=value(UnitGUID,unit)
+ if type(guid)~="string" or #guid>40 or not guid:match("^Player%-%d+%-%x+$") then return end
+ local me=value(UnitIsUnit,unit,"player")
+ if type(me)~="boolean" or me and raid.class=="PALADIN" then return end
+ local effects=X.effects(unit,true)
+ if effects.poison==false then return end
+ if effects.poison~=true and not (raid.slots[i] and raid.slots[i].marker) then return end
+ local api=S.spellAPI.IsSpellInRange
+ local R=ns.features.RangeTracking
+ local range,ok,raw=R.observeRange(api or IsSpellInRange,api and raid.spec.pinnedSpellID or raid.spec.name,unit)
+ if not ok or range.value==false or range.value==0 then return end
+ local flags=(effects.poison==true and 1 or 0)+(me and 2 or 0)
+ local role=value(UnitGroupRolesAssigned,unit)
+ flags=flags+(role=="HEALER" and 4 or role=="TANK" and 8 or 0)
+ -- Complete, bounded IDs are needed only for checking configured exclusions.
+ local ids=""
+ if effects.debuffsComplete and effects.poison==true then
+  for _,a in ipairs(effects.debuffs) do ids=ids..S.bytes(a.id,4)..S.bytes(a.types,1) end
+ end
+ local entry=string.char(raid.party and 40+i or i,flags)..S.bytes(key,2)..string.char(#guid)..guid..string.char(#ids/5)..ids
+ if #entry>budget then return nil,true end
+ local dot=raid.ranges[offset]
+ if not dot or not R.paintBoolean(dot,raw,inRangeColor,outOfRangeColor) or value(UnitGUID,unit)~=guid then return end
+ return entry
+end
+function X.raidPoisonPacket(tick,budget)
+ if raid.tick~=tick or budget<36 then return end
+ local S=ns.state;local count,party=groupSize()
+ if count==0 or party~=raid.party then return end
+ local entries={};local left=budget-18 -- source tag, flags, tick and checksum
+ for n=1,math.min(count,8) do
+  local i=raid.cursor<=count and raid.cursor or 1
+  local entry,full=raidEntry(S,i,#entries+1,left)
+  if full and #entries>0 then break end
+  raid.cursor=i%count+1
+  if entry then entries[#entries+1]=entry;left=left-#entry end
+ end
+ if #entries==0 then return end
+ local data=ns.wire.schemas.raidPoison..S.bytes(S.setupSession,4)..S.bytes(tick,4)..S.bytes(raid.spec.pinnedSpellID,2)
+  ..string.char(raid.flags,raid.use,#entries)..table.concat(entries)
+ return data..S.bytes(S.adler32(data),4)
+end
 function X.packet(tick)
  local S=ns.state;local G=ns.features.GroupContext;local F=ns.features.Healing
  -- Reuse only within this synchronous packet assembly. No value survives to
@@ -886,7 +1026,12 @@ function X.packet(tick)
   if index==1 then selfIdentity=identity end
   if grouped and (identity=="" or identity==selfIdentity) then grouped=false;covered=false;identity="" end
   local effects=covered and X.effects(unit) or {};local ef=0
-  if unit=="player" then playerEffects=effects end
+  if unit=="player" then
+   playerEffects=effects
+   -- Stop only. Never turn this into evidence that an escape is usable.
+   if effects.thunderRoar then ef=2048 end
+   if class=="PALADIN" and checkControlUntil and GetTime()<checkControlUntil then ef=ef+4096 end
+  end
   if grouped then
    hoverIdentity=identity;ef=1024
    if value(UnitGUID,unit)==identity then hoverEffects=effects end
@@ -944,6 +1089,11 @@ function X.packet(tick)
  end
  -- Paint this final native witness beside the matching support stamp only
  -- after all packet assembly succeeds. A failed producer retains no new pair.
+ -- A fresh login in a party has no previously prepared raid spell.
+ if raidSpells[class] and (raid.spec or value(IsInGroup)==true or value(IsInRaid)==true) then
+  local raidOK=pcall(prepareRaidSpell,S,G,F,class,contexts[5],now,tick)
+  if not raidOK then raid.tick=nil end
+ else raid.tick=nil end
  X.targetMelee(probe,reach,class)
  if threatSample then aggro.finish(threatSample) end
  local checksum=S.adler32(packet)
@@ -952,9 +1102,14 @@ function X.packet(tick)
  return packet..S.bytes(checksum,4),groupedHover
 end
 local events=CreateFrame("Frame")
+-- Some clients report an empty LoC list while the stock Stunned banner
+-- counts down. An event asks the reader to look, never to infer a stun.
+pcall(events.RegisterEvent,events,"LOSS_OF_CONTROL_ADDED")
 events:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED");events:RegisterEvent("UNIT_SPELLCAST_FAILED");events:RegisterEvent("LOOT_CLOSED");events:RegisterEvent("SPELLS_CHANGED");events:RegisterEvent("PLAYER_ENTERING_WORLD")
 events:RegisterEvent("UPDATE_MOUSEOVER_UNIT");events:RegisterEvent("GROUP_ROSTER_UPDATE")
 events:SetScript("OnEvent",function(_,event,unit,cast,id)
+ if event=="LOSS_OF_CONTROL_ADDED" then checkControlUntil=GetTime()+1.25;return end
+ if event=="PLAYER_ENTERING_WORLD" then checkControlUntil=nil end
  if event=="UPDATE_MOUSEOVER_UNIT" or event=="GROUP_ROSTER_UPDATE" or event=="PLAYER_ENTERING_WORLD" then
   X.hoverIdentity=nil;X.hoverSettlesAt=nil;invalidateSupportStamp()
  end

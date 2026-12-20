@@ -609,7 +609,68 @@ local function profileControlSafe()
     local eating,drinking=c.recovery()
     return eating==false and drinking==false
 end
+-- Local, opt-in idle comparison. Refreshing the client's addon memory
+-- counters has a cost, so do it only after the CPU window closes.
+local function idleBusy()
+    local idle=remote.idle
+    return idle and idle.phase~="done" and idle.phase~="cancelled"
+end
+local function cancelIdle()
+    if not idleBusy() then return end
+    remote.idle.phase="cancelled"
+    if remote.running then completeRemoteProfile(profileTime()) end
+    if ns.markSetupDirty then ns.markSetupDirty() end
+end
+local function startIdle()
+    if S.performance.enabled or idleBusy() then print("Feuxton: a profile is already active.") return end
+    local after=S.safeField(C_Timer,"After")
+    if type(after)~="function" then print("Feuxton: timer unavailable.") return end
+    local idle={phase="pending",samples={}}
+    remote.idle=idle
+    local function schedule(delay,callback)
+        local ok,result=pcall(after,delay,function()
+            if remote.idle==idle and idleBusy() then callback() end
+        end)
+        if not ok or S.isSecret(result) or result==false then cancelIdle() end
+    end
+    local refresh=UpdateAddOnMemoryUsage or S.safeField(C_AddOns,"UpdateAddOnMemoryUsage")
+    local read=GetAddOnMemoryUsage or S.safeField(C_AddOns,"GetAddOnMemoryUsage")
+    local function measure()
+        local value
+        if S.readableCall(InCombatLockdown)==false and S.readableCall(UnitAffectingCombat,"player")==false
+            and S.readableCall(GetUnitSpeed,"player")==0 and type(read)=="function" and type(refresh)=="function" then
+            local ok,result=pcall(refresh)
+            if ok and not S.isSecret(result) and result~=false then value=S.readableCall(read,"Feuxton") end
+        end
+        local samples=idle.samples
+        samples[#samples+1]=finite(value,16777216) and value>0 and math.floor(value+.5) or "null"
+        if #samples<60 then schedule(2,measure) return end
+        idle.phase="done"
+        if ns.markSetupDirty then ns.markSetupDirty() end
+        print("Feuxton: idle comparison complete.")
+    end
+    print("Feuxton: close chat and stand still for three minutes. /feuxtonperf off cancels.")
+    schedule(3,function()
+        local at=profileTime()
+        if not at or not profileDate() or not S.profileClock() or not profileControlSafe() then
+            cancelIdle()
+            print("Feuxton: idle check could not start. Stand still with chat closed and try again.")
+            return
+        end
+        remote.run=remote.run%4294967295+1
+        remote.running=true;remote.report=nil;remote.completedAt=nil
+        idle.phase="cpu"
+        startProfile(at,false)
+        if ns.markSetupDirty then ns.markSetupDirty() end
+        schedule(60,function()
+            idle.phase="memory"
+            completeRemoteProfile(profileTime())
+            schedule(2,measure)
+        end)
+    end)
+end
 local function runProfileControl(control,start)
+    if idleBusy() then return end
     if start and S.performance.enabled or not start and not remote.running then return end
     local managed=S.managedSpells
     if not managed or not managed.auxiliaryCurrent(control.family,control.name,control.key) or not profileControlSafe()then return end
@@ -624,6 +685,7 @@ local function runProfileControl(control,start)
         if remote.running and remote.run==run then completeRemoteProfile(profileTime())end
     end)
     if not scheduled or S.isSecret(result) or result==false then return end
+    remote.idle=nil
     remote.run=run;remote.running=true;remote.report=nil;remote.completedAt=nil
     startProfile(at,false)
     if ns.markSetupDirty then ns.markSetupDirty()end
@@ -634,6 +696,7 @@ function S.collectAddonProfiler()
     if not managed then return end
     local phase=remote.running and "running" or S.performance.enabled and "local" or remote.run>0 and "complete" or "idle"
     local fields={schemaVersion=1,run=remote.run,phase=phase}
+    if remote.idle then fields.idlePhase=remote.idle.phase end
     if phase=="complete"then fields.completedAtUnixSeconds=remote.completedAt end
     if S.readableCall(InCombatLockdown)==false then
         for index,control in ipairs(controls)do
@@ -653,11 +716,16 @@ function S.collectAddonProfiler()
     end
     local result=S.jsonObject(fields)
     if phase=="complete" and remote.report then result=result:sub(1,-2)..',"report":'..remote.report..'}'end
+    if phase=="complete" and remote.idle and remote.idle.phase=="done" then
+        result=result:sub(1,-2)..',"idleKiB":['..table.concat(remote.idle.samples,",")..']}'
+    end
     return result
 end
 SLASH_FEUXTONPERF1="/feuxtonperf"
 SlashCmdList.FEUXTONPERF=function(message)
     message=(message or ""):lower():match("^%s*(.-)%s*$")
+    if message=="idle" then startIdle() return end
+    if message=="off" or message=="on" or message=="detail" then cancelIdle() end
     if message=="on" or message=="detail" then
         local at=S.readableCall(GetTime)
         completeRemoteProfile(at)
@@ -699,7 +767,7 @@ SlashCmdList.FEUXTONPERF=function(message)
         if #names==0 then lines[#lines+1]="No samples. Run /feuxtonperf on and play normally first." end
         if type(debugprofilestop)~="function" then lines[#lines+1]="Client profiler clock unavailable." end
         S.edit:SetText(table.concat(lines,"\n"));S.panel:Show();S.edit:SetFocus();S.edit:HighlightText()
-    else print("Feuxton: /feuxtonperf on, /feuxtonperf detail, /feuxtonperf report, /feuxtonperf off.") end
+    else print("Feuxton: /feuxtonperf on, /feuxtonperf idle, /feuxtonperf detail, /feuxtonperf report, /feuxtonperf off.") end
 end
 
 

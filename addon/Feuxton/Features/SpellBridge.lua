@@ -19,60 +19,74 @@ local function manaStatus(widget,status)
         widget.feuxtonManaStatus=status
     end
 end
+local variableCostKeys={"costPerSec","costPerSecond"}
+local function applyPowerCost(S,widget,id,powerType,allowResolvedFree)
+    local api=S.spellAPI.GetSpellPowerCost or GetSpellPowerCost
+    if type(api)~="function" then error("Cost API unavailable") end
+    local queried,costs=pcall(api,id)
+    if not queried then error("Cost query failed") end
+    -- A successful nil result can represent no resource cost for callers
+    -- that have independently verified the exact learned spell.
+    if S.isSecret(costs) then error("Cost unavailable") end
+    if costs==nil and allowResolvedFree==true then return true end
+    if costs==nil then error("Cost unavailable") end
+    if type(costs)~="table" or #costs>8 then error("Cost unavailable") end
+    local cost,found=0,false
+    for _,entry in ipairs(costs) do
+        if S.isSecret(entry) or type(entry)~="table" then error("Cost entry unavailable") end
+        local kind=S.safeField(entry,"type")
+        if type(kind)~="number" or kind<0 or kind>255 or kind~=math.floor(kind) then error("Cost type unavailable") end
+        if kind==powerType then
+            if found then error("Multiple mana costs") end
+            found=true
+            for _,key in ipairs(variableCostKeys) do
+                local extra=entry[key]
+                if S.isSecret(extra) or extra~=nil and (type(extra)~="number" or extra~=0) then error("Variable cost") end
+            end
+            cost=entry.cost
+            if not S.isSecret(cost) and (type(cost)~="number" or cost<0 or cost~=cost or cost==math.huge) then error("Cost unavailable") end
+            local minimum=entry.minCost
+            if S.isSecret(minimum) or minimum~=nil and (type(minimum)~="number" or minimum<0 or minimum~=minimum or minimum>0 and (S.isSecret(cost) or minimum>cost)) then error("Variable cost") end
+        end
+    end
+    -- An empty list or an unrelated power row cannot prove that a
+    -- rage spender is free. Keep the catalog reserve in that case.
+    if powerType==1 and not found and allowResolvedFree~=true then error("Rage cost unavailable") end
+    local maximum=ns.features.GroupContext.playerPowerMaximum(powerType)
+    if S.isSecret(maximum) then
+        widget.feuxtonPowerMaximum=nil
+        widget.feuxtonPublicCost=nil
+        widget.bar:SetMinMaxValues(0,maximum)
+    else
+        if type(maximum)~="number" or maximum<=0 or maximum~=maximum or maximum==math.huge then error("Mana maximum unavailable") end
+        -- Remember the applied public range, while re-reading maximum and cost.
+        if widget.feuxtonPowerMaximum~=maximum or widget.feuxtonPowerType~=powerType then
+            widget.feuxtonPublicCost=nil
+            widget.bar:SetMinMaxValues(0,maximum)
+            widget.feuxtonPowerMaximum=maximum
+            widget.feuxtonPowerType=powerType
+        end
+    end
+    -- A changed maximum can clamp the previous value. Never rely on a
+    -- previous paint across a restricted read or a failed native setter.
+    if S.isSecret(cost) or widget.feuxtonPowerMaximum==nil then
+        widget.feuxtonPublicCost=nil
+        widget.bar:SetValue(cost)
+        return not S.isSecret(cost) and cost==0
+    end
+    if widget.feuxtonPublicCost~=cost then
+        widget.feuxtonPublicCost=nil
+        widget.bar:SetValue(cost)
+        widget.feuxtonPublicCost=cost
+    end
+    return cost==0
+end
 function B.renderPowerCost(widget,id,learned,powerType,allowResolvedFree)
     local S=ns.state
     if learned~=true or type(id)~="number" or id<=0 then manaStatus(widget,0);return end
     powerType=powerType or 0
-    local zero=false
-    local ok=pcall(function()
-        local api=S.spellAPI.GetSpellPowerCost or GetSpellPowerCost
-        if type(api)~="function" then error("Cost API unavailable") end
-        local queried,costs=pcall(api,id)
-        if not queried then error("Cost query failed") end
-        -- A successful nil result can represent no resource cost for callers
-        -- that have independently verified the exact learned spell.
-        if S.isSecret(costs) then error("Cost unavailable") end
-        if costs==nil and allowResolvedFree==true then zero=true;return end
-        if costs==nil then error("Cost unavailable") end
-        if type(costs)~="table" or #costs>8 then error("Cost unavailable") end
-        local cost,found=0,false
-        for _,entry in ipairs(costs) do
-            if S.isSecret(entry) or type(entry)~="table" then error("Cost entry unavailable") end
-            local kind=S.safeField(entry,"type")
-            if type(kind)~="number" or kind<0 or kind>255 or kind~=math.floor(kind) then error("Cost type unavailable") end
-            if kind==powerType then
-                if found then error("Multiple mana costs") end
-                found=true
-                for _,key in ipairs({"costPerSec","costPerSecond"}) do
-                    local extra=entry[key]
-                    if S.isSecret(extra) or extra~=nil and (type(extra)~="number" or extra~=0) then error("Variable cost") end
-                end
-                cost=entry.cost
-                if not S.isSecret(cost) and (type(cost)~="number" or cost<0 or cost~=cost or cost==math.huge) then error("Cost unavailable") end
-                local minimum=entry.minCost
-                if S.isSecret(minimum) or minimum~=nil and (type(minimum)~="number" or minimum<0 or minimum~=minimum or minimum>0 and (S.isSecret(cost) or minimum>cost)) then error("Variable cost") end
-            end
-        end
-        -- An empty list or an unrelated power row cannot prove that a
-        -- rage spender is free. Keep the catalog reserve in that case.
-        if powerType==1 and not found and allowResolvedFree~=true then error("Rage cost unavailable") end
-        local maximum=UnitPowerMax("player",powerType)
-        if S.isSecret(maximum) then
-            widget.feuxtonPowerMaximum=nil
-            widget.bar:SetMinMaxValues(0,maximum)
-        else
-            if type(maximum)~="number" or maximum<=0 or maximum~=maximum or maximum==math.huge then error("Mana maximum unavailable") end
-            -- Remember the applied public range, while re-reading maximum and cost.
-            if widget.feuxtonPowerMaximum~=maximum or widget.feuxtonPowerType~=powerType then
-                widget.bar:SetMinMaxValues(0,maximum)
-                widget.feuxtonPowerMaximum=maximum
-                widget.feuxtonPowerType=powerType
-            end
-        end
-        widget.bar:SetValue(cost)
-        zero=not S.isSecret(cost) and cost==0
-    end)
-    if not ok then widget.feuxtonPowerMaximum=nil end
+    local ok,zero=pcall(applyPowerCost,S,widget,id,powerType,allowResolvedFree)
+    if not ok then widget.feuxtonPowerMaximum=nil;widget.feuxtonPublicCost=nil end
     manaStatus(widget,ok and (zero and 2 or 1) or 0)
 end
 function B.renderManaCost(widget,id,learned,allowResolvedFree) return B.renderPowerCost(widget,id,learned,0,allowResolvedFree) end
@@ -107,10 +121,11 @@ function B.stackCount(unit,name,maximum,firstIndex)
 end
 function B.tileOrigin(index,columns)
     columns=columns or 18
-    -- Two rows on the 500px Warrior panel. A tile uses 34px including its dial.
+    -- Compact spell panels use a 35px pitch for 34px tiles including the dial.
     if columns==14 then return 5+(index-1)%14*35,4+math.floor((index-1)/14)*24 end
     return 12+(index-1)%columns*36,4+math.floor((index-1)/columns)*24
 end
+B.compactGeometry={width=500,columns=14,stampX=440}
 function B.create(parent,specs,withManaCost,geometry)
     local S=ns.state;local panel=CreateFrame("Frame",nil,parent)
     local columns=geometry and geometry.columns or 18
@@ -141,7 +156,7 @@ function B.render(bridge,index,id,learned,spec,rangeOK,rangeRaw,usableOK,usableR
     S.renderCooldown(tile)
     local range,usable=ns.features.RangeTracking.render(tile.visualSignals,id,spec.unit or "target",rangeOK,rangeRaw,usableOK,usableRaw,manaRaw,rangeSource,usableSource)
     local R=ns.features.RangeTracking
-    R.paintColor(tile.visualSignals[2],range and 0 or 1,range and 1 or .65,range and 1 or 0,1);R.paintFlag(tile.visualSignals[4],usable)
+    R.spellFlags(tile.visualSignals,range,usable,true,true)
     return tile,info
 end
 function B.auras(bridge,specs,readings,observeAura)

@@ -1,6 +1,6 @@
 -- Druid observations. Shared app policies own decisions, forms and delivery.
 local _,ns=...
-local H={coreSlotCount=2,denseBridgeLayout={key="druid-slim-v1",gridPitch=1,gauges=106,units=106,unitHeight=20,activity=14,headerActivity=true,resources=106,setup=126,grid=126,roster=126,coreStamp=108,targetStamp=122,marker={1,200/255,64/255}}}
+local H={coreSlotCount=2,denseBridgeLayout=ns.spellPanelLayout("druid-500-v1",{1,144/255,24/255})}
 ns.classes.DRUID=H
 H.specs=ns.spellCatalog.DRUID.specs
 -- Class-owned native certificates, rank choices and form/queue handling.
@@ -22,7 +22,7 @@ H.buffAbilityKeys={};for i,spec in ipairs(H.buffSpecs)do H.buffAbilityKeys[i]=sp
 H.targetingSpecs={};for i,spec in ipairs(H.healingSpecs)do H.targetingSpecs[i]=spec end
 for i,spec in ipairs(H.buffSpecs)do spec.deliverySlot=5+i;H.targetingSpecs[6+i]=spec end
 H.auraSpecs={};for i,spec in ipairs(H.specs)do H.auraSpecs[i]=spec end
-H.auraSpecs[40]={key="druid.clearcasting",name="Clearcasting",auraName="Clearcasting",aura="player",nativeAuraCandidates={16870},auraX=448,auraY=58}
+H.auraSpecs[40]={key="druid.clearcasting",name="Clearcasting",auraName="Clearcasting",aura="player",nativeAuraCandidates={16870},auraX=460,auraY=58}
 local function integer(S,value,low,high)
  return not S.isSecret(value) and type(value)=="number" and value==math.floor(value) and value>=low and value<=high and value or nil
 end
@@ -46,24 +46,28 @@ end
 function H.initializePreview()
  local S=ns.state;local G=ns.features.GroupContext;local R=ns.features.RangeTracking;local B=ns.features.SpellBridge
  if G.text(G.read(UnitClass,2,"player"),16)~="DRUID" then return end
- local bridge=B.create(S.hud,H.specs,true);H.bridge=bridge;S.druidNativePanel=bridge.panel;bridge.panel:SetHeight(80)
+ local bridge=B.create(S.hud,H.specs,true,B.compactGeometry);H.bridge=bridge;S.druidNativePanel=bridge.panel;bridge.panel:SetHeight(124)
  local function dot(x,y)local d=bridge.panel:CreateTexture(nil,"OVERLAY");d:SetSize(4,4);d:SetPoint("TOPLEFT",x,-y);R.initialize(d,1,.65,0,1);return d end
- local combatDot=dot(460,58);H.combatDot=combatDot
+ local combatDot=dot(474,58);H.combatDot=combatDot
  local resources={};H.resources=resources
  local function resource(x,y)local widget=B.createManaCost(bridge.panel,x,y,128);R.initialize(widget.valid,1,.65,0,1);return widget end
- for i,power in ipairs({0,1,3})do resources[i]=resource(120+(i-1)*164,52);resources[i].powerType=power end
- local combo=resource(120,58);H.combo=combo
- local stacks=resource(284,58);H.stacks=stacks
+ for i,power in ipairs({0,1,3})do resources[i]=resource(140,86+(i-1)*5);resources[i].powerType=power end
+ local combo=resource(4,96);H.combo=combo
+ local stacks=resource(4,101);H.stacks=stacks
  local clearcastingBackground=dot(H.auraSpecs[40].auraX,H.auraSpecs[40].auraY);clearcastingBackground:SetSize(8,8);R.paintColor(clearcastingBackground,0,.25,1,1)
  local attackerDots={};H.attackerDots=attackerDots
- for i=1,40 do attackerDots[i]={dot(120+(i-1)*6,64),dot(388+(i-1)*6,64)}end
+ -- Keep the 40 nearby indicators at x=256..335 clear on this row.
+ for i=1,40 do
+  local x=i<=10 and 204+(i-1)*5 or 340+(i-11)*5
+  attackerDots[i]={dot(4+(i-1)*5,119),dot(x,119)}
+ end
  H.recipientDots={};H.recipientBridges={};H.recipientSpecs={}
  for index,unit in ipairs(G.tokens)do
-  local x=12+(index-1)*104;local group={range={},geometry={dot(x+48,76),dot(x+54,76)}};H.recipientDots[index]=group
-  for action=1,6 do group.range[action]=dot(x+(action-1)*6,76)end
-  for _,offset in ipairs({36,42})do local background=dot(x+offset,76);R.paintColor(background,0,.25,1,1)end
+  local x,y=394,52+(index-1)*4;local group={range={},geometry={dot(x+48,y),dot(x+54,y)}};H.recipientDots[index]=group
+  for action=1,6 do group.range[action]=dot(x+(action-1)*6,y)end
+  for _,offset in ipairs({36,42})do local background=dot(x+offset,y);R.paintColor(background,0,.25,1,1)end
   H.recipientBridges[unit]={panel=bridge.panel,verifiedAuras={},onlySpecifiedAuras=true}
-  H.recipientSpecs[unit]={{key="druid.rejuvenation",name="Rejuvenation",aura=unit,auraFilter="HELPFUL|PLAYER",auraX=x+36,auraY=76,auraSize=4},{key="druid.regrowth",name="Regrowth",aura=unit,auraFilter="HELPFUL|PLAYER",auraX=x+42,auraY=76,auraSize=4}}
+  H.recipientSpecs[unit]={{key="druid.rejuvenation",name="Rejuvenation",aura=unit,auraFilter="HELPFUL|PLAYER",auraX=x+36,auraY=y,auraSize=4},{key="druid.regrowth",name="Regrowth",aura=unit,auraFilter="HELPFUL|PLAYER",auraX=x+42,auraY=y,auraSize=4}}
  end
  local function bool(d,value)local ok,painted=pcall(R.paintBoolean,d,value,{0,1,0,1},{1,0,0,1});if not ok or painted~=true then R.paintColor(d,1,.65,0,1)end end
  local function gauge(widget,current,maximum)
@@ -92,7 +96,7 @@ function H.initializePreview()
   bool(combo.valid,nil)
  end
  function H.observeRecipient(index,unit,identity,spells)
-  local F=ns.features.Healing;local x=12+(index-1)*104;local own=H.recipientBridges[unit]
+  local F=ns.features.Healing;local own=H.recipientBridges[unit]
   local specs=H.recipientSpecs[unit]
   local reads={spells["druid.rejuvenation"],spells["druid.regrowth"]}
   local eligible=identity~=""and G.read(UnitIsVisible,1,unit).value==true and G.read(UnitCanAssist,1,"player",unit).value==true

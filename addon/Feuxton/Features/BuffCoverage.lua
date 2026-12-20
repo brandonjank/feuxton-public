@@ -9,7 +9,9 @@ local raidPage=9
 local function number(value,low,high)
  return not ns.state.isSecret(value) and type(value)=="number" and value==value and value~=math.huge and value~=-math.huge and value>=low and value<=high and value or nil
 end
-local function observed(v)return {status="observed",value=v}end
+-- Callers only pass literal booleans. The containing aura rows are still per scan.
+local yes,no={status="observed",value=true},{status="observed",value=false}
+local function observed(v)return v and yes or no end
 -- These costs are native values for the exact prepared ranks in one HHU1
 -- publication. No restricted scalar is inspected, retained, or encoded in RGB.
 function B.invalidateNativeCosts()

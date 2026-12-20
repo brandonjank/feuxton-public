@@ -180,6 +180,25 @@ function paladin.inScholomance(inside,kind)
     if map.status=="observed" and type(map.value)=="number" and map.value>0 then return map.value==289 end
     return ns.state.readableCall(GetRealZoneText)=="Scholomance"
 end
+-- Blackmaw Behemoth rejected Hammer of Justice on both observed casts.
+-- This is a stun exception only. It is a Vehicle in the combat log.
+function paladin.justiceImmune(classification)
+    local read=ns.state.readableCall
+    local id=read(UnitCreatureID,"target")
+    if id~=nil and id~=0 and id~=247207 then return false end
+    local guid=read(UnitGUID,"target")
+    if guid~=nil then
+        return type(guid)=="string" and (guid:match("^Vehicle%-%d+%-%d+%-%d+%-%d+%-247207%-%x+$")~=nil
+            or guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-247207%-%x+$")~=nil)
+    end
+    if id==247207 then return true end
+    -- Missing numeric identity in combat. Only accept a public, exact NPC
+    -- name in the recorded instance, never a cached zone or an encounter alone.
+    if classification~="elite" or read(UnitName,"target")~="Blackmaw Behemoth" then return false end
+    local map=ns.features.GroupContext.read(GetInstanceInfo,8)
+    return map.status=="observed" and map.value==2974 and read(UnitIsPlayer,"target")==false
+        and read(UnitPlayerControlled,"target")==false and read(UnitCanAttack,"player","target")==true
+end
 local function trialUnit(unit)
     local read=ns.state.readableCall
     local guid=read(UnitGUID,unit)
@@ -668,16 +687,25 @@ function paladin.configureNativeBands(profile)
 end
 
 local function paintRGB(cells,bytes)
+    -- The checksum changes each tick, but the spell and binding bytes
+    -- usually do not. Only remember complete public paints.
+    local previous=cells.painted
+    if previous==bytes then return end
+    cells.painted=nil
     for i,dot in ipairs(cells) do
-        local r,g,b=string.byte(bytes,(i-1)*3+1,i*3)
-        dot:SetColorTexture(r/255,g/255,b/255,1)
+        local first=(i-1)*3+1
+        local r,g,b=string.byte(bytes,first,i*3)
+        local oldR,oldG,oldB
+        if previous then oldR,oldG,oldB=string.byte(previous,first,i*3) end
+        if oldR~=r or oldG~=g or oldB~=b then dot:SetColorTexture(r/255,g/255,b/255,1) end
     end
+    cells.painted=bytes
 end
 
-local function renderNative(tile,bound,learned,chosen,info,S,rangeRead,rangeRaw,usableRead,usableRaw,manaRaw,rangeSource,usableSource)
+local function renderNative(tile,bound,learned,chosen,info,S,rangeRead,rangeRaw,usableRead,usableRaw,manaRaw,rangeSource,usableSource,cooldownSample)
     tile.spellID=bound>0 and bound or nil;tile.known=learned.status=="observed" and learned.value or false
     S.renderSpellIcon(tile,info)
-    S.renderCooldown(tile)
+    S.renderCooldown(tile,false,cooldownSample)
     local rangeOK,usableOK=false,false
     -- Exact special-bar auras, Hammer of Wrath and verified macros use direct
     -- spell evidence. The special bar has no normal action-slot button.
@@ -698,12 +726,13 @@ local function renderNative(tile,bound,learned,chosen,info,S,rangeRead,rangeRaw,
         end
     end
     local R=ns.features.RangeTracking
-    R.paintFlag(tile.visualSignals[2],rangeOK);R.paintFlag(tile.visualSignals[4],usableOK)
-    -- Cyan certifies a direct spell-range result; legacy non-red bar text
-    -- alone cannot prove that a spell has a meaningful range check.
-    if direct and rangeOK then R.paintColor(tile.visualSignals[2],0,1,1,1) end
-    if not rangeOK then R.paintColor(tile.visualSignals[1],1,.65,0,1) end
-    if not usableOK then R.paintColor(tile.visualSignals[3],1,.65,0,1) end
+    -- Direct reads already clear failed pixels. Bar mirrors still need
+    -- explicit unknown colors. Cyan is reserved for direct range proof.
+    R.spellFlags(tile.visualSignals,rangeOK,usableOK,direct,false)
+    if not direct then
+        if not rangeOK then R.paintColor(tile.visualSignals[1],1,.65,0,1) end
+        if not usableOK then R.paintColor(tile.visualSignals[3],1,.65,0,1) end
+    end
 end
 
 local function retSignalContext(S)
@@ -798,13 +827,16 @@ local function refreshNativeAuras(readings,wisdomID,bulwarkID,S)
         local root=auraBand(0)
         local mask,absence=0,0
         local echoFilters={{"paladin.echoFury",1311701},{"paladin.echoRighteousness",1311704}}
-        -- Keep each native page together across spec changes. A placeholder
-        -- has no button or identity proof. Protection's Bulwark timer gets
-        -- its own slot so a Ret hybrid can keep the existing Echo page.
+        -- Keep the five-slot page. Bulwark takes precedence for hybrid
+        -- builds. Protection has its own permanently reserved defensive page.
+        local commandSlot=retTiming and echoes and not bulwarkID
+        local fifth=commandSlot and "paladin.echoCommand" or "paladin.templarsBulwark"
+        local retired=commandSlot and "paladin.templarsBulwark" or "paladin.echoCommand"
+        if commandSlot then echoFilters[3]={"paladin.echoCommand",1311703} end
         local function reserveAuraPage(keys)
             local wanted
             for _,key in ipairs(keys) do
-                local index=ns.declareNativeSignalAura(paladin,key,"player",paladin.signalAuraRevision,"HELPFUL",0)
+                local index=ns.declareNativeSignalAura(paladin,key,"player",paladin.signalAuraRevision,"HELPFUL",0,key==fifth and retired or nil)
                 if not index then return nil end
                 local candidate=math.floor((index-1)/5)
                 if wanted and candidate~=wanted then return nil end
@@ -812,7 +844,7 @@ local function refreshNativeAuras(readings,wisdomID,bulwarkID,S)
             end
             return wanted
         end
-        local _,page=pcall(reserveAuraPage,{"paladin.sealRighteousness","paladin.sealFury",echoFilters[1][1],echoFilters[2][1],"paladin.templarsBulwark"})
+        local _,page=pcall(reserveAuraPage,{"paladin.sealRighteousness","paladin.sealFury",echoFilters[1][1],echoFilters[2][1],fifth})
         local _,defensivePage=pcall(reserveAuraPage,{"paladin.divineProtection","paladin.blessingProtection","paladin.divineShield","paladin.holyShield","paladin.protectionBulwark"})
         if retTiming and type(page)=="number" then paladin.combatAuraPage=page end
         if protection and type(defensivePage)=="number" then paladin.combatAuraPage=defensivePage end
@@ -1047,11 +1079,12 @@ function paladin.initializePreview()
                 local ok,aura=pcall(C_UnitAuras.GetAuraDataByIndex,"player",i,"HELPFUL")
                 if not ok or S.isSecret(aura) then break end
                 if aura==nil then complete=true;break end
-                local name=group.text(group.field(aura,"name"),80)
-                if name=="" then break end;auras[name]=true
-                local auraID=group.field(aura,"spellId")
-                if auraID.status=="observed" and type(auraID.value)=="number" and auraID.value>0 and auraID.value<2147483648 and math.floor(auraID.value)==auraID.value then auraIDs[name]=auraID.value end
-                if protection and auraID.status=="observed" and auraID.value==25780 then
+                local name=S.safeField(aura,"name")
+                if type(name)~="string" or name=="" or #name>80 then break end
+                auras[name]=true
+                local auraID=S.safeField(aura,"spellId")
+                if type(auraID)=="number" and auraID>0 and auraID<2147483648 and math.floor(auraID)==auraID then auraIDs[name]=auraID end
+                if protection and auraID==25780 then
                     -- Share the public scan. Restricted or timeless auras cannot request a refresh.
                     local expiry=group.field(aura,"expirationTime")
                     if expiry.status=="observed" and type(expiry.value)=="number" then
@@ -1059,7 +1092,7 @@ function paladin.initializePreview()
                         if expiry.value>now and expiry.value-now<300 then S.righteousFuryDueAt=now end
                     end
                 end
-                if wrathStacks==nil and name=="Unsealed Wrath" then wrathStacks=B.stackCountFromAura("player",name,3,aura,auraID) end
+                if wrathStacks==nil and name=="Unsealed Wrath" then wrathStacks=B.stackCountFromAura("player",name,3,aura,group.scalar(auraID)) end
                 if protection and name=="Holy Shield" then
                     local count=group.field(aura,"applications")
                     if count.status=="observed" and publicNumber(S,count.value,0,32) and math.floor(count.value)==count.value then holyShieldCount=count.value end
@@ -1073,6 +1106,10 @@ function paladin.initializePreview()
         end
         paladin.rangeSpecs={};local nativeReadings={};local protectionRecords={};local utilityRecords={}
         local wisdomID,bulwarkID,utilityMask=nil,nil,0
+        local verifyAuraIDs
+        local last=paladin.auraConfiguration
+        local prior=last and last.readings
+        local healing=ns.features.Healing
         local divineShieldRecord
         local retTiming=retSignalContext(S)
         local retClocks=retTiming and {} or nil
@@ -1086,7 +1123,8 @@ function paladin.initializePreview()
             local divineShield=shortKey=="divineShield"
             local spec=previewSpecs[shortKey]
             local ok,info=pcall(readInfo or function() end,spec.ossuary and spec.rankIDs[1] or spec.name)
-            local id=ok and group.field(info,"spellID") or {};id=id.status=="observed" and type(id.value)=="number" and id.value>0 and math.floor(id.value)==id.value and id.value or 0
+            local value=ok and S.safeField(info,"spellID")
+            local id=type(value)=="number" and value>0 and value<math.huge and math.floor(value)==value and value or 0
             if not S.spellRankMatches(spec,id) then id=0 end
             local chosen,visualChosen,keyCode=chooseBinding(spec,id)
             local bound=chosen and chosen.id or id;bound=type(bound)=="number" and bound>0 and bound==math.floor(bound) and bound or 0
@@ -1099,13 +1137,16 @@ function paladin.initializePreview()
             if bound>0 then usable,mana,usableRead,usableRaw,manaRaw,usableSource=readUsability(api.IsSpellUsable or IsUsableSpell,bound) end
             local range,rangeRead,rangeRaw;local rangeSource=api.IsSpellInRange
             if bound>0 and not divineShield and shortKey~="holyWrath" then range,rangeRead,rangeRaw=readRange(rangeSource or IsSpellInRange,rangeSource and bound or spec.name,"target") end
-            local readyCode=0
+            local readyCode,cooldownSample=0,nil
             -- The readable API includes the global cooldown. Off-GCD abilities
             -- leave this field unknown and use the native ignore-GCD widget,
             -- otherwise an unrelated GCD would override their own readiness.
             if bound>0 and not spec.offGlobalCooldown and type(api.GetSpellCooldown)=="function" then
                 local cdOK,cd=pcall(readCooldown,bound)
                 if cdOK then
+                    -- Reuse this same spell's numeric fallback only within the
+                    -- current draw. The duration-object path is still authoritative.
+                    if api.GetSpellCooldown==S.spellAPI.GetSpellCooldown and not S.isSecret(cd) and type(cd)=="table" then cooldownSample=cd end
                     local ready=group.cooldownReady(cd)
                     readyCode=ready==true and 2 or ready==false and 1 or 0
                 end
@@ -1121,7 +1162,7 @@ function paladin.initializePreview()
                 trialRecords[#trialRecords+1]=isLearned and record or string.rep(string.char(0),11)
                 tile.spellID=isLearned and bound or nil;tile.known=isLearned
                 S.renderSpellIcon(tile,isLearned and ok and not S.isSecret(info) and info or nil)
-                S.renderCooldown(tile,true)
+                S.renderCooldown(tile,true,cooldownSample)
                 local R=ns.features.RangeTracking
                 local _,usableOK=R.render(tile.visualSignals,isLearned and bound or 0,"player",nil,nil,usableRead,usableRaw,manaRaw,nil,usableSource)
                 R.paintFlag(tile.visualSignals[4],usableOK)
@@ -1133,7 +1174,7 @@ function paladin.initializePreview()
                 if shortKey=="sealWisdom" then wisdomID=bound else bulwarkID=bound end
             elseif extension>0 then protectionRecords[extension]=record else packet=packet..record end
             local tile=divineShield and paladin.divineShieldTile or utilityIndex and paladin.utilityTiles[utilityIndex] or extension>0 and paladin.protectionTiles[extension] or paladin.nativeTiles[index]
-            drawNative(tile,bound,learned,visualChosen,ok and not S.isSecret(info) and info or nil,S,rangeRead,rangeRaw,usableRead,usableRaw,manaRaw,rangeSource,usableSource)
+            drawNative(tile,bound,learned,visualChosen,ok and not S.isSecret(info) and info or nil,S,rangeRead,rangeRaw,usableRead,usableRaw,manaRaw,rangeSource,usableSource,cooldownSample)
             if retClocks and isLearned and (shortKey=="judgement" or shortKey=="holyStrike" or shortKey=="hammerWrath") then retClocks[#retClocks+1]=bound end
             if not divineShield and not utilityIndex and extension==2 and not protection and not isLearned then protectionRecords[2]=nil end
             if tile.manaCost then
@@ -1142,18 +1183,33 @@ function paladin.initializePreview()
             end
             paladin.verifiedAuraIDs=paladin.verifiedAuraIDs or {}
             local family=spec.key..":"..bound
-            if learned.status=="observed" and learned.value==true and auraIDs[spec.name] and S.readableCall(InCombatLockdown)==false then paladin.verifiedAuraIDs[family]=auraIDs[spec.name] end
-            local reading={name=spec.name,bound=bound,learned=isLearned,auraID=paladin.verifiedAuraIDs[family]}
-            if divineShield then nativeReadings[19]=reading
-            elseif not utilityIndex then
-                if extension<=0 then nativeReadings[index]=reading
-                elseif extension==1 then paladin.protectionShield=reading end
+            if isLearned and auraIDs[spec.name] then
+                if verifyAuraIDs==nil then verifyAuraIDs=S.readableCall(InCombatLockdown)==false end
+                if verifyAuraIDs then paladin.verifiedAuraIDs[family]=auraIDs[spec.name] end
             end
-            if spec.healing and bound>0 and learned.value==true then paladin.rangeSpecs[#paladin.rangeSpecs+1]={id=bound,name=spec.name} end
+            -- Reuse immutable filter descriptions only after verifying every
+            -- field. The aura configuration can retain the previous list.
+            local slot=divineShield and 19 or not utilityIndex and (extension<=0 and index or extension==1 and 20)
+            if slot then
+                local reading=prior and prior[slot]
+                local verified=paladin.verifiedAuraIDs[family]
+                if not reading or reading.name~=spec.name or reading.bound~=bound or reading.learned~=isLearned or reading.auraID~=verified then
+                    reading={name=spec.name,bound=bound,learned=isLearned,auraID=verified}
+                end
+                nativeReadings[slot]=reading
+            end
+            if spec.healing and bound>0 and isLearned then
+                local rank={id=bound,name=spec.name}
+                paladin.rangeSpecs[#paladin.rangeSpecs+1]=rank
+                if bound==id and id<2147483648 and healing.spellUpdateActive then
+                    rank.infoAPI=api.GetSpellInfo
+                    rank.knownAPI=book.IsSpellKnown or IsSpellKnown
+                    healing.spellStatus[spec.name]=rank
+                end
+            end
             end
             end
         end
-        if protection then nativeReadings[20]=paladin.protectionShield end
         local movement=group.read(GetUnitSpeed,1,"player");movement=movement.status=="observed" and type(movement.value)=="number" and {status="observed",value=movement.value>0} or {}
         packet=packet..S.bytes(group.code(movement),1)..S.bytes(group.code(group.player("combat")),1)..S.bytes(group.code(group.player("mounted")),1)..S.bytes(group.code(group.player("taxi")),1)
         updateAuras(nativeReadings,wisdomID,bulwarkID,S)
@@ -1207,9 +1263,10 @@ function paladin.initializePreview()
         local targetLevel=S.readableCall(UnitLevel,"target")
         targetLevel=publicNumber(S,targetLevel,-1,100) and targetLevel==math.floor(targetLevel) and targetLevel or nil
         local classification=group.text(group.read(UnitClassification,1,"target"),20)
-        packet=packet..S.bytes(targetLevel==-1 and 65534 or targetLevel or 65535,2)..S.bytes(targetClassifications[classification] or 0,1)..paladin.swingClockBytes()
+        local targetFlags=(targetClassifications[classification] or 0)+(paladin.justiceImmune(classification) and 128 or 0)
+        packet=packet..S.bytes(targetLevel==-1 and 65534 or targetLevel or 65535,2)..S.bytes(targetFlags,1)..paladin.swingClockBytes()
         if protection then
-            local shield=paladin.protectionShield
+            local shield=nativeReadings[20]
             local count=holyShieldCount or (complete and not auras["Holy Shield"] and 0 or 255)
             local proof=math.floor(auraMask/524288)%2+2*(math.floor(absenceMask/524288)%2)
             if not shield or not shield.learned then count=255;proof=0 end

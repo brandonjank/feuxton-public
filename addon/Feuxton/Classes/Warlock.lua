@@ -1,6 +1,6 @@
 -- Warlock leveling catalog and WLS6 class packet. No rotation or input here.
 local _,ns=...
-local H={denseBridgeLayout={key="warlock-500-v2",narrowWarlock=true,width=500,gridPitch=1,gauges=98,units=98,unitHeight=20,activity=14,headerActivity=true,resources=98,setup=112,grid=112,roster=112,rosterX=280,rosterPitch=108,nativeVitalsTop=150,nativeVitalsHeight=110,nativeSignalsTop=260,coreStamp=108,targetStamp=122,marker={192/255,144/255,1}}}
+local H={denseBridgeLayout=ns.spellPanelLayout("warlock-500-v2",{192/255,144/255,1})}
 ns.classes.WARLOCK=H
 H.specs=ns.spellCatalog.WARLOCK.specs
 -- Class-owned native certificates, rank choices and form/queue handling.

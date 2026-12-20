@@ -1,12 +1,12 @@
 -- Adaptive Shaman catalog and SHS1 class packet. No rotation or input here.
 local _,ns=...
-local H={denseBridgeLayout={key="shaman-slim-v1",gridPitch=1,gauges=78,units=78,unitHeight=20,activity=14,headerActivity=true,resources=78,setup=98,grid=98,roster=98,coreStamp=108,targetStamp=122,marker={64/255,60/255,1}}}
+local H={denseBridgeLayout=ns.spellPanelLayout("shaman-500-v1",{24/255,108/255,1})}
 ns.classes.SHAMAN=H
 H.specs=ns.spellCatalog.SHAMAN.specs
 function H.initializePreview()
  local S=ns.state;local G=ns.features.GroupContext
  if G.text(G.read(UnitClass,2,"player"),16)~="SHAMAN" then return end
- local B=ns.features.SpellBridge;local bridge=B.create(S.hud,H.specs);H.bridge=bridge;S.shamanNativePanel=bridge.panel
+ local B=ns.features.SpellBridge;local bridge=B.create(S.hud,H.specs,false,B.compactGeometry);H.bridge=bridge;S.shamanNativePanel=bridge.panel
  ns.features.Totems.initialize(S.hud)
  local tick,elapsed=0,0
  local function render()

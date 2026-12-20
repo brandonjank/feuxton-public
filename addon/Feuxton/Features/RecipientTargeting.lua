@@ -20,9 +20,9 @@ local function targetButton(name,unit)
  button:SetAttribute("type","target");button:SetAttribute("unit",unit)
  return button
 end
-local function assignManaged(e,restoreLast)
+local function assignManaged(e,restoreLast,pool)
  if restoreLast and type(SetOverrideBinding)~="function" then return end
- for _,key in ipairs(ns.wire.managedKeys.recipient) do
+ for _,key in ipairs(pool or ns.wire.managedKeys.recipient) do
   if not T.reserved[key] and not ns.keyPolicy.managedReason(key) and action(key,false)=="" and action(key,true)=="" then
    local ok
    if restoreLast then ok=pcall(SetOverrideBinding,e.owner,false,key,e.action)
@@ -33,6 +33,48 @@ local function assignManaged(e,restoreLast)
    T.reserved[key]=true
   end
  end
+end
+
+-- An index owns one direct spell button, never a target/restore transaction.
+-- These are the last claimants on spare keys. Never override a player key.
+local raidButtons,partyButtons={},{}
+function T.poisonUnit(i,party)
+ if not party then return "raid"..i end
+ return i==1 and "player" or "party"..(i-1)
+end
+function T.preparePoison(count,id,party)
+ if ns.state.readableCall(InCombatLockdown)~=false then return end
+ local poisonButtons=party and partyButtons or raidButtons
+ for _,bank in ipairs({raidButtons,partyButtons}) do
+  for index,e in ipairs(bank) do
+   if e.key and (bank~=poisonButtons or index>count or id~=e.id or not T.current(e)) then
+    ClearOverrideBindings(e.owner);T.reserved[e.key]=nil;e.key=nil
+   end
+  end
+ end
+ if not id then return end
+ for i=1,count do
+  local e=poisonButtons[i]
+  if not e then
+   local name=(party and "FeuxtonPoisonParty" or "FeuxtonPoisonRaid")..i
+   local button=targetButton(name,T.poisonUnit(i,party))
+   button:SetAttribute("type","spell")
+   e={owner=button,name=name,action="CLICK "..name..":LeftButton"}
+   poisonButtons[i]=e
+  end
+  if e.id~=id then e.owner:SetAttribute("spell",id);e.id=id end
+  if not e.key then
+   local keys=ns.wire.managedKeys
+   for _,pool in ipairs({keys.recipient,keys.spellOverflow,keys.spell}) do
+    assignManaged(e,false,pool)
+    if e.key then break end
+   end
+  end
+ end
+end
+function T.poisonCode(i,id,party)
+ local e=(party and partyButtons or raidButtons)[i]
+ if e and e.id==id and T.current(e) then return ns.state.compactBindingCode(e.key) end
 end
 
 -- Each selector has its own key. Target the enemy directly, without borrowing

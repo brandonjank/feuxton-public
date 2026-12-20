@@ -3,13 +3,7 @@ local _,ns=...
 local H={
     coreSlotCount=2,
     specs=ns.spellCatalog.WARRIOR.specs,
-    denseBridgeLayout={
-        key="warrior-500-v1",width=500,narrowWarrior=true,gridPitch=1,
-        gauges=98,units=98,unitHeight=20,activity=14,headerActivity=true,resources=98,
-        setup=112,grid=112,roster=112,rosterX=280,rosterPitch=108,
-        nativeVitalsTop=150,nativeVitalsHeight=110,nativeSignalsTop=260,
-        coreStamp=108,targetStamp=122,marker={1,100/255,76/255}
-    }
+    denseBridgeLayout=ns.spellPanelLayout("warrior-500-v1",{1,100/255,76/255})
 }
 ns.classes.WARRIOR=H
 
@@ -229,7 +223,7 @@ function H.initializePreview()
     local G,B,X=ns.features.GroupContext,ns.features.SpellBridge,ns.features.ControlEffects
     if G.text(G.read(UnitClass,2,"player"),16)~="WARRIOR" then return end
     local observeOverpower=watchOverpower(S)
-    local bridge=B.create(S.hud,H.specs,true,{width=500,columns=14,stampX=440})
+    local bridge=B.create(S.hud,H.specs,true,B.compactGeometry)
     H.bridge=bridge;S.warriorNativePanel=bridge.panel
     bridge.panel:SetHeight(64)
     local function dot(x)
