@@ -124,7 +124,8 @@ function P.protectedSent(state,guid,id)
     -- Feign is instant. Withhold idle until its aura or receipt can reach
     -- the app. A request alone must never authorize Pet Follow.
     local request={at=at,guid=publicValue(guid,"string"),id=id}
-    if id==5384 then state.feignSent=request else state.bandageSent=request end
+    if id==5384 then state.feignSent=request
+    elseif not (state.bandageSent and state.bandageSent.succeeded) then state.bandageSent=request end
     return true
 end
 function P.channelFlag(state,value)
@@ -137,7 +138,9 @@ function P.channelFlag(state,value)
     end
     if state.bandageSent then
         local at=state.bandageSent.at
-        if now and now>=at and now-at<.75 then return nil end
+        -- A confirmed bandage use can be the only readable event. Its start
+        -- may be hidden or fall out of the event ring before the app reads it.
+        if now and now>=at and now-at<(state.bandageSent.succeeded and 8.5 or .75) then return nil end
         state.bandageSent=nil
     end
     if state.channelStart then
@@ -170,7 +173,15 @@ function P.activityEvent(state,event,guid,id)
         -- A unit event can be the first public ID, including when SENT
         -- was restricted. Repaint immediately, before the periodic pass.
         if id==5384 and P.protectedSent(state,guid,id) then state.feignSent.succeeded=true;return true end
-        if not state.bandageSent and bandageUse(id) and P.protectedSent(state,guid,id) then return true end
+        if bandageUse(id) then
+            if (not state.bandageSent or not sameActivity(state.bandageSent,guid,id)) and
+               not P.protectedSent(state,guid,id) then return false end
+            if not state.bandageSent.succeeded then
+                state.bandageSent.at=activityTime() or state.bandageSent.at
+                state.bandageSent.succeeded=true
+            end
+            return true
+        end
     end
     if state.feignSent and (event=="UNIT_SPELLCAST_FAILED" or event=="UNIT_SPELLCAST_INTERRUPTED") and
        sameActivity(state.feignSent,guid,id) then state.feignSent=nil end
@@ -189,7 +200,7 @@ function P.activityEvent(state,event,guid,id)
         state.cast=state.mode=="cast";state.channel=state.mode=="channel"
         state.guid=guid;state.id=id;return true
     end
-    if state.bandageSent and (event=="UNIT_SPELLCAST_FAILED" or event=="UNIT_SPELLCAST_INTERRUPTED" or
+    if state.bandageSent and (event=="UNIT_SPELLCAST_FAILED" and not state.bandageSent.succeeded or event=="UNIT_SPELLCAST_INTERRUPTED" or
        event=="UNIT_SPELLCAST_CHANNEL_STOP") and sameActivity(state.bandageSent,guid,id) then
         state.bandageSent=nil
     end

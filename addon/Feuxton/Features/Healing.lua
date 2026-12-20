@@ -335,6 +335,9 @@ function F.endSpellUpdate()
 end
 -- First three results retain public/per-recipient semantics. Optional native
 -- scalars and source functions belong only to this call and its next renderer.
+-- No public reading was attempted for an off-GCD spell. This read-only
+-- placeholder intentionally has no status, unlike a failed or unknown read.
+local unqueried={}
 function F.spell(spec,unit)
     local G=ns.features.GroupContext;local S=ns.state;local R=ns.features.RangeTracking;local api=type(C_Spell)=="table" and C_Spell or {};local book=type(C_SpellBook)=="table" and C_SpellBook or {}
     local cached=F.spellUpdateActive and F.spellStatus and F.spellStatus[spec.key]
@@ -380,7 +383,7 @@ function F.spell(spec,unit)
         end
         if chosen and type(chosen.id)=="number" and chosen.id>0 then id=chosen.id end
     end
-    local result={id=id or 0,learned=nil,usable=nil,mana=nil,range=nil,ready={}}
+    local result={id=id or 0,ready=unqueried}
     local rangeOK,rangeRaw,usableOK,usableRaw,manaRaw,usableSource
     local rangeSource=api.IsSpellInRange
     if id then
@@ -393,11 +396,11 @@ function F.spell(spec,unit)
             local cdOK,cd=pcall(api.GetSpellCooldown or function() end,id)
             if cdOK then
                 local ready=G.cooldownReady(cd)
-                if ready~=nil then result.ready.status="observed";result.ready.value=ready end
+                if ready~=nil then result.ready=G.scalar(ready) end
             end
         end
     else
-        result.learned,result.usable,result.mana,result.range={},{},{},{}
+        result.learned,result.usable,result.mana,result.range=result.ready,result.ready,result.ready,result.ready
     end
     if F.spellUpdateActive then F.spellStatus[spec.key]=result end
     return result,rangeOK,rangeRaw,usableOK,usableRaw,manaRaw,rangeSource,usableSource

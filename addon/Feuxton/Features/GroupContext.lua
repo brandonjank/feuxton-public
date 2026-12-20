@@ -9,12 +9,16 @@ function feature.classID(class)
     return classIDs[class] or 0
 end
 
--- Keep false/zero distinct from unknown and never inspect protected scalars/tables.
+-- Observations are read-only. Reuse just the four fixed scalar results.
+-- Always query the API first. Never intern spell IDs, names or secret values.
+local yes,no={status="observed",value=true},{status="observed",value=false}
+local unknown,restricted={status="unknown"},{status="restricted"}
 function feature.scalar(value)
-    if type(issecretvalue)=="function" and issecretvalue(value) then return {status="restricted"} end
+    if type(issecretvalue)=="function" and issecretvalue(value) then return restricted end
     local kind=type(value)
-    if kind~="boolean" and kind~="number" and kind~="string" then return {status="unknown"} end
-    if kind=="number" and (value~=value or value==math.huge or value==-math.huge) then return {status="unknown"} end
+    if kind=="boolean" then return value and yes or no end
+    if kind~="number" and kind~="string" then return unknown end
+    if kind=="number" and (value~=value or value==math.huge or value==-math.huge) then return unknown end
     return {status="observed",value=value}
 end
 -- Pass the API and arguments directly. A closure and packed argument table for
