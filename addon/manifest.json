@@ -1,9 +1,9 @@
 {
     "schemaVersion":  1,
-    "addonVersion":  "1.221.0",
+    "addonVersion":  "1.221.1",
     "interfaceVersion":  16001,
     "contract":  "feuxton-dense-v113",
-    "sourceRevision":  "2006a87111a22757be6ef4fbf035c158d4804b5f",
+    "sourceRevision":  "e7d0b16637b27f6a1e23a3f2d21fd187b62adbed",
     "files":  [
                   {
                       "path":  "Activity.lua",
@@ -112,13 +112,13 @@
                   },
                   {
                       "path":  "Features/ControlEffects.lua",
-                      "sha256":  "6E9906A8AD158A11683A114B99E9D91BFEBFD1F3AA4BBF56C2EC4145CC4C3FEA",
-                      "size":  69392
+                      "sha256":  "7EDC41FE2BE13FEE3551F5B4DDE6BEB99244A6DE48C75A1793E5CE7934E6F51C",
+                      "size":  69355
                   },
                   {
                       "path":  "Features/Equipment.lua",
-                      "sha256":  "EAD422770F23CEAB501F8268E251D592CB675414DE78AC205BD77FCA9D09772F",
-                      "size":  12125
+                      "sha256":  "2B797C8C1A65A2AC4586458A77D75071CF94442177C4BAFF55AE4246F06C61B4",
+                      "size":  12251
                   },
                   {
                       "path":  "Features/Fishing.lua",
@@ -257,12 +257,12 @@
                   },
                   {
                       "path":  "Feuxton.lua",
-                      "sha256":  "554E61434DF88597524CD09A12E7BD4862A6597EE3A7415576BD2EB673F55487",
+                      "sha256":  "55EB99B021F65BC2CA8D1D49E135D84F2D35BF333102028E5EFDBAF15771D140",
                       "size":  6974
                   },
                   {
                       "path":  "Feuxton.toc",
-                      "sha256":  "F977EDFB100B61CA02815DFA6403172C08E234AA6F49A182D938A8E4B8B74B42",
+                      "sha256":  "2F644F7EBAF4D744A1EEB19F5EC6A196949B3D2A9F83806186F5CE99FEF1B366",
                       "size":  1657
                   },
                   {
@@ -337,8 +337,8 @@
                   },
                   {
                       "path":  "WireMetadata.lua",
-                      "sha256":  "E122C7AF891EA6ECFA79D8F6303A967D4EC82C4A3ABDF488269174C427776D68",
-                      "size":  7456
+                      "sha256":  "367823D7303EBE189DE377D9841F5CE61857ED029D9AF9D7797888F8207D8316",
+                      "size":  8852
                   }
               ]
 }
