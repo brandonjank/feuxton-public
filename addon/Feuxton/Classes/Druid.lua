@@ -15,6 +15,12 @@ local spellOverrides={
 -- presence/absence. Other builds/ranks retain first-presence verification.
 spellOverrides["druid.rake"]={nativeAuraIDs={["70938"]={[1822]=1822},["71309"]={[9904]=9904}}}
 spellOverrides["druid.rip"]={nativeAuraIDs={["70938"]={[9492]=9492}}}
+-- Balance on 71542. The player's matching cast receipts and HARMFUL|PLAYER
+-- indicators confirmed these three rank filters. The live indicator still
+-- supplies the value. Other ranks and clients need independent evidence.
+spellOverrides["druid.faerieFire"]={nativeAuraIDs={["71542"]={[9907]=9907}}}
+spellOverrides["druid.moonfire"]={nativeAuraIDs={["71542"]={[9835]=9835}}}
+spellOverrides["druid.insectSwarm"]={nativeAuraIDs={["71542"]={[24977]=24977}}}
 for _,spec in ipairs(H.specs) do for field,value in pairs(spellOverrides[spec.key] or {}) do spec[field]=value end end
 H.healingSpecs={H.specs[2],H.specs[25],H.specs[26],H.specs[27],H.specs[28],H.specs[38]}
 H.buffSpecs={H.specs[30],H.specs[31]}
