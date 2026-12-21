@@ -1,6 +1,7 @@
 -- Current main-hand evidence and one-shot use of a saved set after a spec switch.
 local _,ns=...
 local E={revision=1}
+local wire=ns.wire.equipment
 ns.features.Equipment=E
 local function number(value,maximum)
     return not ns.state.isSecret(value) and type(value)=="number" and value>=0 and value==math.floor(value) and value<=(maximum or 2147483647) and value or nil
@@ -193,7 +194,7 @@ local function transitionObservation(t,now)
     return ready,t.setID,code
 end
 function E.observe()
-    local S=ns.state;local state,id,classID,subclassID=0,0,255,255
+    local S=ns.state;local state,id,classID,subclassID=0,0,wire.unknownClass,wire.unknownClass
     if not S.isSecret(GetInventoryItemID) and type(GetInventoryItemID)=="function"then
         local ok,value=pcall(GetInventoryItemID,"player",16)
         if ok and not S.isSecret(value)then
@@ -206,7 +207,7 @@ function E.observe()
                     if api then
                         local values={pcall(api,id)}
                         if values[1]==true and number(values[2])==id then
-                            local c,s=number(values[7],254),number(values[8],254)
+                            local c,s=number(values[7],wire.unknownClass-1),number(values[8],wire.unknownClass-1)
                             if c~=nil and s~=nil then classID,subclassID=c,s end
                         end
                     end
@@ -230,16 +231,19 @@ function E.packet(tick,now)
     local controls,key=0,""
     local F=ns.features.Fishing
     if state==2 and classID==2 and subclassID==20 and F then controls,key=F.controlsObservation() end
-    assert(#key<=24,"fishing controls key capacity")
-    local packet=ns.wire.schemas.equipment..S.bytes(S.setupSession,4)..S.bytes(tick,4)..S.bytes(state,1)..S.bytes(id,4)
-        ..S.bytes(classID,1)..S.bytes(subclassID,1)..S.bytes(E.revision,4)
-        ..S.bytes(controls,1)..S.bytes(#key,1)..key
+    assert(#key<=wire.keyLimit,"fishing controls key capacity")
+    local packet=ns.wire.schemas.equipment..wire.prefix(S.bytes,{
+        session=S.setupSession,tick=tick,state=state,itemID=id,classID=classID,subclassID=subclassID,
+        revision=E.revision,controls=controls,keyLength=#key
+    })..key
     local t=E.transition
     if t then
         if not now or now>t.deadline then E.transition=nil
         else
             local status,setID,binding=transitionObservation(t,now)
-            local extended=packet..S.bytes(t.serial,4)..S.bytes(t.group,1)..S.bytes(status,1)..S.bytes(setID,4)..S.bytes(binding,2)
+            local extended=packet..wire.transition(S.bytes,{
+                serial=t.serial,group=t.group,status=status,setID=setID,binding=binding
+            })
             return extended..S.bytes(S.adler32(extended),4),packet
         end
     end

@@ -7,7 +7,8 @@ local checkControlUntil
 -- Freedom has its own recipient receipt but shares the Paladin's GCD.
 -- Both public cooldown reads and the native dial must include it.
 X.freedom={key="paladin.freedom",name="Blessing of Freedom",support=true,offGlobalCooldown=false}
-X.units={"player","party1","party2","party3","party4","target","mouseover"}
+local wire=ns.wire.control
+X.units=wire.units
 -- Keep the original Purify slot stable for existing HHX7 recordings.
 local purifySpec={key="paladin.purify",name="Purify",unit="player"}
 local cleanseSpec={key="paladin.cleanse",name="Cleanse",unit="player",pinnedSpellID=4987}
@@ -288,7 +289,6 @@ local engagementTargets={"player","pet","party1","party2","party3","party4"}
 -- and choosing it would skip Attack's swing, spellbook and action-bar checks.
 local probeNames={PALADIN={"Holy Strike"},SHAMAN={"Primal Strike","Stormstrike"},WARRIOR={"Rend"},ROGUE={"Sinister Strike"},DRUID={"Claw"}}
 local noProbeNames={}
-local effectKeys={"movement","forsaken","stun","curse","stoneform"}
 local inRangeColor,outOfRangeColor,unknownRangeColor={0,1,0,1},{1,0,0,1},{1,.65,0,1}
 local protectionPackRangeColor={0,1,1,1}
 local meleeItem=8149
@@ -1022,31 +1022,31 @@ function X.packet(tick)
   -- party or raid. The app also joins the exact same-tick HHB3 identity.
   local grouped=unit=="mouseover" and class=="PALADIN" and groupedMouseover()
   local covered=index<=5 or grouped
-  local identity=covered and G.text(G.read(UnitGUID,1,unit),40) or ""
+  local identity=covered and G.text(G.read(UnitGUID,1,unit),wire.identityLimit) or ""
   if index==1 then selfIdentity=identity end
   if grouped and (identity=="" or identity==selfIdentity) then grouped=false;covered=false;identity="" end
   local effects=covered and X.effects(unit) or {};local ef=0
   if unit=="player" then
    playerEffects=effects
    -- Stop only. Never turn this into evidence that an escape is usable.
-   if effects.thunderRoar then ef=2048 end
-   if class=="PALADIN" and checkControlUntil and GetTime()<checkControlUntil then ef=ef+4096 end
+   if effects.thunderRoar then ef=wire.effectsThunderRoar end
+   if class=="PALADIN" and checkControlUntil and GetTime()<checkControlUntil then ef=ef+wire.effectsCheckControl end
   end
   if grouped then
-   hoverIdentity=identity;ef=1024
+   hoverIdentity=identity;ef=wire.effectsGroupedMouseover
    if value(UnitGUID,unit)==identity then hoverEffects=effects end
   end
-  for i,key in ipairs(effectKeys) do ef=ef+flag(effects[key])*4^(i-1) end
+  ef=ef+wire.packEffects(flag,effects)
   local spell,rangeOK,rangeRaw
   -- Party observations still protect an active Freedom from blessing upkeep.
   -- Current app delivery limits casts to self and a verified grouped hover.
   if class=="PALADIN" and covered then
    if unit=="player" then spell,rangeOK,rangeRaw=freedom,freedomRangeOK,freedomRangeRaw else spell,rangeOK,rangeRaw=F.spell(X.freedom,unit) end
   else spell={id=0} end
-  local sf=G.code(spell.learned)+G.code(spell.usable)*4+G.code(spell.mana)*16+G.code(spell.ready)*64+G.code(spell.range)*256
+  local sf=wire.packFreedom(G.code,spell)
   local presence
   if class=="PALADIN" and covered then presence=active(X.freedom.name,unit,helpful) end
-  packet=packet..S.bytes(#identity,1)..identity..S.bytes(ef,2)..S.bytes(sf,2)..S.bytes(flag(presence),1)
+  packet=packet..S.bytes(#identity,1)..identity..S.bytes(ef,wire.effectsBytes)..S.bytes(sf,wire.freedomBytes)..S.bytes(flag(presence),1)
   if X.ranges and (freedom.id or 0)>0 then
    local painted,result=pcall(ns.features.RangeTracking.paintBoolean,X.ranges[index],rangeRaw,inRangeColor,outOfRangeColor)
    if not rangeOK or not painted or result~=true then ns.features.RangeTracking.paintColor(X.ranges[index],1,.65,0,1) end
@@ -1071,10 +1071,10 @@ function X.packet(tick)
  local paladin=class=="PALADIN"
  local purify,purifyKey,purifyUse,purifyFlags=selfCleanseReading(S,G,F,paladin and purifySpec,class,X.purifyTile)
  local effects=playerEffects
- local nativeFlags=(X.nativeControl.selfMovement.ready and 16 or 0)
-  +(undead(race) and X.nativeControl.selfForsaken.ready and 32 or 0)
-  +(hoverWitness(hoverIdentity,now) and 64 or 0)
- packet=packet..S.bytes(paladin and 1 or 0,1)..S.bytes(purify.id or 0,4)..S.bytes(purifyKey,2)..S.bytes(purifyUse,1)..S.bytes(purifyFlags,1)..S.bytes(flag(effects.poison)+flag(effects.disease)*4+nativeFlags,1)
+ local nativeFlags=(X.nativeControl.selfMovement.ready and wire.nativeSelfMovement or 0)
+  +(undead(race) and X.nativeControl.selfForsaken.ready and wire.nativeSelfForsaken or 0)
+  +(hoverWitness(hoverIdentity,now) and wire.nativeMouseoverMovement or 0)
+ packet=packet..S.bytes(paladin and 1 or 0,1)..S.bytes(purify.id or 0,4)..S.bytes(purifyKey,2)..S.bytes(purifyUse,1)..S.bytes(purifyFlags,1)..S.bytes(wire.packNative(flag,effects)+nativeFlags,wire.nativeBytes)
  packet=packet..S.bytes(flag(effects.debuffsComplete),1)..S.bytes(#effects.debuffs,1)
  for _,aura in ipairs(effects.debuffs) do packet=packet..S.bytes(aura.id,4)..S.bytes(aura.types,1) end
  packet=packet..optionalSupport(S,paladin,contexts[5])

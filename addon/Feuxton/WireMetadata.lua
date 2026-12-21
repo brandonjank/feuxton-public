@@ -144,7 +144,32 @@ local managedKeys = {
     rest = { "SHIFT-F1", "SHIFT-F2", "SHIFT-F3", "SHIFT-F4", "SHIFT-F5", "SHIFT-F6", "SHIFT-F7", "SHIFT-F8", "SHIFT-F9", "SHIFT-F11", "SHIFT-F12", "CTRL-F1", "CTRL-F2", "CTRL-F3", "CTRL-F5", "CTRL-F6", "CTRL-F7", "CTRL-F8", "CTRL-F9", "CTRL-F10", "CTRL-F11" },
 }
 local hunterFeignDeath = { active = 13, unknown = 14, native = 15 }
-ns.wire = { ids = ids, schemas = schemas, managedKeys = managedKeys, hunterFeignDeath = hunterFeignDeath, hunterMouseoverToken = "~mouseover", sourceSchema = sourceSchema, previewByClass = {
+local control = {
+    units = { "player", "party1", "party2", "party3", "party4", "target", "mouseover" },
+    identityLimit = 40,
+    effectsBytes = 2,
+    packEffects = function(code, row) return code(row["movement"])*1 + code(row["forsaken"])*4 + code(row["stun"])*16 + code(row["curse"])*64 + code(row["stoneform"])*256 end,
+    effectsGroupedMouseover = 1024,
+    effectsThunderRoar = 2048,
+    effectsCheckControl = 4096,
+    freedomBytes = 2,
+    packFreedom = function(code, row) return code(row["learned"])*1 + code(row["usable"])*4 + code(row["mana"])*16 + code(row["ready"])*64 + code(row["range"])*256 end,
+    nativeBytes = 1,
+    packNative = function(code, row) return code(row["poison"])*1 + code(row["disease"])*4 end,
+    nativeSelfMovement = 16,
+    nativeSelfForsaken = 32,
+    nativeMouseoverMovement = 64,
+}
+local equipment = {
+    keyLimit = 24, unknownClass = 255,
+    prefix = function(bytes, row)
+        return bytes(row["session"],4)..bytes(row["tick"],4)..bytes(row["state"],1)..bytes(row["itemID"],4)..bytes(row["classID"],1)..bytes(row["subclassID"],1)..bytes(row["revision"],4)..bytes(row["controls"],1)..bytes(row["keyLength"],1)
+    end,
+    transition = function(bytes, row)
+        return bytes(row["serial"],4)..bytes(row["group"],1)..bytes(row["status"],1)..bytes(row["setID"],4)..bytes(row["binding"],2)
+    end,
+}
+ns.wire = { control = control, equipment = equipment, ids = ids, schemas = schemas, managedKeys = managedKeys, hunterFeignDeath = hunterFeignDeath, hunterMouseoverToken = "~mouseover", sourceSchema = sourceSchema, previewByClass = {
     [1] = ids.guide,
     [7] = ids.paladinPreview,
     [2] = ids.shamanPreview,
