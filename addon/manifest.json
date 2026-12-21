@@ -1,9 +1,9 @@
 {
     "schemaVersion":  1,
-    "addonVersion":  "1.220.1",
+    "addonVersion":  "1.221.0",
     "interfaceVersion":  16001,
     "contract":  "feuxton-dense-v113",
-    "sourceRevision":  "ee7d7d39caf0168907da71a88f0c802f045cafc4",
+    "sourceRevision":  "2006a87111a22757be6ef4fbf035c158d4804b5f",
     "files":  [
                   {
                       "path":  "Activity.lua",
@@ -17,8 +17,8 @@
                   },
                   {
                       "path":  "Classes/Druid.lua",
-                      "sha256":  "0BF1CE584FE38FE794CEA9F898F176C9D95099D0541692FABB2B1CFB4E42DDFD",
-                      "size":  16447
+                      "sha256":  "60E7B9FFF773A9A86983369976BB136A3164DC5797AE4C4F82FCAC61F51C4400",
+                      "size":  17816
                   },
                   {
                       "path":  "Classes/Hunter.lua",
@@ -167,8 +167,8 @@
                   },
                   {
                       "path":  "Features/Interrupts.lua",
-                      "sha256":  "6D94BBD92E1A8850C18D806885BC58B45A8F18C2D76450D7F1004D0CFCB12272",
-                      "size":  21196
+                      "sha256":  "E5E8154AAC15A26C10405FDA292C45997F59155C9C5DED57AE16CE85A3E24644",
+                      "size":  24472
                   },
                   {
                       "path":  "Features/MineralTracking.lua",
@@ -227,8 +227,8 @@
                   },
                   {
                       "path":  "Features/SpellBridge.lua",
-                      "sha256":  "53C5BE5905DE2B765CC0BB3E37DEA085D66E0DEB0C73FA1711C446DCD20B93E2",
-                      "size":  17503
+                      "sha256":  "759F0EDE5BEB4EE223018BAA28D72AEA28D519343F262843258197A34CAB1DAA",
+                      "size":  17651
                   },
                   {
                       "path":  "Features/Tangleclaw.lua",
@@ -257,12 +257,12 @@
                   },
                   {
                       "path":  "Feuxton.lua",
-                      "sha256":  "AA498C6924CC8D2E8B3F5614D5A36178C5F3702454FA79337D55ABFBE8151667",
+                      "sha256":  "554E61434DF88597524CD09A12E7BD4862A6597EE3A7415576BD2EB673F55487",
                       "size":  6974
                   },
                   {
                       "path":  "Feuxton.toc",
-                      "sha256":  "8B71E8276A0A487BB6DB28DCD298BAE0ACC6DDDF656B535FD5F4E45DBA11D197",
+                      "sha256":  "F977EDFB100B61CA02815DFA6403172C08E234AA6F49A182D938A8E4B8B74B42",
                       "size":  1657
                   },
                   {
