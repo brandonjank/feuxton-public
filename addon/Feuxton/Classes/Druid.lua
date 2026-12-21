@@ -49,6 +49,25 @@ function H.biteMinimum(S,id,known)
  for point=2,5 do if values[point]<values[point-1]then return nil end end
  return values
 end
+-- The class slots have their own AuraContainer. Refreshing the shared
+-- target strip does not rebind those slots after an A -> B -> A switch.
+-- Ask for a full view once, then let one paint complete before trusting
+-- a native match or absence. Public evidence remains independent.
+local balanceDebuff={["druid.faerieFire"]=true,["druid.moonfire"]=true,["druid.insectSwarm"]=true}
+function H.targetAurasReady(bridge,generation,now)
+ local current=bridge.targetContainer
+ if not current then return false end
+ if bridge.targetGeneration~=generation or bridge.refreshedContainer~=current then
+  bridge.targetGeneration=generation;bridge.refreshedContainer=current
+  bridge.refreshRetryAt=nil;bridge.targetSettledAt=nil
+ end
+ if bridge.targetSettledAt then return now>=bridge.targetSettledAt end
+ if bridge.refreshRetryAt and now<bridge.refreshRetryAt then return false end
+ local ok,result=pcall(current.UpdateAllAuras,current)
+ if ok and result~=false then bridge.targetSettledAt=now+.1
+ else bridge.refreshRetryAt=now+.5 end
+ return false
+end
 function H.initializePreview()
  local S=ns.state;local G=ns.features.GroupContext;local R=ns.features.RangeTracking;local B=ns.features.SpellBridge
  if G.text(G.read(UnitClass,2,"player"),16)~="DRUID" then return end
@@ -122,7 +141,7 @@ function H.initializePreview()
  end
  local errorEvents=CreateFrame("Frame",nil,bridge.panel);errorEvents:RegisterEvent("UI_ERROR_MESSAGE");errorEvents:RegisterEvent("PLAYER_TARGET_CHANGED")
  errorEvents:SetScript("OnEvent",function(_,event,id,text)
-  if event=="PLAYER_TARGET_CHANGED"then H.behindAt=nil;return end
+  if event=="PLAYER_TARGET_CHANGED"then H.behindAt=nil;bridge.targetGeneration=nil;return end
   local code=integer(S,id,0,2147483647);local label=G.text(G.scalar(text),200)
   local expected=S.readableCall(function()return LE_GAME_ERR_BADATTACKPOS end);local expectedText=S.readableCall(function()return SPELL_FAILED_NOT_BEHIND end)
   if(type(expected)=="number"and code==expected)or(type(expectedText)=="string"and label==expectedText)then H.behindSequence=((H.behindSequence or 0)+1)%4294967296;H.behindAt=GetTime();H.behindGeneration=S.auraGeneration end
@@ -162,14 +181,19 @@ function H.initializePreview()
    end;bool(pair[1],onPlayer);bool(pair[2],near)
   end
   local packet=ns.wire.schemas.druidPreview..S.bytes(S.setupSession,4)..S.bytes(tick,4)..S.bytes(level,1)..S.bytes(S.updateRateMs,2)..S.bytes(S.auraGeneration,1)..S.bytes(#H.specs,1)..S.bytes(S.bindingsValid and 2 or 0,1)
-  local settled=GetTime()>=(bridge.settledAt or math.huge)
+  local now=GetTime()
+  local settled=now>=(bridge.settledAt or math.huge)
+  local targetReady=H.targetAurasReady(bridge,S.auraGeneration,now)
   for i,spec in ipairs(H.specs)do
    local r=readings[i];local key=S.managedSpells and S.managedSpells.deliveryCode("DRUID",spec.managedName or spec.name) or 0
    local flags=0;for j,value in ipairs({r.learned,r.usable,r.mana,r.range,r.ready,r.aura or{}})do flags=flags+G.code(value)*4^(j-1)end
    local ms=castTimes[i]
    if ms==nil then local info=S.readableCall(S.spellAPI.GetSpellInfo,r.id);ms=integer(S,S.safeField(info,"castTime"),0,10000)end
    ms=ms or 65535
-   local usage=S.spellUseCode(spec.key)+(settled and bridge.absence and bridge.absence[i]and 4 or 0)+(settled and bridge.configured and bridge.configured[i]and 8 or 0)
+   -- Do not invalidate earned proof for unrelated filters (e.g. Feral
+   -- bleeds) during the Balance target refresh.
+   local ready=settled and (not balanceDebuff[spec.key] or targetReady)
+   local usage=S.spellUseCode(spec.key)+(ready and bridge.absence and bridge.absence[i]and 4 or 0)+(ready and bridge.configured and bridge.configured[i]and 8 or 0)
    packet=packet..S.bytes(r.id,4)..S.bytes(key,2)..S.bytes(flags,2)..S.bytes(usage,1)..S.bytes(ms,2)
   end
   local stealth=G.read(IsStealthed,1);if stealth.status~="observed"then stealth=readings[11].aura or{}end

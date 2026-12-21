@@ -40,12 +40,75 @@ end
 -- Restricted range, cooldown and cast flags only reach native color APIs.
 local extra
 local extraAnchorY=24 -- local to the lower native band (original panel y52)
+-- UnitCreatureType can restrict both results even outside combat. A native
+-- gauge receives the typed ID directly, just like the Druid combo display.
+-- A full seven steps is Humanoid. All higher IDs saturate at eight.
+local function humanoid(state,unit,index,generation,tick)
+    local ok,name,id=pcall(UnitCreatureType,unit)
+    local S=ns.state
+    local gauge=state.types[index]
+    gauge.valid:SetColorTexture(0,0,0,1)
+    if not ok then return 0 end
+    local publicName=not S.isSecret(name) and type(name)=="string" and name~=""
+    if not S.isSecret(id) then
+        if type(id)=="number" and id>0 and id<=255 and id==math.floor(id) then
+            if publicName and (name=="Humanoid")~=(id==7) then return 0,true end
+            return id==7 and 2 or 1
+        end
+    elseif not publicName and pcall(gauge.bar.SetValue,gauge.bar,id) then
+        gauge.valid:SetColorTexture((40+60*index)/255,(generation*37%256)/255,(tick*17%256)/255,1)
+    end
+    if not publicName then return 0 end
+    return name=="Humanoid" and 2 or 1
+end
+-- This small optional lane lives entirely inside the old interrupt margin.
+-- Public IDs are checksummed against this HHK2. A restricted ID goes straight
+-- to the numeric widget, never to a Lua comparison, cache or RGB encoding.
+local function instanceMap()return select(8,GetInstanceInfo()) end
+local function creatureLane(state,checksum,conflict)
+    local S=ns.state
+    local raw=S.readableCall(UnitGUID,"target")
+    local entry=type(raw)=="string" and tonumber(raw:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-%x+$")) or nil
+    local id,kind=0,0
+    if raw~=nil and not entry then conflict=true end
+    local ok,value=pcall(UnitCreatureID,"target")
+    ns.rendering.clearText(state.creatureText)
+    if not conflict then
+        if ok and S.isSecret(value) then
+            if not entry and pcall(state.creatureText.SetFormattedText,state.creatureText,"%d",value) then kind=2 end
+        elseif ok and value~=nil and value~=0 then
+            if type(value)~="number" or entry and value~=entry then conflict=true else entry=value end
+        end
+        if entry and entry>0 and entry<16777216 and entry==math.floor(entry) then id,kind=entry,1 end
+    end
+    if conflict then id,kind=0,3 end
+    local instance=S.readableCall(instanceMap)
+    local zone=(instance==229 or instance==nil and S.readableCall(GetRealZoneText)=="Blackrock Spire") and 1 or 0
+    local body=S.bytes(id,3)..S.bytes(kind,1)..S.bytes(zone,1)..S.bytes(197,1)
+    local bytes=body..S.bytes(S.adler32(S.bytes(checksum,4)..body),4).."\000\000"
+    for i,p in ipairs(state.creatureCells) do
+        local r,g,b=bytes:byte(i*3-2,i*3)
+        p:SetColorTexture(r/255,g/255,b/255,1)
+    end
+end
 local function extraState()
     if extra then return extra end
     local S=ns.state;local panel=S.paladinNativeTail
     if not panel then return nil end
     local R=ns.features.RangeTracking
     extra={identity=nil,generation=0,sequence=0,active=nil,channel=nil,cells={},stamp={}}
+    extra.types={}
+    for index=1,2 do
+        local gauge=ns.features.SpellBridge.createManaCost(panel,20+(index-1)*48,extraAnchorY+6,32)
+        gauge.bar:SetMinMaxValues(0,8);gauge.bar:SetValue(0)
+        gauge.valid:SetColorTexture(0,0,0,1);extra.types[index]=gauge
+    end
+    extra.creatureText=ns.rendering.numberFont(panel,122,22,58,18)
+    extra.creatureCells={}
+    for i=1,4 do
+        local p=panel:CreateTexture(nil,"OVERLAY");p:SetSize(4,4)
+        p:SetPoint("TOPLEFT",94+(i-1)*6,-(extraAnchorY+12));extra.creatureCells[i]=p
+    end
     for i=1,11 do
         local p=panel:CreateTexture(nil,"OVERLAY");p:SetSize(4,4);p:SetPoint("TOPLEFT",20+(i-1)*6,-extraAnchorY);R.initialize(p,1,.65,0,1);extra.cells[i]=p
     end
@@ -208,8 +271,8 @@ function I.extraPacket(tick)
     local identity=G.text(G.read(UnitGUID,1,"mouseover"),40) or ""
     if identity~=state.identity then state.identity=identity;state.generation=(state.generation+1)%4294967296;state.sequence=(state.sequence+1)%65536;state.active=nil;state.channel=nil;state.activity=nil;state.eventID=nil end
     local function flag(fn,...)return G.code(G.read(fn,1,...))end
-    local function humanoid(unit)local v=G.read(UnitCreatureType,1,unit);return v.status=="observed" and type(v.value)=="string" and {status="observed",value=v.value=="Humanoid"} or {}end
-    local flags=flag(UnitExists,"mouseover")+flag(UnitIsDeadOrGhost,"mouseover")*4+flag(UnitCanAttack,"player","mouseover")*16+flag(UnitIsUnit,"mouseover","player")*64+flag(UnitIsVisible,"mouseover")*256+flag(UnitIsUnit,"mouseover","target")*1024+G.code(humanoid("mouseover"))*4096
+    local selectedType,typeConflict=humanoid(state,"target",1,S.auraGeneration,tick)
+    local flags=flag(UnitExists,"mouseover")+flag(UnitIsDeadOrGhost,"mouseover")*4+flag(UnitCanAttack,"player","mouseover")*16+flag(UnitIsUnit,"mouseover","player")*64+flag(UnitIsVisible,"mouseover")*256+flag(UnitIsUnit,"mouseover","target")*1024+humanoid(state,"mouseover",2,state.generation,tick)*4096
     local casting,blocked,name,id,startMs,endMs=publicCast("mouseover",false)
     local channeling,channelBlocked,channelName,channelID,channelStart,channelEnd=publicCast("mouseover",true)
     local current,channel
@@ -244,7 +307,7 @@ function I.extraPacket(tick)
     elseif bandageA.status=="observed" and bandageB.status=="observed" then bandage={status="observed",value=false}
     else bandage={} end
     local auraProof=extraNativeAuras(state)+G.code(extraPublicAura("target",20066,"Repentance","HARMFUL"))+4*G.code(bandage)
-    local packet=ns.wire.schemas.interruptTargets..S.bytes(S.setupSession,4)..S.bytes(tick,4)..S.bytes(S.auraGeneration,1)..S.bytes(S.setupRevision or 0,4)..S.bytes(target.id,4)..S.bytes(binding(targetSpec),2)..S.bytes(binding(hoverSpec),2)..S.bytes(use,1)..S.bytes(spellFlags,1)..S.bytes(G.code(target.range)+G.code(hover.range)*4,1)..S.bytes(G.code(humanoid("target")),1)..S.bytes(state.generation,4)..S.bytes(flags,2)..S.bytes(current==true and 2 or current==false and 1 or 0,1)..S.bytes(kind,1)..S.bytes(state.sequence,2)..S.bytes(id,4)..S.bytes(lead,2)..S.bytes(remaining,4)..S.bytes(hoverClock.status,1)..S.bytes(assigned and 1 or 0,1)..S.bytes(hoverClock.value,4)..S.bytes(auraProof,1)..S.bytes(#identity,1)..identity..S.bytes(#name,1)..name
+    local packet=ns.wire.schemas.interruptTargets..S.bytes(S.setupSession,4)..S.bytes(tick,4)..S.bytes(S.auraGeneration,1)..S.bytes(S.setupRevision or 0,4)..S.bytes(target.id,4)..S.bytes(binding(targetSpec),2)..S.bytes(binding(hoverSpec),2)..S.bytes(use,1)..S.bytes(spellFlags,1)..S.bytes(G.code(target.range)+G.code(hover.range)*4,1)..S.bytes(selectedType,1)..S.bytes(state.generation,4)..S.bytes(flags,2)..S.bytes(current==true and 2 or current==false and 1 or 0,1)..S.bytes(kind,1)..S.bytes(state.sequence,2)..S.bytes(id,4)..S.bytes(lead,2)..S.bytes(remaining,4)..S.bytes(hoverClock.status,1)..S.bytes(assigned and 1 or 0,1)..S.bytes(hoverClock.value,4)..S.bytes(auraProof,1)..S.bytes(#identity,1)..identity..S.bytes(#name,1)..name
     packet=packet..S.bytes(S.adler32(packet),4);assert(#packet<=134,"alternate interrupt source capacity exceeded")
     for _,p in ipairs(state.auraSignals) do R.paintColor(p,0,.25,1,1) end
     for _,p in ipairs(state.cells) do R.paintColor(p,1,.65,0,1) end
@@ -264,6 +327,7 @@ function I.extraPacket(tick)
         paintTiming(state,"mouseover",state.cells[11],kind,remaining,lead)
     end
     local checksum=S.adler32(packet:sub(1,-5))
+    creatureLane(state,checksum,typeConflict)
     for i,p in ipairs(state.stamp) do local c=math.floor(checksum/256^(i-1))%256/255;R.paintColor(p,c,c,c,1) end
     return packet
 end

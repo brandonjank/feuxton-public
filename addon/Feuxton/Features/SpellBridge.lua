@@ -228,7 +228,7 @@ function B.auras(bridge,specs,readings,observeAura)
     if S.readableCall(InCombatLockdown)~=false then return end
     bridge.auraSignature=signature;bridge.absence={};bridge.configured={};bridge.auraRevision=((bridge.auraRevision or 0)+1)%4294967296;bridge.settledAt=GetTime()+.6
     for _,container in ipairs(bridge.containers or {}) do pcall(container.SetEnabled,container,false);pcall(container.Hide,container) end
-    bridge.containers={}
+    bridge.containers={};bridge.targetContainer=nil
     if ns.retireNativeSignalAuras then pcall(ns.retireNativeSignalAuras,bridge) end
     for _,unit in ipairs(units) do
         local container;local certified,configured={},{}
@@ -260,6 +260,11 @@ function B.auras(bridge,specs,readings,observeAura)
             end end
             container:SetUnit(unit);container:SetEnabled(true)
         end)
-        if ok then bridge.containers[#bridge.containers+1]=container;for i in pairs(certified) do bridge.absence[i]=true end;for i in pairs(configured) do bridge.configured[i]=true end elseif container then pcall(container.Hide,container) end
+        if ok then
+            bridge.containers[#bridge.containers+1]=container
+            if unit=="target" then bridge.targetContainer=container end
+            for i in pairs(certified) do bridge.absence[i]=true end
+            for i in pairs(configured) do bridge.configured[i]=true end
+        elseif container then pcall(container.Hide,container) end
     end
 end
