@@ -98,15 +98,16 @@ local function findTank(read)
  if type(count)~="number" or count<2 or count>40 or count~=math.floor(count) then return end
  local raid=read(IsInRaid)
  if type(raid)~="boolean" or not raid and count>5 then return end
- if read(GetPartyAssignment,"MAINTANK","player")~=false then return nil,true end
+ local selfMain=read(GetPartyAssignment,"MAINTANK","player")
+ if type(selfMain)~="boolean" then return nil,true end
  local fallback
  for i=1,raid and count or count-1 do
   local unit=(raid and "raid" or "party")..i
   local main=read(GetPartyAssignment,"MAINTANK",unit)
-  if main==true or main==false and not fallback and read(UnitGroupRolesAssigned,unit)=="TANK" then
+  if main==true or not selfMain and main==false and not fallback and read(UnitGroupRolesAssigned,unit)=="TANK" then
    local guid=teammateIdentity(read,unit)
    if guid then
-    local candidate={unit=unit,target=unit.."target",identity=guid,code=raid and 10+i or i,raid=raid}
+    local candidate={unit=unit,target=unit.."target",identity=guid,code=raid and 10+i or i,raid=raid,coTank=selfMain}
     if main then return candidate,true end
     fallback=candidate
    end
@@ -114,11 +115,17 @@ local function findTank(read)
  end
  return fallback,true
 end
-local function currentTank(read)
- if not tank or read(IsInRaid)~=tank.raid or read(GetPartyAssignment,"MAINTANK","player")~=false
-  or teammateIdentity(read,tank.unit)~=tank.identity then return false end
+local function currentTank(read,hasTarget)
+ if not tank or read(IsInRaid)~=tank.raid or teammateIdentity(read,tank.unit)~=tank.identity then return false end
+ local selfMain=read(GetPartyAssignment,"MAINTANK","player")
  local main=read(GetPartyAssignment,"MAINTANK",tank.unit)
- return main==true or main==false and read(UnitGroupRolesAssigned,tank.unit)=="TANK"
+ if selfMain==true then
+  -- The other marked tank is a recovery path only. A focus request
+  -- supplies no target state and can never use this branch.
+  return main==true and (hasTarget==false or hasTarget==true and read(UnitIsDeadOrGhost,"target")==true)
+   and read(UnitAffectingCombat,"player")==true and read(UnitCanAssist,"player",tank.unit)==true
+ end
+ return selfMain==false and (main==true or main==false and read(UnitGroupRolesAssigned,tank.unit)=="TANK")
 end
 local function mayFocus(read)
  return read(InCombatLockdown)==false and read(UnitAffectingCombat,"player")==false
@@ -202,7 +209,14 @@ local function refreshTank(now)
  tank=chosen
  focusSelector=refreshSelector(focusSelector,"FeuxtonRecipientFocusTarget",grouped and "focustarget")
  tankSelector=refreshSelector(tankSelector,"FeuxtonRecipientTankTarget",tank and tank.target)
- setFocusSelector=refreshSelector(setFocusSelector,"FeuxtonRecipientSetTankFocus",tank and "setfocus")
+ setFocusSelector=refreshSelector(setFocusSelector,"FeuxtonRecipientSetTankFocus",tank and not tank.coTank and "setfocus")
+end
+-- A full setup fragment can leave no room to call tankAssist before
+-- lockdown. Prepare a marked peer without advertising an action.
+function T.prepareCoTank(now)
+ if type(now)~="number" or nextTankScan and now<nextTankScan then return end
+ local read=ns.state.readableCall
+ if read(InCombatLockdown)==false and read(GetPartyAssignment,"MAINTANK","player")==true then refreshTank(now) end
 end
 local function friendlyFocus(read)
  if not teammateIdentity(read,"focus") or read(UnitCanAssist,"player","focus")~=true then return false end
@@ -232,7 +246,7 @@ function T.tankAssist(hasTarget)
   tankPinUntil=now+.75;setFocusSelector.validUntil=tankPinUntil
   return selectorBytes(setFocusSelector,tank.code+64)
  end
- if currentTank(read) and engaged(read,tank.target,hasTarget) and T.current(tankSelector) then
+ if currentTank(read,hasTarget) and engaged(read,tank.target,hasTarget) and T.current(tankSelector) then
   tankPinUntil=now+.75
   return selectorBytes(tankSelector,tank.code)
  end

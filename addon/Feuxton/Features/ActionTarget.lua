@@ -188,7 +188,7 @@ local function tapAllowed(read)
     return true
 end
 
-function A.sentryPacket(tick,coreMode,budget)
+function A.sentryPacket(tick,coreMode,budget,recoveryOnly)
     if budget and budget<A.legacySentryPackedSize then return nil end
     if coreMode~=A.inactive or A.mode()~=A.inactive or S.bindingsValid~=true
         or not ordinal(tick,uintLimit) or not ordinal(S.setupSession,uintLimit) or not ordinal(S.auraGeneration,256) then return nil end
@@ -198,6 +198,10 @@ function A.sentryPacket(tick,coreMode,budget)
     local dead,hostile,tap,guid,stationary
     if exists then dead=read(UnitIsDeadOrGhost,"target") end
     local elder=ns.features.Tangleclaw
+    -- Only spend setup bytes on a real combat handoff for a marked tank.
+    -- Leave encounters, ordinary Sentry and the active soft target on their normal path.
+    if recoveryOnly and (exists and dead~=true or elder and elder.active
+        or read(UnitAffectingCombat,"player")~=true or read(GetPartyAssignment,"MAINTANK","player")~=true) then return nil end
     if elder and (elder.active or elder.prepare) and (not budget or budget>=A.sentryPackedSize) then
         local ok,request,key,nativeReason=pcall(elder.offer,exists,dead,hard,tick)
         if ok and request then
@@ -233,7 +237,8 @@ function A.sentryPacket(tick,coreMode,budget)
     local flags=tri(exists)+4*tri(dead)+16*tri(hostile)+64*tri(tap)+256*tri(stationary)
     local packet=ns.wire.schemas.actionTarget..S.bytes(S.setupSession,4)..S.bytes(tick,4)
         ..string.char(hard,83)..S.bytes(flags,2)..(extended and string.char(turn,nearest,left) or string.char(turn,nearest))
-    if type(assist)=="string" and #assist==3 then packet=packet..assist end
+    if type(assist)=="string" and #assist==3 then packet=packet..assist
+    elseif recoveryOnly then return nil end
     return packet..S.bytes(S.adler32(packet),4)
 end
 

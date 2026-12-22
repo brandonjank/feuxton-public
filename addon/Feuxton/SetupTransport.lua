@@ -441,6 +441,24 @@ function S.denseStatePacket(now,tick)
             chunks[#chunks]=nil;count=count-1;liveBytes=liveBytes-#courtesyChunk;S.courtesyDeferred=true
         end
     end
+    -- A setup fragment normally consumes every spare byte. Fit a verified
+    -- main-tank handoff first, leaving a slot and at least one setup byte.
+    -- All combat and courtesy sources above keep their original budgets.
+    local actionTarget=ns.features.ActionTarget
+    local mode=actionTarget and coreIndex and floor(core.packet:byte(13)/8)%4
+    local targetReady=mode and coreAge<=150 and core.packet:byte(17)==S.auraGeneration
+        and source.actionTarget and wire.sourceSchema(classID,source.actionTarget)
+    local packedAssist=false
+    if targetReady and mode==actionTarget.inactive and setupChunk and count<23
+        and liveBytes+#setupChunk+actionTarget.tankAssistPackedSize>2304
+        and liveBytes+27+actionTarget.tankAssistPackedSize<=2304 then
+        local ok,page=pcall(actionTarget.sentryPacket,tick,mode,actionTarget.tankAssistPackedSize,true)
+        if ok and page then
+            local chunk=sourceChunk(source.actionTarget,0,packedSource(source.actionTarget,page,classID))
+            chunks[#chunks+1]=chunk;count=count+1;liveBytes=liveBytes+#chunk
+            packedAssist=true;fragmentSetup=true
+        end
+    end
     -- Reserve any fitting full setup page. When setup already needs a
     -- fragment, its minimum budget still includes at least one payload byte.
     local auraDiagnostics=ns.features.AuraDiagnostics
@@ -522,13 +540,17 @@ function S.denseStatePacket(now,tick)
             chunks[#chunks+1]=chunk;count=count+1;liveBytes=liveBytes+#chunk
         end
     end
-    local actionTarget=ns.features.ActionTarget
     if actionTarget then
-        local mode=coreIndex and floor(core.packet:byte(13)/8)%4
         local sentry=mode==actionTarget.inactive
-        if sentry then actionTarget.invalidate() end
-        if (sentry or mode==actionTarget.active) and coreAge<=150 and core.packet:byte(17)==S.auraGeneration
-            and source.actionTarget and wire.sourceSchema(classID,source.actionTarget)
+        if sentry then
+            actionTarget.invalidate()
+            if targetReady and not packedAssist and S.bindingsValid==true and
+                (count>=24 or 2304-liveBytes<actionTarget.tankAssistPackedSize) then
+                local selectors=ns.features.RecipientTargeting
+                if selectors and selectors.prepareCoTank then pcall(selectors.prepareCoTank,now) end
+            end
+        end
+        if not packedAssist and targetReady and (sentry or mode==actionTarget.active) and core.packet:byte(17)==S.auraGeneration
             and 2304-liveBytes>=(sentry and actionTarget.legacySentryPackedSize or actionTarget.packedSize) and count<24 then
             local ok,page=pcall(sentry and actionTarget.sentryPacket or actionTarget.packet,tick,mode,2304-liveBytes)
             if ok and page then
