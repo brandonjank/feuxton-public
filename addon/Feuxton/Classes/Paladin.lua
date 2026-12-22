@@ -552,6 +552,8 @@ function paladin.swingClockBytes()
     return S.bytes(flags,1)..S.bytes(clock.sequence,4)..S.bytes(age,2)..S.bytes(duration,2)..S.bytes(generation,1)
 end
 
+-- Draw dial bases above the black panel fill, beneath the native swipe.
+-- Same-layer ordering can leave every ready spell reading solid black.
 local function nativeCooldown(parent,dial)
     local cooldown=CreateFrame("Cooldown",nil,parent,"CooldownFrameTemplate")
     cooldown:SetAllPoints(dial)
@@ -573,7 +575,7 @@ local function initializeTrial(panel)
     for i=1,4 do dot("ARTWORK",8,446+(i-1)*9,20):SetColorTexture(0,.25,1,1) end
     trial.tiles={}
     for i,spec in ipairs(trial.spells) do
-        local tile={visualSignals={},dial=dot("BACKGROUND",8,482+(i-1)*9,20),icon=dot("ARTWORK",4,132+(i-1)*6,0)}
+        local tile={visualSignals={},dial=dot("BORDER",8,482+(i-1)*9,20),icon=dot("ARTWORK",4,132+(i-1)*6,0)}
         tile.cooldown=nativeCooldown(frame,tile.dial)
         for j=1,4 do
             local signal=dot("OVERLAY",4,70+(i-1)*24+(j-1)*6,0)
@@ -620,7 +622,7 @@ local function initializeNative(S)
     paladin.divineShieldCancelCells=rgbCells(2,482,12)
     -- Dedicated DI witness above the shield records. It never joins the
     -- ordinary spell slots or acquires a self-cast binding.
-    local intervention={dial=cell("BACKGROUND",8,492,4),known=true,spellID=19752}
+    local intervention={dial=cell("BORDER",8,492,4),known=true,spellID=19752}
     intervention.cooldown=nativeCooldown(panel,intervention.dial)
     intervention.dial:Hide();intervention.cooldown:Hide()
     paladin.interventionTile=intervention
@@ -630,7 +632,7 @@ local function initializeNative(S)
         local band,offset=nativeBand(S,y)
         local large=index<=primaryCount
         local size=large and 16 or 8
-        local tile={icon=cell("ARTWORK",size,x,y),dial=cell("BACKGROUND",size,x+(large and 18 or 0),y+(large and 0 or 8)),visualSignals={}}
+        local tile={icon=cell("ARTWORK",size,x,y),dial=cell("BORDER",size,x+(large and 18 or 0),y+(large and 0 or 8)),visualSignals={}}
         local spec=previewSpecs[key:sub(9)]
         tile.offGlobalCooldown=spec and spec.offGlobalCooldown==true or false
         tile.cooldown=nativeCooldown(band,tile.dial)
