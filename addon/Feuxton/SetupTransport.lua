@@ -354,7 +354,9 @@ function S.denseStatePacket(now,tick)
         local packet,age,positive=aggro.packet(now,tick)
         if packet then
             aggroChunk=sourceChunk(source.tankAggro,age,packedSource(source.tankAggro,packet,classID))
-            if positive then
+            if liveBytes+courtesyBudget+setupBudget+#aggroChunk>2304 then
+                aggroChunk=nil
+            elseif positive then
                 chunks[#chunks+1]=aggroChunk;count=count+1;liveBytes=liveBytes+#aggroChunk
                 optionalSlotLimit=limit;aggroChunk=nil
             end

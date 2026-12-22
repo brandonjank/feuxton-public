@@ -201,6 +201,22 @@ local function clearForbearance(unit)
     end
     return false
 end
+-- Shared spell and identity checks. Healer protection has a separate
+-- slot-specific binding and cannot arm or issue a wipe command.
+W.playerIdentity=identity
+W.protectionRank=protectionRank
+function W.canProtectHealer(id,unit,now)
+    if protectionRank()~=id or not candidate(id,unit,now) or not clearForbearance(unit) then return false end
+    local query=C_UnitAuras and C_UnitAuras.GetAuraDataByIndex
+    for i=1,40 do
+        local ok,aura=pcall(query,unit,i,"HELPFUL")
+        if not ok or S.isSecret(aura) then return false end
+        if aura==nil then return true end
+        local existing=S.safeField(aura,"spellId")
+        if type(existing)~="number" or existing==10278 or existing==5599 or existing==1022 then return false end
+    end
+    return false
+end
 local function survivor(group)
     if not matches(group) or group.playerUnit and identity(group.playerUnit)~=group.self then return end
     local ally

@@ -156,7 +156,15 @@ function T.begin(now,tick)
     polledAt,polledSession,polledGeneration=now,S.setupSession,S.auraGeneration
     local grouped=read(IsInGroup)
     if grouped~=true and read(IsInRaid)~=true then reset();return end
-    if read(UnitGroupRolesAssigned,"player")~="TANK" and read(GetPartyAssignment,"MAINTANK","player")~=true then reset();return end
+    if read(UnitGroupRolesAssigned,"player")~="TANK" and read(GetPartyAssignment,"MAINTANK","player")~=true then
+        reset()
+        local h=ns.features.PaladinHealerProtection
+        if h and S.paladinRetributionActive then
+            local ok,sample=pcall(h.begin,now,tick)
+            if ok then return sample end
+        end
+        return
+    end
 
     local playerCombat=T.playerInCombat()
     local focus=friendlyVictim("focus")
@@ -246,6 +254,13 @@ local function holdsAggro(sample,enemy,victim,recipient,enemyCombat)
 end
 
 function T.enemy(sample,enemy,exists,dead,hostile,combat)
+    if sample.healerProtection then
+        if not sample.failed and exists==true then
+            local ok=pcall(ns.features.PaladinHealerProtection.enemy,sample,enemy,exists,dead,hostile,combat,isTotem,tanking)
+            if not ok then sample.failed=true end
+        end
+        return
+    end
     if exists==false or dead==true or hostile==false or combat==false then return end
     if exists~=true or dead~=false or hostile~=true then unknown(sample);return end
     sample.sawEnemy=true
@@ -287,6 +302,10 @@ local function tri(value)
 end
 
 function T.finish(sample)
+    if sample.healerProtection then
+        if not sample.failed then pcall(ns.features.PaladinHealerProtection.finish,sample) end
+        return
+    end
     if sample.session~=S.setupSession or sample.generation~=S.auraGeneration then return end
     previous,previousTime,previousSession,previousGeneration,previousFocus=sample.candidates,sample.now,sample.session,sample.generation,sample.focusId
     local flags=sample.sawEnemy and tri(sample.healer)+4*tri(sample.focus)+16*tri(sample.focusIsHealer) or 0
@@ -296,6 +315,11 @@ function T.finish(sample)
 end
 
 function T.packet(now,tick)
+    local healer=ns.features.PaladinHealerProtection
+    if healer and S.paladinRetributionActive then
+        local ok,page=pcall(healer.packet,tick)
+        if ok and page then return page,0,true end
+    end
     if not latest or previousSession~=S.setupSession or previousGeneration~=S.auraGeneration or type(now)~="number" or now~=now then return end
     local elapsed=now-latest.at
     if elapsed<0 or elapsed>.45 then return end

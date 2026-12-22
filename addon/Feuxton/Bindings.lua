@@ -505,13 +505,15 @@ function M.refresh()
                 entry.actionTargetArcane=candidate.actionTargetSpell~=nil
                 entry.mouseoverDispel=candidate.mouseoverDispel==true
                 entry.button:SetAttribute("item",candidate.itemID and candidate.itemID>0 and "item:"..candidate.itemID or nil)
-                local cancelAura=candidate.cancelAura or candidate.cancelFury and "Righteous Fury"
+                local cancelAura=candidate.cancelAura
                 entry.cancelAura=candidate.cancelAura
                 entry.button:SetAttribute("spell",cancelAura or candidate.id>0 and candidate.id or nil);entry.button:SetAttribute("unit",candidate.unit)
                 -- One secure click commands the pet before the attack. This
                 -- also covers target changes while Mark is rate-limited; the
                 -- app never waits for pet arrival or a separate pet receipt.
-                local macro=candidate.petCommand and "/petattack [@target,harm,nodead]"
+                -- The player may enter combat after the desktop's last observation.
+                local macro=candidate.cancelFury and "/stopmacro [combat]\n/cancelaura [nocombat] Righteous Fury"
+                    or candidate.petCommand and "/petattack [@target,harm,nodead]"
                     or candidate.petFollow and "/petfollow"
                     or candidate.hunterPet and ns.features.PetSupport.hunterMacro(candidate)
                     or candidate.actionTargetSpell and ("/stopmacro [@target,exists][nocombat]\n/cast [@softenemy,harm,nodead] "..candidate.actionTargetSpell)
