@@ -1,9 +1,9 @@
 {
     "schemaVersion":  1,
-    "addonVersion":  "1.221.1",
+    "addonVersion":  "1.221.2",
     "interfaceVersion":  16001,
     "contract":  "feuxton-dense-v113",
-    "sourceRevision":  "e7d0b16637b27f6a1e23a3f2d21fd187b62adbed",
+    "sourceRevision":  "f1dbece74e28f7ff6fecee9441db9b5741a803c9",
     "files":  [
                   {
                       "path":  "Activity.lua",
@@ -12,8 +12,8 @@
                   },
                   {
                       "path":  "Bindings.lua",
-                      "sha256":  "F80B074EBAAB649BB800C5B9C0A823A12C648A66E91FAFEB3EA8ADE81534966E",
-                      "size":  72095
+                      "sha256":  "E7B7266913D66E4C0F556692EBAC3098E18C7C3C7BE6A451755C1FB4E8270E05",
+                      "size":  72246
                   },
                   {
                       "path":  "Classes/Druid.lua",
@@ -181,14 +181,19 @@
                       "size":  9849
                   },
                   {
+                      "path":  "Features/PaladinHealerProtection.lua",
+                      "sha256":  "4715ED73157EA4EE49E238D21365D2E1AD591A9228570D56AE2C2793D37BD3FD",
+                      "size":  12137
+                  },
+                  {
                       "path":  "Features/PaladinTankSwap.lua",
                       "sha256":  "0721ABC513A5F2F957415246496C4DDC44E27CE32C08E6C46A8E9C5EBEA346CB",
                       "size":  11821
                   },
                   {
                       "path":  "Features/PaladinWipeRecovery.lua",
-                      "sha256":  "E5FACB933B588C7B22DD9EEA175E27A399B094A4F9CD29CA7F4E90B7F62AA3A9",
-                      "size":  13538
+                      "sha256":  "CB98D8B98CC706BB9F065E6AC96D418185E2DFDB0B93B6B48639D1C2AFDCA45B",
+                      "size":  14310
                   },
                   {
                       "path":  "Features/PetSupport.lua",
@@ -237,8 +242,8 @@
                   },
                   {
                       "path":  "Features/TankAggro.lua",
-                      "sha256":  "BDAD01C2881AC40C1BC66FE746CB3C58A090D8E1D70B707438D03ACCB521B42E",
-                      "size":  14194
+                      "sha256":  "46EB8CC4C5E0EF64DDF5A3D448C06633C6E8EDE004783E66F0217EFA4787F76D",
+                      "size":  15082
                   },
                   {
                       "path":  "Features/Threat.lua",
@@ -257,13 +262,13 @@
                   },
                   {
                       "path":  "Feuxton.lua",
-                      "sha256":  "55EB99B021F65BC2CA8D1D49E135D84F2D35BF333102028E5EFDBAF15771D140",
+                      "sha256":  "D9E5ED8EDE8392DCE715C29E6B5E20C653E8C3FDDB2F253D364A7617D165BEEA",
                       "size":  6974
                   },
                   {
                       "path":  "Feuxton.toc",
-                      "sha256":  "2F644F7EBAF4D744A1EEB19F5EC6A196949B3D2A9F83806186F5CE99FEF1B366",
-                      "size":  1657
+                      "sha256":  "441A99F8422502DA5F231A9F496F20AF01A5C5A5D021E922E06E4B87AC673E5A",
+                      "size":  1695
                   },
                   {
                       "path":  "GuideTransport.lua",
@@ -312,8 +317,8 @@
                   },
                   {
                       "path":  "SetupTransport.lua",
-                      "sha256":  "7C36D2EC848D27826D2ABF3DB2A4E2D886A9682F981FFB314D6BF02E6B2F791E",
-                      "size":  71567
+                      "sha256":  "146D8AA996EE79D45609D5FA8287A0670CD8E8F1AB291E71EBC9FD263AF8BCB8",
+                      "size":  71678
                   },
                   {
                       "path":  "SpellCatalog.lua",
