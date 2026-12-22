@@ -1,9 +1,9 @@
 {
     "schemaVersion":  1,
-    "addonVersion":  "1.221.3",
+    "addonVersion":  "1.221.4",
     "interfaceVersion":  16001,
     "contract":  "feuxton-dense-v113",
-    "sourceRevision":  "ed30f23cd917dd3b5f9b0025519c74bceadb8bbb",
+    "sourceRevision":  "40eb49f74dcc97ca024d5755e49a7cd6e783c610",
     "files":  [
                   {
                       "path":  "Activity.lua",
@@ -32,8 +32,8 @@
                   },
                   {
                       "path":  "Classes/Paladin.lua",
-                      "sha256":  "7389661AA8635ADCA3F34175CF7A6775006E45583EB26F8C6F6ACDE9485C0294",
-                      "size":  84895
+                      "sha256":  "B13F8E15C5269D20C00B04BE3C10146D3DDBE0F0340C988F0075791A80C01431",
+                      "size":  85030
                   },
                   {
                       "path":  "Classes/Priest.lua",
@@ -262,12 +262,12 @@
                   },
                   {
                       "path":  "Feuxton.lua",
-                      "sha256":  "385C3434E8D5DEFADD8341A09752BAE96799B1B3FF5885C1D28DC945506DC698",
+                      "sha256":  "E303160250B6DE98A70A6B2AD9BCAB51A9875B9512FF436F7EA661A081EEEFA3",
                       "size":  6974
                   },
                   {
                       "path":  "Feuxton.toc",
-                      "sha256":  "27BD5CD7711AA260A63B42B72CF63ECE4F751A6C8CCB09932AA5CEFE83F12AA3",
+                      "sha256":  "288D56D4F0AD2E27F9CED00986FB6A0662C329C8073AA9564058E8F87BFA6D96",
                       "size":  1695
                   },
                   {
