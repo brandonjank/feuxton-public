@@ -1,9 +1,9 @@
 {
     "schemaVersion":  1,
-    "addonVersion":  "1.221.2",
+    "addonVersion":  "1.221.3",
     "interfaceVersion":  16001,
     "contract":  "feuxton-dense-v113",
-    "sourceRevision":  "f1dbece74e28f7ff6fecee9441db9b5741a803c9",
+    "sourceRevision":  "ed30f23cd917dd3b5f9b0025519c74bceadb8bbb",
     "files":  [
                   {
                       "path":  "Activity.lua",
@@ -72,8 +72,8 @@
                   },
                   {
                       "path":  "Features/ActionTarget.lua",
-                      "sha256":  "DA38EC3A1D06B0E29837D785CE0D515B3B25788463269BC3FBEBA8DC854998DB",
-                      "size":  12996
+                      "sha256":  "03FF5892911C2A8A45414723E51A762D043E40110F4C547A114E55CA8BF482BE",
+                      "size":  13413
                   },
                   {
                       "path":  "Features/AuraDiagnostics.lua",
@@ -217,8 +217,8 @@
                   },
                   {
                       "path":  "Features/RecipientTargeting.lua",
-                      "sha256":  "AB4B68CD9AADCA6C4CAB0A3141B51CFD696E2D4254F11C10FB50FFF23B45F6E0",
-                      "size":  17136
+                      "sha256":  "18D97B7FB59206A4827528006551F040B9535924E7D9391E66BCE84691499488",
+                      "size":  18039
                   },
                   {
                       "path":  "Features/Rendering.lua",
@@ -262,12 +262,12 @@
                   },
                   {
                       "path":  "Feuxton.lua",
-                      "sha256":  "D9E5ED8EDE8392DCE715C29E6B5E20C653E8C3FDDB2F253D364A7617D165BEEA",
+                      "sha256":  "385C3434E8D5DEFADD8341A09752BAE96799B1B3FF5885C1D28DC945506DC698",
                       "size":  6974
                   },
                   {
                       "path":  "Feuxton.toc",
-                      "sha256":  "441A99F8422502DA5F231A9F496F20AF01A5C5A5D021E922E06E4B87AC673E5A",
+                      "sha256":  "27BD5CD7711AA260A63B42B72CF63ECE4F751A6C8CCB09932AA5CEFE83F12AA3",
                       "size":  1695
                   },
                   {
@@ -317,8 +317,8 @@
                   },
                   {
                       "path":  "SetupTransport.lua",
-                      "sha256":  "146D8AA996EE79D45609D5FA8287A0670CD8E8F1AB291E71EBC9FD263AF8BCB8",
-                      "size":  71678
+                      "sha256":  "283DB4386C040D575BA96DAB0E7CEF3A501FF8B7873EBC84973D442E5362A109",
+                      "size":  73039
                   },
                   {
                       "path":  "SpellCatalog.lua",
