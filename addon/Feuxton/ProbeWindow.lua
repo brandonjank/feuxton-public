@@ -51,6 +51,17 @@ function ns.initializeDenseBridge()
     S.denseTargetStamp=stampPatch(S.hud,122,18)
     bridge.rosterStamps={}
     for i=1,6 do local x=12+(i-1)*108;bridge.rosterStamps[i]={stampPatch(S.hud,x+98,200),stampPatch(S.hud,x+102,200)} end
+    local historyCells,historyPaint,historyVisible
+    local function configureHistory(profile,pitch)
+        if pitch~=1 or profile.narrowHunter or historyCells then return end
+        local cells={}
+        for i=1,23 do
+            local p=patch(frame,7+i,2)
+            p:SetSize(1,1);p:SetColorTexture(1,1,1,1);p:SetVertexColor(0,0,0,1)
+            cells[i]=p
+        end
+        historyCells,historyPaint=cells,{colors={},blocks={},extent=0}
+    end
     function bridge.configure(profile)
         bridge.profile=profile
         local function point(p,x,y) ns.paladinTopGeometry.point(p,S.hud,x,y) end
@@ -70,6 +81,7 @@ function ns.initializeDenseBridge()
             arrange(palette,0);arrange(bridge.stateCells,offset)
             bridge.pitch=pitch
         end
+        pcall(configureHistory,profile,pitch)
         for i,p in ipairs(bridge.coreStamp) do point(p,profile.coreStamp+(i-1)*6,18) end
         point(S.denseTargetStamp,profile.targetStamp,18)
         for i,p in ipairs(bridge.guideStamp) do point(p,(profile.guideStamp or 156)+(i-1)*6,18) end
@@ -107,6 +119,16 @@ function ns.initializeDenseBridge()
     end
     local profileVitals=S.profileFunction(publishVitals,"native vitals footer (FHV3)")
     local profileSignals=S.profileFunction(publishSignals,"native timing footer (FHS3)")
+    -- Exact-pixel profiles leave two rows between the palette and HHD3.
+    -- This optional row is entirely inside the existing black backing.
+    local function publishHistory(packet)
+        local profile=bridge.profile
+        if not historyCells or not profile or profile.narrowHunter or bridge.pitch~=1 or not S.castHistoryPacket then return end
+        local page=S.castHistoryPacket(packet)
+        if not page and not historyVisible then return end
+        R.paintRGB(historyPaint,historyCells,page or "")
+        historyVisible=page~=nil
+    end
     function bridge.publishState(now)
         bridge.tick=(bridge.tick+1)%4294967296
         local feignStamp=bridge.hunterFeignStamp
@@ -116,6 +138,8 @@ function ns.initializeDenseBridge()
         end
         local packet,nativeFeign=S.denseStatePacket(now,bridge.tick);bridge.lastStatePacket=packet
         bridge.paint(bridge.stateCells,packet,24);bridge.errors.state=nil
+        local historyOK,historyError=pcall(publishHistory,packet)
+        bridge.errors.history=not historyOK and S.describe(historyError) or nil
         if bridge.profile and bridge.profile.narrowHunter and ns.classes.HUNTER.publishAspects then
             local ok,err=pcall(ns.classes.HUNTER.publishAspects,bridge.tick,packet)
             bridge.errors.aspects=not ok and S.describe(err) or nil

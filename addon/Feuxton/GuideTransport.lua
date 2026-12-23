@@ -52,6 +52,19 @@ do
         receipts[#receipts+1]={sequence=eventSequence,kind=eventKinds[event],id=id,generation=S.auraGeneration,at=at}
         if #receipts>4 then table.remove(receipts,1) end
     end)
+    local function resultBytes(receipt,now)
+        local age=receipt and now and math.min(65535,math.max(0,math.floor((now-receipt.at)*1000))) or 65535
+        return S.bytes(receipt and receipt.sequence or 0,4)..S.bytes(receipt and receipt.kind or 0,1)..S.bytes(receipt and receipt.id or 0,4)..S.bytes(receipt and receipt.generation or 0,1)..S.bytes(age,2)
+    end
+    -- The class packet stays byte-for-byte compatible. Remember only the
+    -- four entries sampled at that same instant, including their exact ages.
+    local history
+    function S.castHistoryPacket(outer)
+        if not history or not outer or #outer<23 or history.session~=S.setupSession then return end
+        local page="FCR1"..outer:sub(5,13)..outer:sub(-4)..resultBytes(history.first,history.at)
+            ..resultBytes(history.second,history.at)..history.latest
+        return page..S.bytes(S.adler32(page),4)
+    end
     S.executionBytes=function(count)
         local packet=""
         local focusCode=0
@@ -68,8 +81,14 @@ do
         local now=S.setupNumber(S.readableCall(GetTime))
         for index=1,count do
             local receipt=receipts[(count==4 and 0 or math.max(0,#receipts-count))+index]
-            local age=receipt and now and math.min(65535,math.max(0,math.floor((now-receipt.at)*1000))) or 65535
-            packet=packet..S.bytes(receipt and receipt.sequence or 0,4)..S.bytes(receipt and receipt.kind or 0,1)..S.bytes(receipt and receipt.id or 0,4)..S.bytes(receipt and receipt.generation or 0,1)..S.bytes(age,2)
+            packet=packet..resultBytes(receipt,now)
+        end
+        if count==2 then
+            history=nil
+            local older=receipts[#receipts-2]
+            if eventsAvailable and worldReady and now and older and now>=older.at and now-older.at<=1 then
+                history={at=now,session=S.setupSession,first=receipts[#receipts-3],second=older,latest=packet:sub(3)}
+            end
         end
         return packet
     end

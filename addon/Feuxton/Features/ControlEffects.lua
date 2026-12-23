@@ -704,7 +704,8 @@ local function prepareGuardedAura(S,field,key,filter,id,x,row,unit)
  X[field]=group
  local parent,y=controlParent(S,row or 18)
  local aura={unit=unit or "player",filterString=filter,r=1,g=1,b=1}
- createControlSlot(S,key,aura,parent,x,y,{includeSpellIDs={[id]=true}},group)
+ local ids=type(id)=="table" and id or {[id]=true}
+ createControlSlot(S,key,aura,parent,x,y,{includeSpellIDs=ids},group)
  if not aura.ready then return end
  local guard={unit=aura.unit,filterString=filter,r=1,g=0,b=0}
  local marker=createControlSlot(S,field.."Guard",guard,parent,x+4,y,
@@ -748,6 +749,10 @@ function X.native(class,race)
   -- establish that the player was stunned, or that a totem is protected.
   if paladin and not X.selfThunderRoar then prepareGuardedAura(S,"selfThunderRoar","playerThunderRoar","HARMFUL",1245154,156,22) end
   if paladin and not X.targetProfane then prepareGuardedAura(S,"targetProfane","targetProfaneProtection","HELPFUL",1247237,164,22,"target") end
+  -- Between the end of the unit strip and the cleanse cooldowns.
+  -- A generic Magic marker cannot identify a routine Cripple.
+  if paladin and not X.selfCripple then prepareGuardedAura(S,"selfCripple","playerCripple","HARMFUL",11443,154,118) end
+  if paladin and not X.selfSpireStun then prepareGuardedAura(S,"selfSpireStun","playerSpireStun","HARMFUL",{[16497]=true,[15618]=true},162,118) end
   if paladin and not X.selfDispels then prepareSelfDispels(S) end
   if not X.cleanseTile then X.cleanseTile=makeCleanseTile(S,paladin and 110 or narrow and 24 or 332,dialY,3) end
  end
