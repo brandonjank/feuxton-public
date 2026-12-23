@@ -1,9 +1,9 @@
 {
     "schemaVersion":  1,
-    "addonVersion":  "1.221.8",
+    "addonVersion":  "1.221.9",
     "interfaceVersion":  16001,
     "contract":  "feuxton-dense-v113",
-    "sourceRevision":  "8614572facc5bd2fe61636001955c5eb9b28e951",
+    "sourceRevision":  "f83a2af25a4e2312274853f93d491b6e23094432",
     "files":  [
                   {
                       "path":  "Activity.lua",
@@ -32,8 +32,8 @@
                   },
                   {
                       "path":  "Classes/Paladin.lua",
-                      "sha256":  "B13F8E15C5269D20C00B04BE3C10146D3DDBE0F0340C988F0075791A80C01431",
-                      "size":  85030
+                      "sha256":  "E41A0D0600FAB14CA820A39D79EB8370CD784EA95C919DAC8283771C30A4C7FD",
+                      "size":  85206
                   },
                   {
                       "path":  "Classes/Priest.lua",
@@ -112,8 +112,8 @@
                   },
                   {
                       "path":  "Features/ControlEffects.lua",
-                      "sha256":  "F2AF04B568E23FCB059358198A7FDF003F298B8088A3096DDA8027B7B25D5E1E",
-                      "size":  69454
+                      "sha256":  "B4451E097991139523EB32C0B4BB7056CD6F331C2623311FD413D83323C44151",
+                      "size":  69865
                   },
                   {
                       "path":  "Features/Equipment.lua",
@@ -186,6 +186,11 @@
                       "size":  12137
                   },
                   {
+                      "path":  "Features/PaladinPolymorph.lua",
+                      "sha256":  "E82172B7AB53A1C83F8E74729DA850D981384BB9AFD19022EA9BE1D8D0A2A0D2",
+                      "size":  8873
+                  },
+                  {
                       "path":  "Features/PaladinTankSwap.lua",
                       "sha256":  "0721ABC513A5F2F957415246496C4DDC44E27CE32C08E6C46A8E9C5EBEA346CB",
                       "size":  11821
@@ -217,8 +222,8 @@
                   },
                   {
                       "path":  "Features/RecipientTargeting.lua",
-                      "sha256":  "DAC06BDFB0C7007D0AE36E55D8A71199DF127F0D81354DCBE438A8B69AD651C4",
-                      "size":  18369
+                      "sha256":  "4E0ADC90DB8E6D63E9E927DBF3A43F1E785B0AEAC17E08DE7F76A43EC83A1D06",
+                      "size":  20275
                   },
                   {
                       "path":  "Features/Rendering.lua",
@@ -262,13 +267,13 @@
                   },
                   {
                       "path":  "Feuxton.lua",
-                      "sha256":  "3D3105959C504EE0DAD8D4BF4B886A57D3D7CCCB9C19AFDA06FAE48E7E9038AF",
+                      "sha256":  "40303ADBF89296ADA99DCB7050F4427DDD04326ECAAEEA66EBFE514CD1246655",
                       "size":  6974
                   },
                   {
                       "path":  "Feuxton.toc",
-                      "sha256":  "FCAB3DB2FFA3297B2C00A938E914E7C06DD878D1D7B71E65D179EF316044BC9C",
-                      "size":  1695
+                      "sha256":  "5DA6164F5ADF4D0BF668BA2D0CADC037203E6E36CCE24C4F830B9924AB7DE173",
+                      "size":  1726
                   },
                   {
                       "path":  "GuideTransport.lua",
@@ -302,8 +307,8 @@
                   },
                   {
                       "path":  "ProbeWindow.lua",
-                      "sha256":  "91BB1D69DA7A8008D0B65A5D34A0A50290DCABC12ABA65236B6AAC8F349AEE3D",
-                      "size":  53244
+                      "sha256":  "736C9EF7920EB4F459EC9316686CEFF33C0B6DD18270B23F0B5DCC29EB3B9A33",
+                      "size":  53515
                   },
                   {
                       "path":  "ResourceGauges.lua",
@@ -342,8 +347,8 @@
                   },
                   {
                       "path":  "WireMetadata.lua",
-                      "sha256":  "367823D7303EBE189DE377D9841F5CE61857ED029D9AF9D7797888F8207D8316",
-                      "size":  8852
+                      "sha256":  "7A1BB0FB3E10A27EC06A0FC4D525B00E663B580E2FBA307F83986D08E1A85025",
+                      "size":  9261
                   }
               ]
 }
