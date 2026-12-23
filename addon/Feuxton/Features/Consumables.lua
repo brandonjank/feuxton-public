@@ -198,13 +198,19 @@ function C.updateWellFedDescription(index)
     R.wellFedDescription=R.wellFedDescriptionKnown and description or ""
     C.refreshRestCatalog()
 end
+-- Forever lists this drink under Other. The longer Spirit buff shares its name.
+local sunfruitJuice,sunfruitDrink=13813,18140
 local function restItemInfo(id,bag,slot)
     local S=ns.state;local facts=C.publicItemFacts(id)
     if not facts then return nil end
-    if facts.classID~=0 or facts.subclassID~=5 then return false end -- actual food/drink subclass only
+    if facts.classID~=0 or (facts.subclassID~=5 and id~=sunfruitJuice)then return false end
     local useSpellID;local spell=api("GetItemSpell","GetItemSpell")
     if type(spell)=="function"then
         local ok,_,value=pcall(spell,id);if ok then useSpellID=restNumber(value);if useSpellID==0 then useSpellID=nil end end
+    end
+    if id==sunfruitJuice then
+        if not useSpellID then return nil end
+        if useSpellID~=sunfruitDrink then return false end
     end
     local descriptionAPI=S.spellAPI and S.spellAPI.GetSpellDescription or GetSpellDescription
     local useDescription=useSpellID and restText(S.readableCall(descriptionAPI,useSpellID)) or nil
@@ -340,6 +346,8 @@ function C.recovery()
             if type(name)~="string" then complete=false
             elseif name=="Food" or name==FOOD then eating=true
             elseif name=="Drink" or name==DRINK then drinking=true
+            elseif S.safeField(a,"spellId")==sunfruitDrink then drinking=true
+            elseif name=="Blessed Sunfruit Juice" and S.safeField(a,"spellId")==nil then complete=false
             elseif name=="Food & Drink" or name=="Refreshment" then eating=true;drinking=true
             elseif name==campfireName then campfireFound=true
             elseif name=="Well Fed" then wellFed=true;wellFedIndex=wellFedIndex or i end
