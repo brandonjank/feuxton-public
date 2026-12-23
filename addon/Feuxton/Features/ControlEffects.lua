@@ -765,7 +765,8 @@ function X.native(class,race)
   local x=paladin and 6+(i-1)*26 or narrow and 48+(i-1)*26 or 350+(i-1)*38
   if hunter then x=i==4 and 396 or 54+(i-1)*26 end
   local tile={}
-  tile.dial=dials:CreateTexture(nil,"BACKGROUND");tile.dial:SetSize(12,12);tile.dial:SetPoint("TOPLEFT",x,-dialTop)
+  -- Hunter places shared cooldowns on the same frame as its black header.
+  tile.dial=dials:CreateTexture(nil,hunter and "BORDER" or "BACKGROUND");tile.dial:SetSize(12,12);tile.dial:SetPoint("TOPLEFT",x,-dialTop)
   tile.cooldown=CreateFrame("Cooldown",nil,dials,"CooldownFrameTemplate");tile.cooldown:SetAllPoints(tile.dial);tile.cooldown:SetDrawEdge(false);tile.cooldown:SetDrawSwipe(true);tile.cooldown:SetSwipeColor(0,0,0,1);tile.cooldown:SetHideCountdownNumbers(true)
   tile.signals={}
   for j=1,4 do local dot=dials:CreateTexture(nil,"OVERLAY");dot:SetSize(4,4);dot:SetPoint("TOPLEFT",x+14+(j-1)%2*5,-dialTop-math.floor((j-1)/2)*5);ns.features.RangeTracking.initialize(dot,1,.65,0,1);tile.signals[j]=dot end
