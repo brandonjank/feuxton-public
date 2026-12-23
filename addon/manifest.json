@@ -1,9 +1,9 @@
 {
     "schemaVersion":  1,
-    "addonVersion":  "1.221.9",
+    "addonVersion":  "1.221.10",
     "interfaceVersion":  16001,
     "contract":  "feuxton-dense-v113",
-    "sourceRevision":  "f83a2af25a4e2312274853f93d491b6e23094432",
+    "sourceRevision":  "c86a5f9fc65db88a0071170c494fbaf7594da80d",
     "files":  [
                   {
                       "path":  "Activity.lua",
@@ -112,8 +112,8 @@
                   },
                   {
                       "path":  "Features/ControlEffects.lua",
-                      "sha256":  "B4451E097991139523EB32C0B4BB7056CD6F331C2623311FD413D83323C44151",
-                      "size":  69865
+                      "sha256":  "890A67E62C420654288587ACC6B5474C3E82786E3173D0F75211F39A1836CC51",
+                      "size":  70310
                   },
                   {
                       "path":  "Features/Equipment.lua",
@@ -267,18 +267,18 @@
                   },
                   {
                       "path":  "Feuxton.lua",
-                      "sha256":  "40303ADBF89296ADA99DCB7050F4427DDD04326ECAAEEA66EBFE514CD1246655",
-                      "size":  6974
+                      "sha256":  "56CAF66146175C9BE1454EF03C015D34CDF2E6BD0B857D7F8BE1F7550DBFA991",
+                      "size":  6975
                   },
                   {
                       "path":  "Feuxton.toc",
-                      "sha256":  "5DA6164F5ADF4D0BF668BA2D0CADC037203E6E36CCE24C4F830B9924AB7DE173",
-                      "size":  1726
+                      "sha256":  "D7FB8EDCA9F23BB41CC93F6E4938E699ADDFCB83D55FDC545809312FDEF09831",
+                      "size":  1727
                   },
                   {
                       "path":  "GuideTransport.lua",
-                      "sha256":  "AEE58A7E951A95C3DFAFE89EEA784ADC0A62549F17E6660FAE03214229069CF7",
-                      "size":  25730
+                      "sha256":  "F23E418EEE225F7E318C70B212B0A0FF2DF5D3B4C1FE7ECDE259C4E79F4E5DBB",
+                      "size":  26717
                   },
                   {
                       "path":  "Hud.lua",
@@ -307,8 +307,8 @@
                   },
                   {
                       "path":  "ProbeWindow.lua",
-                      "sha256":  "736C9EF7920EB4F459EC9316686CEFF33C0B6DD18270B23F0B5DCC29EB3B9A33",
-                      "size":  53515
+                      "sha256":  "D751E81EEB971F1E17BF1737D1A84896AA296B922C830604C08FDCF5CFA313BD",
+                      "size":  54744
                   },
                   {
                       "path":  "ResourceGauges.lua",
