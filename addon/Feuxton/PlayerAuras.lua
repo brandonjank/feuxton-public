@@ -33,8 +33,20 @@ do
     local nonce=math.random(1,16777215)
     local sessionDot=panel:CreateTexture(nil,"OVERLAY"); sessionDot:SetSize(4,4); sessionDot:SetPoint("TOPLEFT",S.hud,"TOPLEFT",22,-L.playerFlagsY)
     sessionDot:SetColorTexture(math.floor(nonce/65536)/255,math.floor(nonce/256)%256/255,nonce%256/255,1)
-    local specs=ns.spellCatalog.HUNTER.aspects
-    for i,spec in ipairs(specs) do spec.x,spec.y=hunter.nativeTile(#S.tiles+i) end
+    local original=ns.spellCatalog.HUNTER.aspects
+    local specs={}
+    for i,spec in ipairs(original) do
+        spec.x,spec.y=hunter.nativeTile(#S.tiles+i);specs[i]=spec
+    end
+    local extras={}
+    if S.readableCall(function() local _,class=UnitClass("player");return class end)=="HUNTER" then
+        extras=ns.spellCatalog.HUNTER.extraAspects
+        for i,spec in ipairs(extras) do
+            spec.extraAspect=true
+            spec.x,spec.y=L.extraAspectX,L.extraAspectY+(i-1)*L.rowPitch
+            specs[#specs+1]=spec
+        end
+    end
     ns.playerBuffSpecs=specs
     local function aspectPoint(widget,spec,x,y)
         widget:SetPoint("TOPLEFT",S.hud,"TOPLEFT",spec.x+x,-(spec.y+y))
@@ -57,7 +69,12 @@ do
         ns.features.RangeTracking.initialize(spec.warning,1,.65,0,1)
         ns.features.RangeTracking.initialize(spec.warningSource,1,.65,0,1)
     end
-    for _,spec in ipairs(specs) do S.attachSpellUse(panel,spec.icon,spec.key) end
+    for _,spec in ipairs(specs) do
+        local button=S.attachSpellUse(panel,spec.icon,spec.key)
+        if spec.extraAspect then
+            button.useDot:ClearAllPoints();aspectPoint(button.useDot,spec,22,L.signalY)
+        end
+    end
     S.refreshSpellUse()
     local native,filtered,ready,errorText
     local aspectIDs={}
@@ -89,11 +106,11 @@ do
         native:SetFlowLayoutMaximumLineSize(width); native:SetUnit("player"); native:SetEnabled(true)
         filtered=CreateFrame("AuraContainer",nil,panel,"CustomAuraContainerTemplate")
         filtered:SetAllPoints(panel)
-        for _,spec in ipairs(specs) do
+        for _,spec in ipairs(original) do
             local ids={}; for _,id in ipairs(spec.ids) do ids[id]=true end
             local slotX,slotY=spec.x,L.player-spec.y-L.iconSize
             local signalIndex
-            if ns.declareNativeSignalAura then local declared,index=pcall(ns.declareNativeSignalAura,specs,spec.key,"player",nonce,"HELPFUL",1);if declared then signalIndex=index end end
+            if ns.declareNativeSignalAura then local declared,index=pcall(ns.declareNativeSignalAura,original,spec.key,"player",nonce,"HELPFUL",1);if declared then signalIndex=index end end
             filtered:AddAuraSlot(spec.key,"HELPFUL",{candidateFilters={includeSpellIDs=ids},initializeFrame=function(button)
                 button:SetSize(L.aspectFilterSize,L.aspectFilterSize); button:SetPoint("TOPLEFT",filtered,"TOPLEFT",slotX,slotY); button:EnableMouse(false)
                 local icon=button:CreateTexture(nil,"ARTWORK"); icon:SetAllPoints(button); button:SetIcon(icon)
@@ -104,10 +121,65 @@ do
         filtered:SetUnit("player"); filtered:SetEnabled(true); ready=true
     end)
     if not ok then errorText=S.describe(err); if native then pcall(native.Hide,native) end; if filtered then pcall(filtered.Hide,filtered) end end
+    -- Keep the optional controls separate. A failed extra filter must never
+    -- invalidate the original player row or claim another Hunter's group aura.
+    local function extraFilters()
+        local filter=CreateFrame("AuraContainer",nil,panel,"CustomAuraContainerTemplate")
+        filter:SetAllPoints(panel)
+        for _,spec in ipairs(extras) do
+            local ids={};for _,id in ipairs(spec.ids) do ids[id]=true end
+            local x,y=spec.x,L.player-spec.y
+            local function slot(key,include,dx,dy,size,r,g,b)
+                filter:AddAuraSlot(key,"HELPFUL|PLAYER",{candidateFilters={includeSpellIDs=include},initializeFrame=function(button)
+                    button:SetSize(size,size);button:SetPoint("TOPLEFT",filter,"TOPLEFT",x+dx,y-dy);button:EnableMouse(false)
+                    local dot=button:CreateTexture(nil,"OVERLAY");dot:SetAllPoints(button);dot:SetColorTexture(r,g,b,1)
+                end})
+            end
+            local guard=panel:CreateTexture(nil,"ARTWORK");guard:SetSize(4,4)
+            aspectPoint(guard,spec,16,L.signalY);guard:SetColorTexture(1,0,1,1)
+            slot(spec.key,ids,0,L.iconSize,L.aspectFilterSize,0,1,0)
+            slot(spec.key.."Guard",{[2147483647]=true},16,L.signalY,4,1,0,0)
+        end
+        filter:SetUnit("player");filter:SetEnabled(true)
+    end
+    if #extras>0 then
+        local prepared,problem=pcall(extraFilters)
+        if not prepared then errorText=S.describe(problem) end
+        -- HAX1 has a private 40 by 4 pixel strip. It consumes no dense
+        -- capacity or source slot and references the exact completed frame.
+        local cells,state={},{colors={},blocks={},extent=0}
+        for i=0,39 do
+            local cell=panel:CreateTexture(nil,"OVERLAY");cell:SetSize(2,2)
+            cell:SetPoint("TOPLEFT",S.hud,"TOPLEFT",L.extraAspectX+(i%20)*2,-L.extraPacketY-math.floor(i/20)*2)
+            cell:SetColorTexture(1,1,1,1);cell:SetVertexColor(0,0,0,1)
+            cells[i+1]=cell;state.colors[i+1]=0
+        end
+        function hunter.publishAspects(tick,envelope)
+            if not prepared or not ready or GetTime()<settledAt then return end
+            local body=S.bytes(S.setupSession,4)..S.bytes(tick,4)..envelope:sub(-4)..S.bytes(S.bindingsValid and 1 or 0,1)
+            for _,spec in ipairs(extras) do
+                local cost=ns.features.CastTracking.manaFraction(S.boundSpellID(spec),spec.known)
+                body=body..S.aspectBindingBytes(spec)..S.bytes(S.spellUseCode(spec.key),1)..S.bytes(cost,1)
+            end
+            local packet="HAX1"..S.bytes(#body+10,2)..body
+            ns.rendering.paintRGB(state,cells,packet..S.bytes(S.adler32(packet),4))
+        end
+    end
     local function resolve()
         if S.readableCall(InCombatLockdown)~=false then return end
         for _,spec in ipairs(specs) do
             local info=S.readableCall(S.spellAPI.GetSpellInfo,spec.name)
+            if spec.extraAspect then
+                -- Name lookup can return the base rank. Prefer the highest
+                -- explicitly learned player rank, never a similarly named spell.
+                info=nil
+                for i=#spec.ids,1,-1 do
+                    local id=spec.ids[i]
+                    local learned=S.readableCall(S.bookAPI.IsSpellKnown,id)
+                    if type(learned)~="boolean" then learned=S.readableCall(IsSpellKnown,id) end
+                    if learned==true then info=S.readableCall(S.spellAPI.GetSpellInfo,id);break end
+                end
+            end
             if type(info)~="table" then info=S.readableCall(S.spellAPI.GetSpellInfo,spec.base) end
             spec.spellID=S.safeField(info,"spellID"); spec.spellName=S.safeField(info,"name")
             local icon=S.safeField(info,"iconID"); if icon then spec.icon:SetTexture(icon) end
@@ -134,7 +206,7 @@ do
         range.movement(moving)
         S.drawFlag(readyDot,ready==true and GetTime()>=settledAt)
         for _,spec in ipairs(specs) do
-            pcall(S.renderCooldown,spec)
+            pcall(S.renderCooldown,spec,spec.extraAspect)
             local selected=S.bindingsValid and S.preferredMapping(spec.mappings)
             local button=selected and selected.button
             local slot=button and S.readableCall(function() return button.action end)

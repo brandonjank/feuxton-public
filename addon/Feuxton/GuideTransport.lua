@@ -137,7 +137,8 @@ do
             if tileIndex>=firstGuideSlot and tileIndex<=lastGuideSlot then id=boundIDs[tileIndex] else id=S.boundSpellID(tile) end
             packet=packet..S.bytes(ns.features.CastTracking.manaFraction(id,tile.known),1)
         end
-        for _,spec in ipairs(ns.playerBuffSpecs or {}) do packet=packet..S.bytes(ns.features.CastTracking.manaFraction(S.boundSpellID(spec),spec.known),1) end
+        -- HHG7 keeps the original three costs. Additional ranks travel separately.
+        for _,spec in ipairs(ns.spellCatalog.HUNTER.aspects) do packet=packet..S.bytes(ns.features.CastTracking.manaFraction(S.boundSpellID(spec),spec.known),1) end
         packet=packet..S.bytes(S.adler32(packet),4)
         S.publishTransportPacket(ns.wire.ids.guide,packet)
     end

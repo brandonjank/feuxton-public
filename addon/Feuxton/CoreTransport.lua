@@ -115,7 +115,7 @@ local function bindingBytes(id,slot,kind,key)
     return S.bytes(id,4)..S.bytes(slot,2)..S.bytes(kind,1)..S.bytes(#key,1)..key
 end
 
-local function aspectBindingBytes(spec)
+function S.aspectBindingBytes(spec)
     local chosen=S.bindingsValid and S.preferredMapping(spec.mappings)
     if not chosen then return emptyBinding end
     local id=S.setupNumber(S.boundSpellIDForMapping(spec,chosen))
@@ -175,7 +175,7 @@ function S.renderFastSetup()
     end
     packet=packet..S.bytes(aspectFlags,1)
     if classID==1 then
-        for _,spec in ipairs(aspects) do packet=packet..aspectBindingBytes(spec) end
+        for _,spec in ipairs(aspects) do packet=packet..S.aspectBindingBytes(spec) end
     end
     packet=packet..S.bytes(S.adler32(packet),4)
     S.publishTransportPacket(ns.wire.ids.core,packet)

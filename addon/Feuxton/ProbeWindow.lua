@@ -116,6 +116,10 @@ function ns.initializeDenseBridge()
         end
         local packet,nativeFeign=S.denseStatePacket(now,bridge.tick);bridge.lastStatePacket=packet
         bridge.paint(bridge.stateCells,packet,24);bridge.errors.state=nil
+        if bridge.profile and bridge.profile.narrowHunter and ns.classes.HUNTER.publishAspects then
+            local ok,err=pcall(ns.classes.HUNTER.publishAspects,bridge.tick,packet)
+            bridge.errors.aspects=not ok and S.describe(err) or nil
+        end
         if feignStamp and nativeFeign then
             stamp(feignStamp,packet)
             bridge.hunterFeignPublished=true

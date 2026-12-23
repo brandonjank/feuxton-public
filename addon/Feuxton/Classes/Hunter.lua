@@ -10,7 +10,9 @@ local H = {
     nativeLayout={width=500,columns=12,x=4,pitch=41,secondPitch=38,firstRow=32,rowPitch=26,iconSize=16,dialX=18,secondDialX=16,learnedY=18,
         signalX=16,signalY=22,signalSpacing=6,aspectLearnedX=12,aspectFilterSize=10,
         player=84,target=109,auraX=8,auraSize=18,auraPitch=20,auraIconY=6,auraMarkerY=2,
-        filteredTop=18,playerFlagsY=26,feignX=28},
+        filteredTop=18,playerFlagsY=26,feignX=28,
+        -- The six numeric columns end at x=441. Keep the original atlas, footer and grid unchanged.
+        extraAspectX=446,extraAspectY=176,extraPacketY=256},
 }
 ns.classes.HUNTER=H
 
