@@ -442,7 +442,7 @@ function S.denseStatePacket(now,tick)
         end
     end
     -- A setup fragment normally consumes every spare byte. Fit a verified
-    -- main-tank handoff first, leaving a slot and at least one setup byte.
+    -- focus or main-tank handoff first, leaving a slot and at least one setup byte.
     -- All combat and courtesy sources above keep their original budgets.
     local actionTarget=ns.features.ActionTarget
     local mode=actionTarget and coreIndex and floor(core.packet:byte(13)/8)%4

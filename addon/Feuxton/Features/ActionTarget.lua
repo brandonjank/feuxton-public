@@ -198,10 +198,12 @@ function A.sentryPacket(tick,coreMode,budget,recoveryOnly)
     local dead,hostile,tap,guid,stationary
     if exists then dead=read(UnitIsDeadOrGhost,"target") end
     local elder=ns.features.Tangleclaw
-    -- Only spend setup bytes on a real combat handoff for a marked tank.
+    -- A verified focus can also qualify during a full setup fragment.
     -- Leave encounters, ordinary Sentry and the active soft target on their normal path.
     if recoveryOnly and (exists and dead~=true or elder and elder.active
-        or read(UnitAffectingCombat,"player")~=true or read(GetPartyAssignment,"MAINTANK","player")~=true) then return nil end
+        or read(UnitAffectingCombat,"player")~=true) then return nil end
+    local focusOnly=recoveryOnly and read(GetPartyAssignment,"MAINTANK","player")~=true
+    if focusOnly and read(UnitExists,"focus")~=true then return nil end
     if elder and (elder.active or elder.prepare) and (not budget or budget>=A.sentryPackedSize) then
         local ok,request,key,nativeReason=pcall(elder.offer,exists,dead,hard,tick)
         if ok and request then
@@ -231,7 +233,7 @@ function A.sentryPacket(tick,coreMode,budget,recoveryOnly)
     local assist
     if not budget or budget>=A.tankAssistPackedSize then
         local selectors=ns.features.RecipientTargeting
-        assist=read(selectors and selectors.tankAssist,exists)
+        assist=read(selectors and selectors.tankAssist,exists,focusOnly)
     end
     if hard~=S.auraGeneration or read(UnitExists,"target")~=exists or (exists and read(UnitGUID,"target")~=guid) then return nil end
     local flags=tri(exists)+4*tri(dead)+16*tri(hostile)+64*tri(tap)+256*tri(stationary)

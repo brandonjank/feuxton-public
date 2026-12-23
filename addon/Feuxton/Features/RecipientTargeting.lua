@@ -212,11 +212,16 @@ local function refreshTank(now)
  setFocusSelector=refreshSelector(setFocusSelector,"FeuxtonRecipientSetTankFocus",tank and not tank.coTank and "setfocus")
 end
 -- A full setup fragment can leave no room to call tankAssist before
--- lockdown. Prepare a marked peer without advertising an action.
+-- lockdown. Prepare the fixed focus selector or a marked tank in advance.
 function T.prepareCoTank(now)
  if type(now)~="number" or nextTankScan and now<nextTankScan then return end
  local read=ns.state.readableCall
- if read(InCombatLockdown)==false and read(GetPartyAssignment,"MAINTANK","player")==true then refreshTank(now) end
+ if read(InCombatLockdown)~=false then return end
+ if read(GetPartyAssignment,"MAINTANK","player")==true then refreshTank(now);return end
+ -- Prepare just the fixed focus button while the normal page is full.
+ if read(IsInGroup)==true and ns.state.managedSpells.available() and not T.current(focusSelector) then
+  focusSelector=refreshSelector(focusSelector,"FeuxtonRecipientFocusTarget","focustarget")
+ end
 end
 local function friendlyFocus(read)
  if not teammateIdentity(read,"focus") or read(UnitCanAssist,"player","focus")~=true then return false end
@@ -231,7 +236,7 @@ end
 local function selectorBytes(e,code)
  return string.char(code)..ns.state.bytes(ns.state.compactBindingCode(e.key),2)
 end
-function T.tankAssist(hasTarget)
+function T.tankAssist(hasTarget,focusOnly)
  local S=ns.state
  local read=S.readableCall
  local now=read(GetTime)
@@ -241,7 +246,7 @@ function T.tankAssist(hasTarget)
  local focus=read(UnitExists,"focus")
  if focus==true and focusSelector and focusSelector.unit and friendlyFocus(read)
   and engaged(read,"focustarget",hasTarget) and T.current(focusSelector) then return selectorBytes(focusSelector,5) end
- if not tank then return end
+ if focusOnly or not tank then return end
  if focus==false and mayFocus(read) and T.current(setFocusSelector) then
   tankPinUntil=now+.75;setFocusSelector.validUntil=tankPinUntil
   return selectorBytes(setFocusSelector,tank.code+64)
