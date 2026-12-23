@@ -92,7 +92,10 @@ local function createTrialStrip(S)
     end
     trial.stage="references too wide or font unavailable"
 end
+function paladin.trialStripVisible() return trial.strip and trial.strip.visible or false end
 local function paintTrialStrip(S,tick,test)
+    local group=ns.features.PaladinPolymorph
+    if group then group.hide() end
     if not trial.strip then trial.strip=createTrialStrip(S) end
     local strip=trial.strip
     if not strip then return false end

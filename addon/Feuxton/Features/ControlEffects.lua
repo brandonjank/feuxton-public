@@ -601,6 +601,7 @@ function X.configureNativeGeometry()
  local S=ns.state
  if not paladinNativeSupport(S) then return end
  for top,parent in pairs(controlParents)do positionControlParent(S,parent,top) end
+ if ns.features.PaladinPolymorph then pcall(ns.features.PaladinPolymorph.position) end
 end
 local function controlParent(S,y)
  if not paladinNativeSupport(S) then return S.hud,y end
@@ -906,6 +907,8 @@ local function groupSize()
  if type(count)~="number" or count<2 or count>(isRaid and 40 or 5) or math.floor(count)~=count then return 0 end
  return count,not isRaid
 end
+X.createControlSlot=createControlSlot
+X.groupSize=groupSize
 local function prepareRaidSpell(S,G,F,class,combat,now,tick)
  raid.tick=nil
  if not raidSpells[class] or not narrowNativeSupport(S) and not paladinNativeSupport(S) then return end
@@ -978,6 +981,9 @@ function X.packet(tick)
  -- another tick, event or publication; partial scans retain unknown absence.
  local helpful={}
  local class=G.player("class").value
+ local polymorph=class=="PALADIN" and ns.features.PaladinPolymorph
+ if polymorph and not pcall(polymorph.invalidate) then polymorph=nil end
+ local polyUse
  local race=value(function()local _,r=UnitRace("player");return r end) or ""
  X.native(class,race)
  -- Invalidate the old native witness before repainting any current values.
@@ -1082,6 +1088,7 @@ function X.packet(tick)
  if paladin then
   local cleanse,key,use,flags,conditional=selfCleanseReading(S,G,F,cleanseSpec,class,X.cleanseTile)
   if cleanse.id==cleanseSpec.pinnedSpellID and learned(cleanse) then
+   polyUse=use
    local cost=ns.features.CastTracking.manaFraction
    packet=packet..S.bytes(flag(effects.magic)+(conditional and 4 or 0),1)
     ..S.bytes(cost(purify.id,purify.id==1152 and learned(purify)),1)..S.bytes(cost(cleanse.id,true),1)
@@ -1098,6 +1105,7 @@ function X.packet(tick)
  X.targetMelee(probe,reach,class)
  if threatSample then aggro.finish(threatSample) end
  local checksum=S.adler32(packet)
+ if polymorph then pcall(polymorph.observe,tick,contexts[5],polyUse,checksum,now) end
  for i,p in ipairs(X.stamp or {}) do local c=math.floor(checksum/256^(i-1))%256/255;p:SetColorTexture(c,c,c,1) end
  local groupedHover=hoverEffects and {session=hoverSession,tick=tick,generation=hoverGeneration,identity=hoverIdentity,effects=hoverEffects}
  return packet..S.bytes(checksum,4),groupedHover

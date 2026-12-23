@@ -77,6 +77,60 @@ function T.poisonCode(i,id,party)
  if e and e.id==id and T.current(e) then return ns.state.compactBindingCode(e.key) end
 end
 
+-- Keep Purify delivery intact. If poison already has a Cleanse button on
+-- this exact unit, share it. Otherwise use only an unbound spare chord.
+local polyParty,polyRaid={},{}
+local function releasePoly(e)
+ if e.key then ClearOverrideBindings(e.owner);T.reserved[e.key]=nil;e.key=nil end
+end
+function T.preparePolymorph(order,party)
+ if ns.state.readableCall(InCombatLockdown)~=false then return end
+ local bank=party and polyParty or polyRaid
+ local ranks={}
+ for rank,i in ipairs(order) do
+  if not T.poisonCode(i,4987,party) then ranks[i]=rank end
+ end
+ for _,buttons in ipairs({polyParty,polyRaid}) do
+  for i,e in pairs(buttons) do
+   if buttons~=bank or not ranks[i] or not T.current(e) then releasePoly(e) end
+  end
+ end
+ local keys=ns.wire.managedKeys
+ for rank,i in ipairs(order) do
+  if ranks[i] then
+   local e=bank[i]
+   if not e then
+    local name=(party and "FeuxtonPolyParty" or "FeuxtonPolyRaid")..i
+    local b=targetButton(name,T.poisonUnit(i,party))
+    b:SetAttribute("type","spell");b:SetAttribute("spell",4987)
+    e={owner=b,name=name,action="CLICK "..name..":LeftButton"}
+    bank[i]=e
+   end
+   if not e.key then
+    for _,pool in ipairs({keys.groupCleanse,keys.recipient,keys.spellOverflow,keys.spell}) do
+     assignManaged(e,false,pool)
+     if e.key then break end
+    end
+    -- A newly assigned healer may have joined an already full bank.
+    if not e.key then
+     for n=#order,rank+1,-1 do
+      local spare=bank[order[n]]
+      if spare and spare.key then
+       local key=spare.key;releasePoly(spare);assignManaged(e,false,{key});break
+      end
+     end
+    end
+   end
+  end
+ end
+end
+function T.polymorphCode(i,party)
+ local shared=T.poisonCode(i,4987,party)
+ if shared then return shared end
+ local e=(party and polyParty or polyRaid)[i]
+ if T.current(e) then return ns.state.compactBindingCode(e.key) end
+end
+
 -- Each selector has its own key. Target the enemy directly, without borrowing
 -- a friendly selector or using /assist, which can also start attacking.
 local tankSelector,focusSelector,setFocusSelector,elderSelector,tank,nextTankScan,tankPinUntil

@@ -120,6 +120,10 @@ function ns.initializeDenseBridge()
             local ok,err=pcall(ns.classes.HUNTER.publishAspects,bridge.tick,packet)
             bridge.errors.aspects=not ok and S.describe(err) or nil
         end
+        if bridge.profile and bridge.profile.narrowPaladin and ns.features.PaladinPolymorph then
+            local ok,err=pcall(ns.features.PaladinPolymorph.publish,bridge.tick,packet)
+            bridge.errors.polymorph=not ok and S.describe(err) or nil
+        end
         if feignStamp and nativeFeign then
             stamp(feignStamp,packet)
             bridge.hunterFeignPublished=true
