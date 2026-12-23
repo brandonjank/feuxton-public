@@ -1,9 +1,9 @@
 {
     "schemaVersion":  1,
-    "addonVersion":  "1.221.5",
+    "addonVersion":  "1.221.6",
     "interfaceVersion":  16001,
     "contract":  "feuxton-dense-v113",
-    "sourceRevision":  "a1786e7587b604f7e9be889f4fc36eb0116d642e",
+    "sourceRevision":  "069a9b095ef1b1b11c04ecf9c1c949aa613a1e77",
     "files":  [
                   {
                       "path":  "Activity.lua",
@@ -107,8 +107,8 @@
                   },
                   {
                       "path":  "Features/Consumables.lua",
-                      "sha256":  "F299D6EAD57EF8F79EB11204D28583E7B88F4BD93E8F1123634949D166E83059",
-                      "size":  26741
+                      "sha256":  "34FEC04549BE2C0E097A8A59D3D75BA6B79CB4C60EFC1FBB191BB4095E23014E",
+                      "size":  27189
                   },
                   {
                       "path":  "Features/ControlEffects.lua",
@@ -262,12 +262,12 @@
                   },
                   {
                       "path":  "Feuxton.lua",
-                      "sha256":  "0AAA3E1AF030B94294ABC53F91E57E4AB9F975378324E1BB6E32D834932A0D83",
+                      "sha256":  "8D32AB29AEAF7EC08152C5DF3F754E8D958FB7BAA9AD02AB53B00953AD8CF502",
                       "size":  6974
                   },
                   {
                       "path":  "Feuxton.toc",
-                      "sha256":  "EED76029D769D3D3027070C63158B342DB22106D61F4575238FF0A0573601E2A",
+                      "sha256":  "6EDAB621C3D0ED0D2C87C8F546763944ADDD6F254DE8694D253691E8D91DF5BD",
                       "size":  1695
                   },
                   {
