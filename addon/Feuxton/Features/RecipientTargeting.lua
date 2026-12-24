@@ -20,24 +20,41 @@ local function targetButton(name,unit)
  button:SetAttribute("type","target");button:SetAttribute("unit",unit)
  return button
 end
-local function assignManaged(e,restoreLast,pool)
+local function assignManaged(e,restoreLast,pool,keepFree)
  if restoreLast and type(SetOverrideBinding)~="function" then return end
  for _,key in ipairs(pool or ns.wire.managedKeys.recipient) do
   if not T.reserved[key] and not ns.keyPolicy.managedReason(key) and action(key,false)=="" and action(key,true)=="" then
-   local ok
-   if restoreLast then ok=pcall(SetOverrideBinding,e.owner,false,key,e.action)
-   else ok=pcall(SetOverrideBindingClick,e.owner,false,key,e.name,"LeftButton") end
-   if ok and action(key,true)==e.action then T.reserved[key]=true;e.key=key;return end
-   -- A rejected stock action cannot be repaired by spending more keys.
-   if restoreLast then ClearOverrideBindings(e.owner);return end
-   T.reserved[key]=true
+   if keepFree and keepFree>0 then
+    keepFree=keepFree-1
+   else
+    local ok
+    if restoreLast then ok=pcall(SetOverrideBinding,e.owner,false,key,e.action)
+    else ok=pcall(SetOverrideBindingClick,e.owner,false,key,e.name,"LeftButton") end
+    if ok and action(key,true)==e.action then T.reserved[key]=true;e.key=key;return end
+    -- A rejected stock action cannot be repaired by spending more keys.
+    if restoreLast then ClearOverrideBindings(e.owner);return end
+    T.reserved[key]=true
+   end
   end
  end
+end
+
+-- In a full Paladin raid the two dispel banks can consume every ordinary
+-- spell shortcut before a spec change. Leave room for Seal of Command
+-- and both Repentance buttons. If this would lose a dispel, use the room.
+local function assignDispel(e,pools,paladinRaid)
+ local spare=ns.wire.managedKeys.spellOverflow
+ for _,pool in ipairs(pools) do
+  assignManaged(e,false,pool,paladinRaid and pool==spare and 3)
+  if e.key then return end
+ end
+ if paladinRaid then assignManaged(e,false,spare) end
 end
 
 -- An index owns one direct spell button, never a target/restore transaction.
 -- These are the last claimants on spare keys. Never override a player key.
 local raidButtons,partyButtons={},{}
+local prepareRaidSelectors
 function T.poisonUnit(i,party)
  if not party then return "raid"..i end
  return i==1 and "player" or "party"..(i-1)
@@ -53,6 +70,12 @@ function T.preparePoison(count,id,party)
   end
  end
  if not id then return end
+ local paladinRaid=not party and count>0 and prepareRaidSelectors(id==1152 or id==4987)
+ local keys=ns.wire.managedKeys
+ -- Only HRP1 accepts these extra compact chords on earlier clients.
+ -- A Cleanse button can also be used by HPM1, whose key list is fixed.
+ local pools=paladinRaid and id==1152 and {keys.recipient,keys.raidPurify,keys.spellOverflow,keys.spell}
+   or {keys.recipient,keys.spellOverflow,keys.spell}
  for i=1,count do
   local e=poisonButtons[i]
   if not e then
@@ -63,12 +86,10 @@ function T.preparePoison(count,id,party)
    poisonButtons[i]=e
   end
   if e.id~=id then e.owner:SetAttribute("spell",id);e.id=id end
-  if not e.key then
-   local keys=ns.wire.managedKeys
-   for _,pool in ipairs({keys.recipient,keys.spellOverflow,keys.spell}) do
-    assignManaged(e,false,pool)
-    if e.key then break end
-   end
+  -- Paladin self dispels have their own secure button. The poison scanner
+  -- deliberately never publishes the player's own raid slot.
+  if not e.key and not (paladinRaid and ns.state.readableCall(UnitIsUnit,T.poisonUnit(i,false),"player")==true) then
+   assignDispel(e,pools,paladinRaid)
   end
  end
 end
@@ -95,6 +116,7 @@ function T.preparePolymorph(order,party)
    if buttons~=bank or not ranks[i] or not T.current(e) then releasePoly(e) end
   end
  end
+ local paladinRaid=not party and #order>0 and prepareRaidSelectors(true)
  local keys=ns.wire.managedKeys
  for rank,i in ipairs(order) do
   if ranks[i] then
@@ -107,10 +129,7 @@ function T.preparePolymorph(order,party)
     bank[i]=e
    end
    if not e.key then
-    for _,pool in ipairs({keys.groupCleanse,keys.recipient,keys.spellOverflow,keys.spell}) do
-     assignManaged(e,false,pool)
-     if e.key then break end
-    end
+    assignDispel(e,{keys.groupCleanse,keys.recipient,keys.spellOverflow,keys.spell},paladinRaid)
     -- A newly assigned healer may have joined an already full bank.
     if not e.key then
      for n=#order,rank+1,-1 do
@@ -317,9 +336,9 @@ end
 local function disarmRaid(e)
  if e.buttonUnit then e.button:SetAttribute("type",nil);e.buttonUnit=nil end
 end
-function T.raidSelector(unit,guid,now)
+local function ensureRaidSelector(now)
  local S=ns.state
- if not S.managedSpells.available() or S.readableCall(InCombatLockdown)~=false then return end
+ if type(now)~="number" or not S.managedSpells.available() or S.readableCall(InCombatLockdown)~=false then return end
  local e=T.raid
  if not e then
   local name="FeuxtonRecipientRaid"
@@ -344,7 +363,25 @@ function T.raidSelector(unit,guid,now)
    pcall(SetOverrideBindingClick,e.owner,false,e.key,e.name,"LeftButton")
   end
  end
- if not T.current(e) then return end
+ if T.current(e) then return e end
+end
+-- Poison and Polymorph run before the optional group pages on some
+-- logins. Give shared selectors their normal first claim on recipient
+-- shortcuts. The raid button stays disarmed until a qualified page.
+prepareRaidSelectors=function(paladin)
+ local read=ns.state.readableCall
+ if read(IsInRaid)~=true then return end
+ local now=read(GetTime)
+ if type(now)~="number" then return end
+ T.refresh()
+ if not nextTankScan or now>=nextTankScan then refreshTank(now) end
+ if paladin then ensureRaidSelector(now) end
+ return paladin
+end
+function T.raidSelector(unit,guid,now)
+ local S=ns.state
+ local e=ensureRaidSelector(now)
+ if not e then return end
  if e.unit~=unit or e.identity~=guid then
   -- Do not let a recently published chord select the next raid member.
   disarmRaid(e)

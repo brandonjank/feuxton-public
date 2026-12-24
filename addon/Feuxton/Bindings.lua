@@ -322,7 +322,7 @@ local function playerHelpfulButtonEligible(mapping)
     local healing=ns.features.Healing
     return healing and healing.playerHelpfulButtonEligible and healing.playerHelpfulButtonEligible(mapping)==true
 end
-local function availableManagedKey(candidate)
+local function availableManagedKey(candidate,player)
     -- A high function key can bind successfully without reaching WoW.
     -- In LBRS, both pinned Consecration ranks timed out on Shift+F19/F20.
     -- Exact player rank matches still win when choosing the delivery.
@@ -339,11 +339,20 @@ local function availableManagedKey(candidate)
     if candidate.cancelAura or candidate.mouseoverDispel then return freeManagedKey(M.extendedKeys) or freeManagedKey(M.keys) end
     local recovery=fallbackKeys(candidate)
     local key=(recovery and freeManagedKey(M.itemKeys)) or freeManagedKey(M.keys)
-    -- Aspects and damage racials can reach F13-F24 after the spellbook scan.
-    -- Prefer ordinary punctuation there, retaining the high key as a last resort.
-    if key and candidate.unit=="player" and (tonumber(key:match("%-F(%d+)$")) or 0)>12
-        and (damageRacial(candidate) or S.isPlayerAspectSpell and S.isPlayerAspectSpell(candidate.id)) then
-        return freeManagedKey(M.extendedKeys) or key
+    -- A spec change can leave an otherwise valid new override on F13-F24.
+    -- WoW never reported the Seal of Command click on Shift+F15 or Shift+F23.
+    -- Keep the usual first choices. Only use an already eligible spare for
+    -- late class actions or direct Paladin spells with known delivery risks.
+    -- A native conditional self route already has a primary key. Keep its
+    -- managed standby in the normal pool so it cannot displace a primary.
+    if not player and key and (tonumber(key:match("%-F(%d+)$")) or 0)>12 then
+        local ability=candidate.abilityKey
+        local lateClass=candidate.explicit and M.revision>0 and ability and not ability:match("^racial%.")
+        if lateClass or isSelfSeal(candidate) or ability=="paladin.cleanse" or ability=="paladin.purify"
+            or ability=="paladin.holyStrike" or ability=="paladin.repentance" or ability=="paladin.autoAttack"
+            or candidate.unit=="player" and (damageRacial(candidate) or S.isPlayerAspectSpell and S.isPlayerAspectSpell(candidate.id)) then
+            return freeManagedKey(M.extendedKeys) or key
+        end
     end
     return key or ((candidate.explicit or recovery) and freeManagedKey(M.extendedKeys))
         or nil
@@ -461,7 +470,7 @@ function M.refresh()
             if (not selected[family] or selected[family].playerContextSelf) and entry and not entry.active then
                 -- Keep watching for a newly free shortcut without clearing
                 -- every working binding while the bounded pool is full.
-                if entry.key or availableManagedKey(candidate)then changed=true;break end
+                if entry.key or availableManagedKey(candidate,selected[family])then changed=true;break end
                 M.retry=true
             end
         end
@@ -492,7 +501,7 @@ function M.refresh()
             if entry then
                 if entry.key and (ns.keyPolicy.managedReason(entry.key) or bindingAction(entry.key,false)~="" or bindingAction(entry.key,true)~="") then entry.key=nil end
                 if not entry.key then
-                    entry.key=availableManagedKey(candidate)
+                    entry.key=availableManagedKey(candidate,player)
                     if entry.key then M.reserved[entry.key]=family end
                 end
                 entry.id=candidate.id;entry.spellID=candidate.id;entry.name=candidate.name;entry.unit=candidate.unit;entry.invalidated=nil;entry.stopAttack=candidate.stopAttack;entry.startAttack=candidate.startAttack;entry.stopCasting=candidate.stopCasting;entry.cancelForm=candidate.cancelForm;entry.cancelFury=candidate.cancelFury;entry.petAttack=candidate.petAttack;entry.friendly=candidate.friendly;entry.itemID=candidate.itemID;entry.skull=candidate.skull;entry.petCommand=candidate.petCommand
