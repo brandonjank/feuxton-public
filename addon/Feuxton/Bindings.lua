@@ -537,6 +537,9 @@ function M.refresh()
                     or candidate.startAttack and ((candidate.petAttack and "/petattack [@target,harm,nodead]\n" or "").."/startattack [harm,nodead]"..
                     (candidate.id~=6603 and "\n/cast [@target,harm,nodead] "..(candidate.noToggle and "!" or "")..candidate.name or ""))
                     or candidate.petAttack and ("/petattack [@target,harm,nodead]\n/cast [@target,harm,nodead] "..(candidate.noToggle and "!" or "")..candidate.name) or nil
+                if class=="ROGUE" and candidate.abilityKey and candidate.abilityKey:sub(1,6)=="rogue." then
+                    macro=ns.classes.ROGUE.guardedMacro(candidate.name,candidate.unit,candidate.startAttack)
+                end
                 entry.button:SetAttribute("macrotext",macro)
                 if entry.key then
                     local ok=pcall(SetOverrideBindingClick,M.owner,false,entry.key,entry.buttonName,"LeftButton")
@@ -876,6 +879,9 @@ function S.refreshActionPage()
 end
 selectPlayerMapping=function(candidate,mappings,class)
     if not candidate or candidate.id<=0 or candidate.combatMouseoverSpell then return nil end
+    -- A native action slot can page to Stealth before the desktop sees it.
+    -- The guarded secure macro is the only supported Rogue rotation route.
+    if class=="ROGUE" and candidate.abilityKey and candidate.abilityKey:sub(1,6)=="rogue." then return nil end
     if class=="HUNTER" and candidate.abilityKey=="hunter.revivePet" and candidate.id==982 or
         class=="WARRIOR" and candidate.abilityKey=="warrior.recklessSwings" and candidate.pinnedSpellID==candidate.id or
         class=="PALADIN" and candidate.abilityKey=="paladin.consecration" and candidate.pinnedSpellID==candidate.id then

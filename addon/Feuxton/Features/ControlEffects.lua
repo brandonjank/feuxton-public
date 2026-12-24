@@ -304,7 +304,8 @@ function X.nearbyProbe()
   -- Combat-range melee spells may report zero numeric range. This catalog
   -- definition supplies reach, never a unit's in-range observation.
   -- Forever Holy Strike: https://www.wowhead.com/forever/spell=1866/holy-strike
-  if maximum==0 and minimum==0 and (class=="PALADIN" and name=="Holy Strike" or class=="WARRIOR" and name=="Rend") then maximum=5 end
+  if maximum==0 and minimum==0 and (class=="PALADIN" and name=="Holy Strike" or class=="WARRIOR" and name=="Rend"
+   or class=="ROGUE" and name=="Sinister Strike") then maximum=5 end
   if type(spell)=="number" and spell>0 and value(S.bookAPI.IsSpellKnown or IsSpellKnown,spell)==true and type(maximum)=="number" and maximum>0 and maximum<=8 and minimum==0 then id=spell;reach=math.ceil(maximum);break end
  end
  -- Every class can expose the learned melee Attack check. The native API must
@@ -436,7 +437,7 @@ function X.targetMeleeRange(id,reach,class)
   and value(UnitIsDeadOrGhost,"target")==false and value(UnitCanAttack,"player","target")==true then
   local ok,result=X.readMeleeRange("target",id)
   if hasRangeResult(ok,result) then return result end
-  if class=="WARRIOR" and id~=6603 and reach==5 and value(ns.state.bookAPI.IsSpellKnown or IsSpellKnown,6603)==true then
+  if (class=="WARRIOR" or class=="ROGUE") and id~=6603 and reach==5 and value(ns.state.bookAPI.IsSpellKnown or IsSpellKnown,6603)==true then
    ok,result=X.readMeleeRange("target",6603)
    if hasRangeResult(ok,result) then return result end
   end

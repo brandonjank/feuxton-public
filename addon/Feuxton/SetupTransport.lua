@@ -701,6 +701,7 @@ local function setupFieldHeader(value)
     return string.format("%04x%04x%04x",#value,math.floor(checksum/65536),checksum%65536)
 end
 local paladinTalentIdentity
+local rogueTree
 -- Setup revisions also change on pet and aura events. They can be pending
 -- for an entire pull, even though the committed Hunter talents did not change.
 local hunterTalentEpoch=0
@@ -711,6 +712,24 @@ end
 local function talentGroupConfig(group)
     if group and type(C_SpecializationInfo)=="table" then
         return S.setupNumber(S.readableCall(C_SpecializationInfo.GetCombatConfigIDForSpecGroup,group))
+    end
+end
+-- A setup scan can be delayed through an entire pull. Never reuse the
+-- previous Rogue totals after a swap, including a switch without an event.
+local function rogueTreeMatches(tree)
+    if not tree then return false end
+    local equipment=ns.features.Equipment
+    local current=equipment and equipment.activeTalentGroup()
+    if current~=tree.group or talentGroupConfig(current)~=tree.config then return false end
+    local active=S.setupNumber(S.readableCall(S.safeField(C_ClassTalents,"GetActiveConfigID")))
+    return (not active or active==tree.config)
+        and S.readableCall(S.safeField(C_Traits,"ConfigHasStagedChanges"),tree.config)==false
+end
+function S.currentRogueTalentPoints()
+    if rogueTreeMatches(rogueTree) then return rogueTree.points end
+    if rogueTree then
+        rogueTree=nil
+        if not S.setupDirty then ns.markSetupDirty() end
     end
 end
 local function talentPlayerGuid()
@@ -733,7 +752,7 @@ end
 function S.collectSetup(performance,lead)
     local group=ns.features.GroupContext
     local class=S.setupString(group.player("class").value)
-    if lead then lead.hunter=class=="HUNTER" end
+    if lead then lead.hunter=class=="HUNTER";lead.rogue=class=="ROGUE" end
     local equipment=class and ns.spellCatalog and ns.spellCatalog[class] and ns.features.Equipment
     local equipmentGroup=equipment and equipment.activeTalentGroup()
     local equipmentConfigMatches=false
@@ -845,7 +864,8 @@ function S.collectSetup(performance,lead)
     local talents,trees,treeNames={},{},{};S.setupTalentPoints={};S.setupTalentNames={}
     local talentAvailable=false
     local tabs=S.setupNumber(S.readableCall(GetNumTalentTabs))
-    if tabs and tabs>=0 and tabs<=8 and type(GetTalentInfo)=="function" then
+    if tabs and tabs>=0 and tabs<=8 and type(GetTalentInfo)=="function"
+        and not (class=="ROGUE" and type(C_ClassTalents)=="table" and type(C_Traits)=="table") then
         equipmentConfigMatches=equipmentGroup~=nil
         talentAvailable=true
         for tab=1,tabs do
@@ -955,6 +975,10 @@ function S.collectSetup(performance,lead)
                                 S.setupTalentPoints[i]=points[display.id]
                                 treeNames[i]=display.name
                                 trees[#trees+1]=S.jsonObject({name=display.name,points=points[display.id]})
+                            end
+                            if lead and lead.rogue and confirmedTalentConfig and committedRanksKnown
+                                and spentTotal==committedRanks then
+                                lead.rogueTree={group=equipmentGroup,config=confirmedTalentConfig,points=S.setupTalentPoints}
                             end
                         end
                     end
@@ -1102,7 +1126,8 @@ function S.refreshSetup()
     end)
     ns.metadataBuilding=false
     S.hunterMarksmanship=nil
-    if lead.hunter and hunterTalentEpoch~=talentEpoch then
+    if lead.rogue then rogueTree=nil end
+    if (lead.hunter or lead.rogue) and hunterTalentEpoch~=talentEpoch then
         discoveryRequired=true
         S.setupDelay=0
         return
@@ -1113,6 +1138,7 @@ function S.refreshSetup()
         S.setupDelay=-1; return
     end
     S.hunterMarksmanship=lead.hunterMarksmanship
+    if lead.rogue and rogueTreeMatches(lead.rogueTree) then rogueTree=lead.rogueTree end
     discoveryRequired,discoveryIdentity=false,lead.discoveryIdentity
     -- The scan timestamp alone must not restart a multi-page transfer.
     local fingerprint=result:gsub('"scannedAt":%d+','"scannedAt":0'):gsub('"characterHeader":"[0-9a-f]+"','"characterHeader":""',1)
@@ -1166,6 +1192,7 @@ S.setupEvents:SetScript("OnEvent",function(_,event,unit,reloadingUi)
     if event=="PLAYER_LOGIN" or event=="PLAYER_ENTERING_WORLD" or event=="PLAYER_LEVEL_UP" or
         event=="ACTIVE_TALENT_GROUP_CHANGED" or event=="PLAYER_TALENT_UPDATE" or event=="TRAIT_CONFIG_UPDATED" then
         invalidateHunterTree()
+        rogueTree=nil
     end
     if event=="ACTIVE_TALENT_GROUP_CHANGED" and equipment then equipment.talentGroupChanged() end
     if event=="ACTIVE_TALENT_GROUP_CHANGED" or event=="PLAYER_TALENT_UPDATE" or event=="TRAIT_CONFIG_UPDATED" then

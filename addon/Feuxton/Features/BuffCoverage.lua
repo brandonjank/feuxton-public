@@ -240,6 +240,7 @@ function B.packet(now,tick)
  B.invalidateNativeCosts()
  local S=ns.state;local G=ns.features.GroupContext;local F=ns.features.Healing
  local definitions=specs();local lockdown=S.readableCall(InCombatLockdown);local combat=lockdown==true
+ if ns.features.PaladinWisdom then pcall(ns.features.PaladinWisdom.update,now,tick,F,lockdown) end
  if #definitions==0 or lockdown~=false and (not combat or not combatSelf(F,G)) then return nil end
  B.initialize()
  local index,guid,unit,raid,held

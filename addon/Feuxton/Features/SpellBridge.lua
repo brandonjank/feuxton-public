@@ -52,6 +52,9 @@ local function applyPowerCost(S,widget,id,powerType,allowResolvedFree)
     -- An empty list or an unrelated power row cannot prove that a
     -- rage spender is free. Keep the catalog reserve in that case.
     if powerType==1 and not found and allowResolvedFree~=true then error("Rage cost unavailable") end
+    -- Rogue spenders explicitly require a matching energy row. Other
+    -- callers that omit the optional policy retain their existing semantics.
+    if powerType==3 and not found and allowResolvedFree==false then error("Energy cost unavailable") end
     local maximum=ns.features.GroupContext.playerPowerMaximum(powerType)
     if S.isSecret(maximum) then
         widget.feuxtonPowerMaximum=nil
@@ -88,6 +91,9 @@ function B.renderPowerCost(widget,id,learned,powerType,allowResolvedFree)
     local ok,zero=pcall(applyPowerCost,S,widget,id,powerType,allowResolvedFree)
     if not ok then widget.feuxtonPowerMaximum=nil;widget.feuxtonPublicCost=nil end
     manaStatus(widget,ok and (zero and 2 or 1) or 0)
+    -- The current public price, if available. Restricted values remain only
+    -- on the native bar. A failed or missing row cannot reuse a cached price.
+    if ok then return zero and 0 or widget.feuxtonPublicCost end
 end
 function B.renderManaCost(widget,id,learned,allowResolvedFree) return B.renderPowerCost(widget,id,learned,0,allowResolvedFree) end
 -- Public proc counts only. An incomplete/restricted scan cannot prove zero.
