@@ -62,6 +62,27 @@ function ns.initializeDenseBridge()
         end
         historyCells,historyPaint=cells,{colors={},blocks={},extent=0}
     end
+    -- FLC1 uses columns 32..41 of the spare row. FCR1 ends at 30.
+    -- Use a separate paint state so a missing page cannot erase history.
+    local controlCells,controlPaint,controlVisible
+    local function configureControl(profile,pitch)
+        if pitch~=1 or not profile.narrowPaladin or controlCells then return end
+        local cells={}
+        for i=1,10 do
+            local p=patch(frame,31+i,2)
+            p:SetSize(1,1);p:SetColorTexture(1,1,1,1);p:SetVertexColor(0,0,0,1)
+            cells[i]=p
+        end
+        controlCells,controlPaint=cells,{colors={},blocks={},extent=0}
+    end
+    local function publishControl(packet)
+        local profile=bridge.profile
+        if not controlCells or not profile or not profile.narrowPaladin or bridge.pitch~=1 then return end
+        local page=ns.classes.PALADIN.controlCooldownPacket(packet)
+        if not page and not controlVisible then return end
+        R.paintRGB(controlPaint,controlCells,page or "")
+        controlVisible=page~=nil
+    end
     function bridge.configure(profile)
         bridge.profile=profile
         local function point(p,x,y) ns.paladinTopGeometry.point(p,S.hud,x,y) end
@@ -82,6 +103,7 @@ function ns.initializeDenseBridge()
             bridge.pitch=pitch
         end
         pcall(configureHistory,profile,pitch)
+        if profile.narrowPaladin then pcall(configureControl,profile,pitch) end
         for i,p in ipairs(bridge.coreStamp) do point(p,profile.coreStamp+(i-1)*6,18) end
         point(S.denseTargetStamp,profile.targetStamp,18)
         for i,p in ipairs(bridge.guideStamp) do point(p,(profile.guideStamp or 156)+(i-1)*6,18) end
@@ -138,6 +160,10 @@ function ns.initializeDenseBridge()
         end
         local packet,nativeFeign=S.denseStatePacket(now,bridge.tick);bridge.lastStatePacket=packet
         bridge.paint(bridge.stateCells,packet,24);bridge.errors.state=nil
+        if controlCells then
+            local ok,err=pcall(publishControl,packet)
+            bridge.errors.spellControl=not ok and S.describe(err) or nil
+        end
         local historyOK,historyError=pcall(publishHistory,packet)
         bridge.errors.history=not historyOK and S.describe(historyError) or nil
         if bridge.profile and bridge.profile.narrowHunter and ns.classes.HUNTER.publishAspects then

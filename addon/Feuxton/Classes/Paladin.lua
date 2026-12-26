@@ -4,6 +4,27 @@ local paladin={}
 ns.classes.PALADIN=paladin
 paladin.denseBridgeLayout={key="paladin-500-v1",width=500,narrowPaladin=true,gridPitch=1,gauges=98,native=28,units=98,unitHeight=20,activity=14,headerActivity=true,resources=98,setup=112,grid=112,roster=112,rosterX=174,rosterPitch=108,rosterColumns=3,coreStamp=108,targetStamp=122,nativeVitalsTop=135,nativeVitalsHeight=110,nativeNameHeight=14,marker={1,64/255,192/255}}
 paladin.specs=ns.spellCatalog.PALADIN.specs
+-- A public per-spell loss-of-control cooldown can outlast the visible aura.
+-- Never inspect its times or treat it as a general stun. Unknown is zero.
+local function controlCode(S,read,id)
+    if not id or id<=0 then return 0 end
+    local active=S.safeField(S.readableCall(read,id),"isActive")
+    return active==true and 2 or active==false and 1 or 0
+end
+function paladin.controlCooldownPacket(outer)
+    local S=ns.state
+    if not paladin.controlChecksum or not S.paladinProtectionActive or S.paladinProtectionPending
+        or not outer or #outer<23 or outer:byte(13)~=7 then return end
+    local source=S.transportPackets[ns.wire.ids.paladinPreview]
+    local packet=source and source.packet
+    if not packet or packet:sub(5,8)~=outer:sub(5,8) or packet:sub(-4)~=paladin.controlChecksum then return end
+    local read=type(C_Spell)=="table" and C_Spell.GetSpellLossOfControlCooldownInfo
+    if type(read)~="function" then return end
+    local fury=paladin.controlFuryID
+    local flags=controlCode(S,read,4987)+4*controlCode(S,read,1152)+16*controlCode(S,read,fury)
+    local page="FLC1"..outer:sub(5,13)..outer:sub(-4)..paladin.controlChecksum..S.bytes(fury,4)..S.bytes(flags,1)
+    return page..S.bytes(S.adler32(page),4)
+end
 local buildOK,_,buildID,_,interface=pcall(GetBuildInfo)
 local clientBuild=buildOK and interface==16001 and tonumber(buildID)
 -- The launch rules replaced the self reset with a targeted Seal attack.
@@ -1116,6 +1137,7 @@ function paladin.initializePreview()
         local prior=last and last.readings
         local healing=ns.features.Healing
         local divineShieldRecord
+        local controlFuryID=0
         local retTiming=retSignalContext(S)
         local retClocks=retTiming and {} or nil
         local records=protection and protectionKeys or retTiming and retKeys or ordinaryKeys
@@ -1137,6 +1159,7 @@ function paladin.initializePreview()
             local learned=bound>0 and group.read(readKnown,1,bound) or {}
             local utilityIndex=utilitySlots[shortKey]
             local isLearned=learned.status=="observed" and learned.value==true
+            if protection and shortKey=="sealFury" and isLearned and chosen and bound<2147483648 then controlFuryID=bound end
             if not utilityIndex or isLearned and utilitySpellIDs[shortKey][bound] then
             local usable,mana,usableRead,usableRaw,manaRaw,usableSource
             if bound>0 then usable,mana,usableRead,usableRaw,manaRaw,usableSource=readUsability(api.IsSpellUsable or IsUsableSpell,bound) end
@@ -1216,7 +1239,8 @@ function paladin.initializePreview()
             end
         end
         local movement=group.read(GetUnitSpeed,1,"player");movement=movement.status=="observed" and type(movement.value)=="number" and {status="observed",value=movement.value>0} or {}
-        packet=packet..S.bytes(group.code(movement),1)..S.bytes(group.code(group.player("combat")),1)..S.bytes(group.code(group.player("mounted")),1)..S.bytes(group.code(group.player("taxi")),1)
+        local combatCode=group.code(group.player("combat"))
+        packet=packet..S.bytes(group.code(movement),1)..S.bytes(combatCode,1)..S.bytes(group.code(group.player("mounted")),1)..S.bytes(group.code(group.player("taxi")),1)
         updateAuras(nativeReadings,wisdomID,bulwarkID,S)
         local auraMask=GetTime()>=(paladin.auraSettledAt or math.huge) and (paladin.auraMask or 0) or 0
         -- The source marker proves that this frame owns a settled Shield filter.
@@ -1350,6 +1374,8 @@ function paladin.initializePreview()
         paladin.divineShieldPainted=divineShieldRecord~=nil
         for i,dot in ipairs(paladin.nativeStamp) do local value=math.floor(checksum/256^(i-1))%256/255;dot:SetColorTexture(value,value,value,1) end
         packet=packet..S.bytes(checksum,4);assert(#packet<=(ossuary and 392 or 367)+(offer and 12 or 0))
+        paladin.controlFuryID=controlFuryID
+        paladin.controlChecksum=protection and combatCode==2 and packet:sub(-4) or nil
         S.publishTransportPacket(ns.wire.ids.paladinPreview,packet)
         if (retClocks or paladin.combatAuraPage) and ns.setPaladinCombatSignalPage then ns.setPaladinCombatSignalPage(paladin.combatAuraPage,retClocks) end
     end
