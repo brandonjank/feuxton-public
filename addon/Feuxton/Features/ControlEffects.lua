@@ -754,6 +754,14 @@ function X.native(class,race)
   -- A generic Magic marker cannot identify a routine Cripple.
   if paladin and not X.selfCripple then prepareGuardedAura(S,"selfCripple","playerCripple","HARMFUL",11443,154,118) end
   if paladin and not X.selfSpireStun then prepareGuardedAura(S,"selfSpireStun","playerSpireStun","HARMFUL",{[16497]=true,[15618]=true},162,118) end
+  -- Separate from Snap Kick recovery. Only a current player debuff can
+  -- pause Protection. Never infer a stun from an enemy's cast.
+  if paladin and not X.selfProtectionStun then
+   prepareGuardedAura(S,"selfProtectionStun","playerProtectionStun","HARMFUL",{
+    [15655]=true,[13005]=true,[11428]=true, -- Shield Slam, Hammer of Justice, Knockdown
+    [18763]=true,[17286]=true,[18144]=true, -- Freeze, Crusader's Hammer, Swoop
+   },162,122)
+  end
   if paladin and not X.selfDispels then prepareSelfDispels(S) end
   if not X.cleanseTile then X.cleanseTile=makeCleanseTile(S,paladin and 110 or narrow and 24 or 332,dialY,3) end
  end
