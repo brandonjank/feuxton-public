@@ -104,8 +104,39 @@ local polyParty,polyRaid={},{}
 local function releasePoly(e)
  if e.key then ClearOverrideBindings(e.owner);T.reserved[e.key]=nil;e.key=nil end
 end
+-- Allocate direct buttons only after every group slot has had a turn.
+-- Release them before reallocating the group, including party/raid changes.
+local directPoly={}
+function T.releaseDirectPolymorph()
+ if ns.state.readableCall(InCombatLockdown)~=false then return end
+ for _,e in pairs(directPoly) do releasePoly(e) end
+end
+function T.prepareDirectPolymorph()
+ if ns.state.readableCall(InCombatLockdown)~=false then return end
+ for _,unit in ipairs({"target","mouseover"}) do
+  local e=directPoly[unit]
+  if not e then
+   local name="FeuxtonPolyDirect"..unit
+   local b=targetButton(name,unit)
+   b:SetAttribute("type","spell");b:SetAttribute("spell",4987)
+   e={owner=b,name=name,action="CLICK "..name..":LeftButton"}
+   directPoly[unit]=e
+  end
+  local keys=ns.wire.managedKeys
+  if not e.key then assignManaged(e,false,keys.groupCleanse) end
+  if not e.key then assignManaged(e,false,keys.recipient) end
+  if not e.key then assignManaged(e,false,keys.spellOverflow,3) end
+  if not e.key then assignManaged(e,false,keys.spell) end
+ end
+end
+function T.directPolymorphCode(unit)
+ local e=directPoly[unit]
+ if T.current(e) then return ns.state.compactBindingCode(e.key) end
+end
+
 function T.preparePolymorph(order,party)
  if ns.state.readableCall(InCombatLockdown)~=false then return end
+ T.releaseDirectPolymorph()
  local bank=party and polyParty or polyRaid
  local ranks={}
  for rank,i in ipairs(order) do

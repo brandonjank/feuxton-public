@@ -759,7 +759,7 @@ function X.native(class,race)
   if paladin and not X.selfProtectionStun then
    prepareGuardedAura(S,"selfProtectionStun","playerProtectionStun","HARMFUL",{
     [15655]=true,[13005]=true,[11428]=true, -- Shield Slam, Hammer of Justice, Knockdown
-    [18763]=true,[17286]=true,[18144]=true, -- Freeze, Crusader's Hammer, Swoop
+    [18763]=true,[17286]=true,[18144]=true,[16869]=true, -- Freeze, Crusader's Hammer, Swoop, Ice Tomb
    },162,122)
   end
   if paladin and not X.selfDispels then prepareSelfDispels(S) end

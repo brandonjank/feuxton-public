@@ -66,6 +66,23 @@ local function slot(bank,i,party)
     group.range=dot
     return group
 end
+-- Two vertical triples use the spare right-hand column of the native band.
+-- Their range and aura signals are independent of all 40 fixed slots.
+local function directSlot(bank,i,party)
+    local unit=i==46 and "target" or "mouseover"
+    local row={unit=unit}
+    local name="directPoly"..(party and "Party" or "Raid")..i
+    local y=(i-46)*12
+    local aura={unit=unit,r=0,g=1,b=0}
+    local guard={unit=unit,r=1,g=0,b=0}
+    X.createControlSlot(S,name,aura,bank.head,48,y,{includeSpellIDs=ids},row)
+    local marker=X.createControlSlot(S,name.."Guard",guard,bank.head,48,y+4,{includeSpellIDs={[2147483647]=true}},row)
+    if aura.ready and guard.ready then marker:SetColorTexture(1,0,1,1);row.marker=marker end
+    local dot=bank.head:CreateTexture(nil,"OVERLAY")
+    dot:SetSize(4,4);dot:SetPoint("TOPLEFT",48,-y-8);R.initialize(dot,1,.65,0,1)
+    row.range=dot
+    return row
+end
 local function role(unit)
     local v=read(UnitGroupRolesAssigned,unit)
     if read(GetPartyAssignment,"MAINTANK",unit)==true or v=="TANK" then return 2 end
@@ -86,11 +103,12 @@ local function prepare(count,party,now)
     refresh=now+1
     P.hide()
     active=nil
-    if count==0 then T.preparePolymorph({},false);return end
+    if not count then T.preparePolymorph({},false);return end
+    party=party==true
     watchRoster()
     local bank=groups[party]
     if not bank then
-        bank={head=layer(48,36),tail=layer(48,4),party=party,slots={}}
+        bank={head=layer(52,36),tail=layer(48,4),party=party,slots={}}
         groups[party]=bank
     end
     if not bottom then
@@ -114,7 +132,11 @@ local function prepare(count,party,now)
         for _,i in ipairs(byRole[r]) do order[#order+1]=i end
     end
     T.preparePolymorph(order,party)
-    local limit=math.min(624,math.ceil((32+(count-1)*126)/3))
+    T.prepareDirectPolymorph()
+    for i=46,47 do
+        if not bank.slots[i] then bank.slots[i]=directSlot(bank,i,party) end
+    end
+    local limit=math.min(624,math.ceil((66+(math.max(0,count-1)+2)*126)/3))
     for i=#cells,limit-1 do
         local c=bottom:CreateTexture(nil,"OVERLAY")
         c:SetSize(2,2);c:SetPoint("TOPLEFT",i%26*2,-4-math.floor(i/26)*2)
@@ -125,12 +147,12 @@ end
 -- Called only with public Cleanse knowledge and the matching support stamp.
 function P.observe(tick,combat,usage,checksum,now)
     local count,party=X.groupSize()
-    local available=compatible() and count>0 and S.bindingsValid and (usage==0 or usage==2)
+    local available=compatible() and S.bindingsValid and (usage==0 or usage==2)
     if combat==false then
-        if active or available then prepare(available and count or 0,party,now) end
+        if active or available then prepare(available and count or nil,party,now) end
         return
     end
-    if combat~=true or not available or not active or active.party~=party then return end
+    if combat~=true or not available or not active or active.party~=(party==true) then return end
     info={session=S.setupSession,tick=tick,generation=S.auraGeneration,usage=usage,checksum=checksum,count=count,party=party}
 end
 local function entry(i,party)
@@ -149,14 +171,18 @@ local function entry(i,party)
         end
     end
     if not confirmed and (effects.debuffsComplete or effects.magic==false or not row.marker) then return end
-    local key=T.polymorphCode(i,party)
+    local function binding()
+        if i>45 then return T.directPolymorphCode(unit) end
+        return T.polymorphCode(i,party)
+    end
+    local key=binding()
     if not key or key==0 or read(UnitExists,unit)~=true or read(UnitIsPlayer,unit)~=true
         or read(UnitIsUnit,unit,"player")~=false or read(UnitCanAssist,"player",unit)~=true
         or read(UnitIsDeadOrGhost,unit)~=false or read(UnitIsConnected,unit)~=true or read(UnitIsVisible,unit)~=true then return end
     local api=S.spellAPI.IsSpellInRange
     local range,ok,raw=R.observeRange(api or IsSpellInRange,api and spell or "Cleanse",unit)
     if not ok or range.value==false or range.value==0 or not R.paintBoolean(row.range,raw,positive,negative) then return end
-    local flags=role(unit)
+    local flags=i>45 and 0 or role(unit)
     local data=""
     if confirmed then
         flags=flags+4
@@ -165,27 +191,56 @@ local function entry(i,party)
             for _,a in ipairs(effects.debuffs) do data=data..S.bytes(a.id,4)..string.char(a.types) end
         else data=S.bytes(confirmed.id,4)..string.char(confirmed.types) end
     end
-    if read(UnitGUID,unit)~=guid or T.polymorphCode(i,party)~=key then return end
-    return string.char(party and i+40 or i,flags)..S.bytes(key,2)..string.char(#guid)..guid..string.char(#data/5)..data
+    if read(UnitGUID,unit)~=guid or binding()~=key then return end
+    return string.char(party and i+40 or i,flags)..S.bytes(key,2)..string.char(#guid)..guid..string.char(#data/5)..data,guid
+end
+-- Keep the original HPM1 byte stream independently usable by older readers.
+-- A separately stamped HPD1 can follow on an RGB boundary or stand alone.
+local function encode(tag,m,tick,outer,group,parts)
+    local body=S.bytes(m.session,4)..S.bytes(tick,4)..outer:sub(-4)..S.bytes(m.checksum,4)
+        ..S.bytes(m.generation,1)..S.bytes(spell,2)..string.char(m.usage,group,#parts)..table.concat(parts)
+    local packet=tag..S.bytes(#body+10,2)..body
+    return packet..S.bytes(S.adler32(packet),4)
+end
+local function directEntry(i,byGuid)
+    local unit=active.slots[i].unit
+    local guid=read(UnitGUID,unit)
+    if type(guid)~="string" then return end
+    local fixed=byGuid[guid]
+    if fixed then
+        -- A hint can reorder an independently confirmed group member only.
+        if read(UnitGUID,unit)~=guid then return end
+        return string.char(i,16)..fixed:sub(3,5+#guid)..string.char(0),guid
+    end
+    return entry(i,false)
 end
 function P.publish(tick,outer)
     local m=info
     if not m or m.tick~=tick or not compatible() or ns.classes.PALADIN.trialStripVisible()
         or ns.features.Tangleclaw and ns.features.Tangleclaw.active then P.hide();return end
-    local parts,budget={},#cells*3-32
+    local parts,budget,byGuid={},#cells*3-32,{}
     for _,i in ipairs(active.order) do
         if i<=m.count then
-            local data=entry(i,m.party)
-            if data and #data<=budget then parts[#parts+1]=data;budget=budget-#data end
+            local data,guid=entry(i,m.party)
+            if data and #data<=budget then
+                parts[#parts+1]=data;budget=budget-#data;byGuid[guid]=data
+            end
         end
     end
+    local packet=#parts>0 and encode("HPM1",m,tick,outer,m.count+(m.party and 64 or 0),parts) or ""
+    local direct={}
+    local first,guid=directEntry(46,byGuid)
+    if first then direct[1]=first end
+    local second,other=directEntry(47,byGuid)
+    if second and other~=guid then direct[#direct+1]=second end
+    if #direct>0 then
+        local extra=encode("HPD1",m,tick,outer,0,direct)
+        local padded=packet..string.rep("\0",(-#packet)%3)
+        if #padded+#extra<=#cells*3 then packet=padded..extra end
+    end
     local count,party=X.groupSize()
-    if #parts==0 or info~=m or count~=m.count or party~=m.party or S.setupSession~=m.session
+    if #packet==0 or info~=m or count~=m.count or party~=m.party or S.setupSession~=m.session
         or S.auraGeneration~=m.generation or not S.bindingsValid then P.hide();return end
-    local body=S.bytes(m.session,4)..S.bytes(tick,4)..outer:sub(-4)..S.bytes(m.checksum,4)
-        ..S.bytes(m.generation,1)..S.bytes(spell,2)..string.char(m.usage,count+(party and 64 or 0),#parts)..table.concat(parts)
-    local packet="HPM1"..S.bytes(#body+10,2)..body
-    packet=packet..S.bytes(S.adler32(packet),4)
     ns.rendering.paintRGB(paint,cells,packet)
     if visible~=active then
         visible=active
