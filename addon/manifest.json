@@ -1,9 +1,9 @@
 {
     "schemaVersion":  1,
-    "addonVersion":  "1.221.14",
+    "addonVersion":  "1.221.15",
     "interfaceVersion":  16001,
     "contract":  "feuxton-dense-v113",
-    "sourceRevision":  "a53de9e298f55e67761637aa79bed5ece37cd962",
+    "sourceRevision":  "7eba408055d667c6d9ac01c41bfcfd21c64f071f",
     "files":  [
                   {
                       "path":  "Activity.lua",
@@ -112,8 +112,8 @@
                   },
                   {
                       "path":  "Features/ControlEffects.lua",
-                      "sha256":  "59849A02AC69CB49F7169B77EAEF01C5768258FB544BD63A28EAA320229A599E",
-                      "size":  70840
+                      "sha256":  "79221BD7C0362AB105872FBD7488C24A3BA9B6F6A0DC2E41101C3BC22FC6AC72",
+                      "size":  70863
                   },
                   {
                       "path":  "Features/Equipment.lua",
@@ -187,8 +187,8 @@
                   },
                   {
                       "path":  "Features/PaladinPolymorph.lua",
-                      "sha256":  "E82172B7AB53A1C83F8E74729DA850D981384BB9AFD19022EA9BE1D8D0A2A0D2",
-                      "size":  8873
+                      "sha256":  "8D9D2AA2368C0081CCB37C7BCCD9A07A5B26FE3F71A1664022604BC0B948B7D1",
+                      "size":  11268
                   },
                   {
                       "path":  "Features/PaladinTankSwap.lua",
@@ -227,8 +227,8 @@
                   },
                   {
                       "path":  "Features/RecipientTargeting.lua",
-                      "sha256":  "6CE891FA993C602E60098FF354971C569D5E7291E07BE799DFB1A045618FB52C",
-                      "size":  22126
+                      "sha256":  "F51CFC37392BF72829823293E0D8C402C921DF90667787993DDCA3687B3D2719",
+                      "size":  23366
                   },
                   {
                       "path":  "Features/Rendering.lua",
@@ -272,12 +272,12 @@
                   },
                   {
                       "path":  "Feuxton.lua",
-                      "sha256":  "9DB86BA684647C169BA16103D39C7E4813811EA7D7205C71802D356F0B79DDE4",
+                      "sha256":  "83B778EBBE2C38E5CAEEA61D67182DCACEAD6D66A3DD5CA62838261B61645C05",
                       "size":  6975
                   },
                   {
                       "path":  "Feuxton.toc",
-                      "sha256":  "9A576447296F620F0DBF36477FE3FB2CCEFAD3A4EAFA45FCC352F77DB6A076ED",
+                      "sha256":  "257C1EA7FBE9D7A5DF79C189908EC44E1AACF4C07675E7B497A03B62EAB25077",
                       "size":  1755
                   },
                   {
