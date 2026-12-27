@@ -103,7 +103,10 @@ function ns.initializeDenseBridge()
             bridge.pitch=pitch
         end
         pcall(configureHistory,profile,pitch)
-        if profile.narrowPaladin then pcall(configureControl,profile,pitch) end
+        if profile.narrowPaladin then
+            pcall(configureControl,profile,pitch)
+            if pitch==1 and ns.features.PaladinCharm then pcall(ns.features.PaladinCharm.configure,frame) end
+        end
         for i,p in ipairs(bridge.coreStamp) do point(p,profile.coreStamp+(i-1)*6,18) end
         point(S.denseTargetStamp,profile.targetStamp,18)
         for i,p in ipairs(bridge.guideStamp) do point(p,(profile.guideStamp or 156)+(i-1)*6,18) end
@@ -173,6 +176,10 @@ function ns.initializeDenseBridge()
         if bridge.profile and bridge.profile.narrowPaladin and ns.features.PaladinPolymorph then
             local ok,err=pcall(ns.features.PaladinPolymorph.publish,bridge.tick,packet)
             bridge.errors.polymorph=not ok and S.describe(err) or nil
+        end
+        if bridge.profile and bridge.profile.narrowPaladin and ns.features.PaladinCharm then
+            local ok,err=pcall(ns.features.PaladinCharm.publish,packet)
+            bridge.errors.charm=not ok and S.describe(err) or nil
         end
         if feignStamp and nativeFeign then
             stamp(feignStamp,packet)
