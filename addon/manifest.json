@@ -1,9 +1,9 @@
 {
     "schemaVersion":  1,
-    "addonVersion":  "1.221.16",
+    "addonVersion":  "1.221.17",
     "interfaceVersion":  16001,
     "contract":  "feuxton-dense-v113",
-    "sourceRevision":  "e5743eb7a812e2f500a7175ab6a69e4dde089b3a",
+    "sourceRevision":  "47e812bb0b61c733803ac8f357706b6c67373ca8",
     "files":  [
                   {
                       "path":  "Activity.lua",
@@ -181,6 +181,11 @@
                       "size":  9849
                   },
                   {
+                      "path":  "Features/PaladinCharm.lua",
+                      "sha256":  "EAC50C4012F87116E05B74FE86ECCA398CF9E6EAB39CCBA6C6B93024649AF8A8",
+                      "size":  8125
+                  },
+                  {
                       "path":  "Features/PaladinHealerProtection.lua",
                       "sha256":  "4715ED73157EA4EE49E238D21365D2E1AD591A9228570D56AE2C2793D37BD3FD",
                       "size":  12137
@@ -272,13 +277,13 @@
                   },
                   {
                       "path":  "Feuxton.lua",
-                      "sha256":  "C57A50212E9FD8F1721674E04CD79A1C11CD2F8129F39970EFD79727A213301C",
+                      "sha256":  "B448A750FA9E1F7D9C6932A9B95196F6113C2B2522C8B48B1A649E2101DB3389",
                       "size":  6975
                   },
                   {
                       "path":  "Feuxton.toc",
-                      "sha256":  "6F84043A8523BD4AC509C1A88A030FAA431E39A5DD06AB35551A1D3116CCF42D",
-                      "size":  1755
+                      "sha256":  "1E7B114DD89BD35BDE79A729E8D673CD17FB8F4744090503BB8A9805C7F31664",
+                      "size":  1782
                   },
                   {
                       "path":  "GuideTransport.lua",
@@ -312,8 +317,8 @@
                   },
                   {
                       "path":  "ProbeWindow.lua",
-                      "sha256":  "9833E2432EA366AD3F1446A443CA23C570505F8EB9AFF531FCC97511BFB799B6",
-                      "size":  56032
+                      "sha256":  "DC3837499E15034B895D60562BC4FC13ABE43D6C2A31A0A3587853A389F0C955",
+                      "size":  56412
                   },
                   {
                       "path":  "ResourceGauges.lua",
