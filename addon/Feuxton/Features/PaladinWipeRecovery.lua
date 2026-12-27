@@ -80,6 +80,28 @@ local function roster()
     group[PROTECT]=protectionRank()
     if group[INTERVENE] or group[PROTECT] then return group end
 end
+local function sameSetup(previous,fresh)
+    if not previous or not fresh or previous.session~=fresh.session or previous.map~=fresh.map
+        or previous.raid~=fresh.raid or previous.count~=fresh.count or previous.self~=fresh.self
+        or previous.playerUnit~=fresh.playerUnit or #previous.members~=#fresh.members
+        or previous[INTERVENE]~=fresh[INTERVENE] or previous[PROTECT]~=fresh[PROTECT] then return false end
+    for i,m in ipairs(fresh.members) do
+        local old=previous.members[i]
+        if not old or m.unit~=old.unit or m.guid~=old.guid or m.class~=old.class or m.role~=old.role then return false end
+    end
+    return true
+end
+local pools={keys}
+local function available(kind,except)
+    return S.managedSpells.previewAuxiliaryBinding("paladin.recovery."..kind,"FeuxtonRescue"..names[kind],pools,except)
+end
+-- Never consume the only free key just to request setup. At least one
+-- learned rescue must be able to obtain its own distinct binding as well.
+local function capacity(group)
+    local arm=available(ARM)
+    if not arm then return false end
+    return group[INTERVENE] and available(INTERVENE,arm) or group[PROTECT] and available(PROTECT,arm)
+end
 local function current(b)
     return b and b.key and S.managedSpells.auxiliaryCurrent(b.family,b.name,b.key)
 end
@@ -118,7 +140,7 @@ local function claim(kind,click)
             ]])
         end
     end
-    if not current(entry) then entry.key=S.managedSpells.claimAuxiliaryBinding(entry.family,entry.name,{keys}) end
+    if not current(entry) then entry.key=S.managedSpells.claimAuxiliaryBinding(entry.family,entry.name,pools) end
     if current(entry) then return entry end
 end
 local function reset()
@@ -166,11 +188,7 @@ local function control(kind)
     if kind==DISARM then reset();return end
     if armed then return end
     local fresh=roster()
-    if not fresh then return end
-    for i,m in ipairs(fresh.members) do
-        local old=p.group.members[i]
-        if not old or m.unit~=old.unit or m.guid~=old.guid or m.role~=old.role then return end
-    end
+    if not sameSetup(p.group,fresh) then return end
     armed=fresh
     for action=INTERVENE,PROTECT do if not prepare(fresh,action) then fresh[action]=nil end end
     if not fresh[INTERVENE] and not fresh[PROTECT] then reset() end
@@ -280,7 +298,7 @@ function W.offer(instance)
         if not safeControl() then return end
         local group=armed or roster()
         local kind=armed and DISARM or ARM
-        if group and claim(kind,control) then pending={group=group,at=now,kind=kind} end
+        if group and (armed or capacity(group)) and claim(kind,control) then pending={group=group,at=now,kind=kind} end
     end
     if pending and now>=pending.at and now-pending.at<=.75 then return offer(pending.kind,pending.group) end
 end
@@ -288,6 +306,15 @@ local events=CreateFrame("Frame")
 events:RegisterEvent("PLAYER_LEAVING_WORLD")
 events:RegisterEvent("GROUP_ROSTER_UPDATE")
 events:SetScript("OnEvent",function(_,event)
+    -- Status notifications can arrive between the out-of-combat offer
+    -- and its click. Keep the original (never extended) deadline only if
+    -- a complete new scan agrees. The click still scans independently.
+    if event=="GROUP_ROSTER_UPDATE" and not armed and pending and pending.kind==ARM then
+        local now=read(GetTime)
+        if type(now)=="number" and now>=pending.at and now-pending.at<=.75
+            and S.bindingsValid and safeControl() and current(buttons[ARM])
+            and sameSetup(pending.group,roster()) then return end
+    end
     pending=nil
     if event=="GROUP_ROSTER_UPDATE" and armed and matches(armed)
         and (not armed.playerUnit or identity(armed.playerUnit)==armed.self) then

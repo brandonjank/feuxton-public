@@ -204,23 +204,46 @@ function paladin.inScholomance(inside,kind)
     if map.status=="observed" and type(map.value)=="number" and map.value>0 then return map.value==289 end
     return ns.state.readableCall(GetRealZoneText)=="Scholomance"
 end
--- Blackmaw Behemoth rejected Hammer of Justice on both observed casts.
--- This is a stun exception only. It is a Vehicle in the combat log.
+-- Selected-target Hammer exceptions only. A public NPC identity here
+-- never blocks damage, a direct interrupt or a separate mouseover.
+local barrowHammer={
+    [266592]="Deepscar Wendigo",[266595]="Deepscar Seer",
+    [267535]="Blackmaw Ursa",[277691]="Oghma"
+}
+local barrowEntry={}
+for id,name in pairs(barrowHammer) do barrowEntry[name]=id end
 function paladin.justiceImmune(classification)
     local read=ns.state.readableCall
     local id=read(UnitCreatureID,"target")
-    if id~=nil and id~=0 and id~=247207 then return false end
+    if id==0 then id=nil end
+    if id~=nil and id~=247207 and not barrowHammer[id] then return false end
     local guid=read(UnitGUID,"target")
     if guid~=nil then
-        return type(guid)=="string" and (guid:match("^Vehicle%-%d+%-%d+%-%d+%-%d+%-247207%-%x+$")~=nil
-            or guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-247207%-%x+$")~=nil)
+        if type(guid)~="string" then return false end
+        -- Preserve the original Blackmaw Behemoth Vehicle / Creature rule.
+        if guid:match("^Vehicle%-%d+%-%d+%-%d+%-%d+%-247207%-%x+$")
+            or guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-247207%-%x+$") then
+            return id==nil or id==247207
+        end
+        local entry=guid:match("^Creature%-%d+%-%d+%-3052%-%d+%-(%d+)%-%x+$")
+        local observed=entry and tonumber(entry)
+        if not barrowHammer[observed] or id and id~=observed then return false end
+        id=observed
+    elseif id==247207 then return true end
+    if not id and classification~="elite" and classification~="worldboss" then return false end
+    local name=read(UnitName,"target")
+    local instance
+    if not id and classification=="elite" and name=="Blackmaw Behemoth" then
+        instance=2974
+    else
+        -- All four entries were observed only in Barrow Deeps. A public,
+        -- exact elite/boss name can stand alone only with full NPC and map
+        -- evidence. Never override a conflicting readable ID or name.
+        if not id and not barrowEntry[name] or id and name~=nil and barrowHammer[id]~=name then return false end
+        instance=3052
     end
-    if id==247207 then return true end
-    -- Missing numeric identity in combat. Only accept a public, exact NPC
-    -- name in the recorded instance, never a cached zone or an encounter alone.
-    if classification~="elite" or read(UnitName,"target")~="Blackmaw Behemoth" then return false end
     local map=ns.features.GroupContext.read(GetInstanceInfo,8)
-    return map.status=="observed" and map.value==2974 and read(UnitIsPlayer,"target")==false
+    return map.status=="observed" and map.value==instance and read(UnitIsPlayer,"target")==false
         and read(UnitPlayerControlled,"target")==false and read(UnitCanAttack,"player","target")==true
 end
 local function trialUnit(unit)

@@ -57,6 +57,27 @@ function M.auxiliaryCurrent(family,buttonName,key)
     return entry and entry.key==key and entry.buttonName==buttonName and M.reserved[key]==family and not ns.keyPolicy.managedReason(key)
         and bindingAction(key,false)=="" and bindingAction(key,true)==entry.action or false
 end
+local function freeAuxiliaryKey(pools,except)
+    for _,keys in ipairs(pools or {banks.auxiliary}) do
+        for _,key in ipairs(keys) do
+            if key~=except and not M.reserved[key] and not ns.keyPolicy.managedReason(key)
+                and bindingAction(key,false)=="" and bindingAction(key,true)=="" then return key end
+        end
+    end
+end
+-- Read-only capacity check. A proposed key is never proof of a binding.
+-- claimAuxiliaryBinding must still obtain the actual override and verify it.
+function M.previewAuxiliaryBinding(family,buttonName,pools,except)
+    if not M.available() or S.readableCall(InCombatLockdown)~=false then return end
+    local entry=M.auxiliary and M.auxiliary[family]
+    if entry and entry.buttonName~=buttonName then return end
+    if not entry or not entry.key then return freeAuxiliaryKey(pools,except) end
+    local key=entry.key
+    if key==except or M.reserved[key]~=family or ns.keyPolicy.managedReason(key)
+        or bindingAction(key,false)~="" then return end
+    local actual=bindingAction(key,true)
+    if actual=="" or actual==entry.action then return key end
+end
 function M.claimAuxiliaryBinding(family,buttonName,pools)
     if not M.available() or S.readableCall(InCombatLockdown)~=false then return nil end
     M.auxiliary=M.auxiliary or {};local entry=M.auxiliary[family]
@@ -64,13 +85,8 @@ function M.claimAuxiliaryBinding(family,buttonName,pools)
         entry={owner=CreateFrame("Frame",nil,UIParent),buttonName=buttonName,action="CLICK "..buttonName..":LeftButton"};M.auxiliary[family]=entry
     end
     if not entry.key then
-        pools=pools or {banks.auxiliary}
-        for _,keys in ipairs(pools)do
-            for _,key in ipairs(keys)do
-                if not M.reserved[key] and not ns.keyPolicy.managedReason(key) and bindingAction(key,false)=="" and bindingAction(key,true)==""then entry.key=key;M.reserved[key]=family;break end
-            end
-            if entry.key then break end
-        end
+        entry.key=freeAuxiliaryKey(pools)
+        if entry.key then M.reserved[entry.key]=family end
     end
     if not entry.key or entry.buttonName~=buttonName or ns.keyPolicy.managedReason(entry.key) or bindingAction(entry.key,false)~=""then return nil end
     local observed=bindingAction(entry.key,true)
