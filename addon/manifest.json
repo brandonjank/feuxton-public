@@ -1,9 +1,9 @@
 {
     "schemaVersion":  1,
-    "addonVersion":  "1.221.17",
+    "addonVersion":  "1.221.18",
     "interfaceVersion":  16001,
     "contract":  "feuxton-dense-v113",
-    "sourceRevision":  "47e812bb0b61c733803ac8f357706b6c67373ca8",
+    "sourceRevision":  "9a3cf10093a7d24d820ed88d317fe789201d5902",
     "files":  [
                   {
                       "path":  "Activity.lua",
@@ -12,8 +12,8 @@
                   },
                   {
                       "path":  "Bindings.lua",
-                      "sha256":  "AADC3F8F891E762F6BAB9F7225AC80A415AFD18F8A053C53F5F65067DAE08201",
-                      "size":  73494
+                      "sha256":  "BD2C283FD3BD326BDC8C166912E4CCC13B428CEC97F68B4B61980D4CC15443C4",
+                      "size":  74349
                   },
                   {
                       "path":  "Classes/Druid.lua",
@@ -32,8 +32,8 @@
                   },
                   {
                       "path":  "Classes/Paladin.lua",
-                      "sha256":  "C2797588533208282EFAA487D5B47492A3E3DCC4E34F32A95D1A27099607B1E4",
-                      "size":  86792
+                      "sha256":  "32F02E59BA08F159976B712581D938E2D8A915EF7014104E499E7E0EE16F7892",
+                      "size":  87813
                   },
                   {
                       "path":  "Classes/Priest.lua",
@@ -202,8 +202,8 @@
                   },
                   {
                       "path":  "Features/PaladinWipeRecovery.lua",
-                      "sha256":  "CB98D8B98CC706BB9F065E6AC96D418185E2DFDB0B93B6B48639D1C2AFDCA45B",
-                      "size":  14310
+                      "sha256":  "4539E0E9247909369187052FC7FA3AE9277E82199ADC57329B47096DB32A7C02",
+                      "size":  15928
                   },
                   {
                       "path":  "Features/PaladinWisdom.lua",
@@ -277,12 +277,12 @@
                   },
                   {
                       "path":  "Feuxton.lua",
-                      "sha256":  "B448A750FA9E1F7D9C6932A9B95196F6113C2B2522C8B48B1A649E2101DB3389",
+                      "sha256":  "B3E5CB41E64D567CFD16298FFE6DB3F8A8680D655D35480909C39BBB5E1283C0",
                       "size":  6975
                   },
                   {
                       "path":  "Feuxton.toc",
-                      "sha256":  "1E7B114DD89BD35BDE79A729E8D673CD17FB8F4744090503BB8A9805C7F31664",
+                      "sha256":  "EE2FC8CFAB2A5C704C4732D29AFB32951B108F8387A5DCD407EC83D0B149ECFE",
                       "size":  1782
                   },
                   {
