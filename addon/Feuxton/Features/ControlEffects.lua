@@ -451,6 +451,64 @@ function X.targetMelee(id,reach,class)
  local ok,painted=pcall(ns.features.RangeTracking.paintBoolean,X.meleeDot,range,inRangeColor,outOfRangeColor)
  if not ok or painted~=true then ns.features.RangeTracking.paintColor(X.meleeDot,1,.65,0,1) end
 end
+-- Anara Chillwind (Priestess of the Eclipse). Only Cleanse removes Magic.
+-- A restricted Magic reading is not a spell ID. In this encounter we
+-- withhold the individual recipient's delivery when Fire cannot be ruled out.
+local eclipse,encounter
+local function instance() return select(8,GetInstanceInfo()) end
+local function eclipseNow()
+ if encounter then return encounter==3341 end
+ -- Reloading during an encounter can miss ENCOUNTER_START. Never use
+ -- the character's cached zone, current target, or a boss cast as an aura.
+ if value(IsInRaid)~=true or value(instance)~=2981 then return false end
+ local guid=value(UnitGUID,"boss1")
+ local id=type(guid)=="string" and guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-")
+ if id then return id=="249787" end
+ return value(IsEncounterInProgress)==true
+end
+local function position(unit)
+ if type(UnitPosition)~="function" then return end
+ local ok,x,y,_,map=pcall(UnitPosition,unit)
+ local secret=ns.state.isSecret
+ if not ok or secret(x) or secret(y) or secret(map) or map~=2981 or
+    type(x)~="number" or type(y)~="number" or not (math.abs(x)<100000 and math.abs(y)<100000)
+    or (x==0 and y==0) then return end
+ return x,y
+end
+local function playerID(unit)
+ local id=value(UnitGUID,unit)
+ if type(id)=="string" and id:match("^Player%-%d+%-%x+$") then return id end
+end
+-- No extrapolation, last known locations or range guesses. UnitPosition
+-- normally returns no coordinates in a raid. Fail closed in that case.
+local function isolated(unit)
+ local x,y=position(unit)
+ if not x then return false end
+ local count=value(GetNumGroupMembers)
+ if value(IsInRaid)~=true or type(count)~="number" or count<2 or count>40 or count~=math.floor(count) then return false end
+ local target,player=playerID(unit),playerID("player")
+ if not target or not player then return false end
+ local seen={}
+ for i=1,count do
+  local token="raid"..i
+  local id=playerID(token)
+  if not id or seen[id] or value(UnitIsConnected,token)~=true or value(UnitIsVisible,token)~=true then return false end
+  seen[id]=true
+  local a,b=position(token)
+  if not a then return false end
+  if id==target then
+   if x~=a or y~=b then return false end
+  elseif (x-a)^2+(y-b)^2<=100 then return false end
+  if playerID(token)~=id then return false end
+ end
+ local endX,endY=position(unit)
+ return x==endX and y==endY and seen[target] and seen[player] and playerID(unit)==target and playerID("player")==player
+    and value(IsInRaid)==true and value(GetNumGroupMembers)==count
+end
+function X.holdAnaraFire(unit,effects)
+ if not effects.anaraFire and (not eclipse or effects.harmfulIDsKnown) then return false end
+ return not isolated(unit)
+end
 function X.effects(unit,dispelOnly)
  local S=ns.state;local G=ns.features.GroupContext;local result={debuffs={}};local complete=false;local idsComplete=true
  if value(UnitExists,unit)~=true then return result end
@@ -479,6 +537,7 @@ function X.effects(unit,dispelOnly)
  end
  if complete then result.forsaken=result.forsaken or false;result.stun=result.stun or false end
  local auraAPI=type(C_UnitAuras)=="table" and C_UnitAuras or {};local scanned=false;local unclassified=false;local classified=true;local dispelClassified=true
+ local harmfulIDsKnown=true
  for i=1,80 do
   if type(auraAPI.GetAuraDataByIndex)~="function" then break end
   local ok,aura=pcall(auraAPI.GetAuraDataByIndex,unit,i,"HARMFUL")
@@ -487,6 +546,8 @@ function X.effects(unit,dispelOnly)
   local name=S.safeField(aura,"name");local dispel=S.safeField(aura,"dispelName")
   local id=S.safeField(aura,"spellId") or S.safeField(aura,"spellID")
   if unit=="player" and id==1245154 then result.thunderRoar=true end
+  if id==1270650 or id==1270651 then result.anaraFire=true end
+  if type(id)~="number" or id<=0 or id>2147483647 or id~=math.floor(id) then harmfulIDsKnown=false end
   local kind=debuffTypes[dispel]
   if kind then
    if type(id)~="number" or id<=0 or id>2147483647 or id~=math.floor(id) then idsComplete=false
@@ -515,6 +576,7 @@ function X.effects(unit,dispelOnly)
  end
  if scanned and classified then result.curse=result.curse or false;result.stoneform=result.stoneform or false end
  if scanned and dispelClassified then result.poison=result.poison or false;result.disease=result.disease or false;result.magic=result.magic or false end
+ result.harmfulIDsKnown=scanned and harmfulIDsKnown
  result.debuffsComplete=scanned and dispelClassified and idsComplete
  -- LoC commonly omits slows. Never certify their absence from an empty LoC list.
  if scanned and complete and not unclassified then result.movement=result.movement or false end
@@ -850,7 +912,8 @@ function X.mouseoverDispelPacket(tick,groupedHover)
  if not effects.debuffsComplete or #effects.debuffs==0 then return end
  local poisonDisease=effects.poison==true or effects.disease==true
  local purify=poisonDisease and mouseoverDispelBinding(S,X.mouseoverDispels[1]) or 0
- local cleanse=(poisonDisease or effects.magic==true) and mouseoverDispelBinding(S,X.mouseoverDispels[2]) or 0
+ local cleanse=(poisonDisease or effects.magic==true) and not X.holdAnaraFire("mouseover",effects)
+  and mouseoverDispelBinding(S,X.mouseoverDispels[2]) or 0
  if (purify==0 and cleanse==0) or S.setupSession~=session or S.auraGeneration~=generation
   or value(UnitGUID,"mouseover")~=identity then return end
  local debuffs={unpack(effects.debuffs)}
@@ -953,6 +1016,7 @@ local function raidEntry(S,i,offset,budget)
  if type(me)~="boolean" or me and raid.class=="PALADIN" then return end
  local effects=X.effects(unit,true)
  if effects.poison==false then return end
+ if raid.spec.pinnedSpellID==4987 and X.holdAnaraFire(unit,effects) then return end
  if effects.poison~=true and not (raid.slots[i] and raid.slots[i].marker) then return end
  local api=S.spellAPI.IsSpellInRange
  local R=ns.features.RangeTracking
@@ -995,6 +1059,7 @@ function X.packet(tick)
  -- another tick, event or publication; partial scans retain unknown absence.
  local helpful={}
  local class=G.player("class").value
+ eclipse=class=="PALADIN" and eclipseNow()
  local polymorph=class=="PALADIN" and ns.features.PaladinPolymorph
  if polymorph and not pcall(polymorph.invalidate) then polymorph=nil end
  local polyUse
@@ -1103,6 +1168,9 @@ function X.packet(tick)
   local cleanse,key,use,flags,conditional=selfCleanseReading(S,G,F,cleanseSpec,class,X.cleanseTile)
   if cleanse.id==cleanseSpec.pinnedSpellID and learned(cleanse) then
    polyUse=use
+   -- HHX7 accepts a learned spell without a player shortcut. Its cooldown
+   -- and the independent keys for safe allies remain usable on old readers.
+   if key~=0 and X.holdAnaraFire("player",effects) then key=0;conditional=false end
    local cost=ns.features.CastTracking.manaFraction
    packet=packet..S.bytes(flag(effects.magic)+(conditional and 4 or 0),1)
     ..S.bytes(cost(purify.id,purify.id==1152 and learned(purify)),1)..S.bytes(cost(cleanse.id,true),1)
@@ -1130,7 +1198,18 @@ local events=CreateFrame("Frame")
 pcall(events.RegisterEvent,events,"LOSS_OF_CONTROL_ADDED")
 events:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED");events:RegisterEvent("UNIT_SPELLCAST_FAILED");events:RegisterEvent("LOOT_CLOSED");events:RegisterEvent("SPELLS_CHANGED");events:RegisterEvent("PLAYER_ENTERING_WORLD")
 events:RegisterEvent("UPDATE_MOUSEOVER_UNIT");events:RegisterEvent("GROUP_ROSTER_UPDATE")
+for _,event in ipairs({"ENCOUNTER_START","ENCOUNTER_END","PLAYER_LEAVING_WORLD","ZONE_CHANGED_NEW_AREA"}) do
+ pcall(events.RegisterEvent,events,event)
+end
 events:SetScript("OnEvent",function(_,event,unit,cast,id)
+ if event=="ENCOUNTER_START" then
+  encounter=not ns.state.isSecret(unit) and type(unit)=="number" and unit>0 and unit or nil
+  eclipse=encounter==3341;invalidateSupportStamp();return
+ end
+ if event=="ENCOUNTER_END" or event=="PLAYER_LEAVING_WORLD" or event=="ZONE_CHANGED_NEW_AREA" or event=="PLAYER_ENTERING_WORLD" then
+  encounter=nil;eclipse=nil
+  if event~="PLAYER_ENTERING_WORLD" then invalidateSupportStamp();return end
+ end
  if event=="LOSS_OF_CONTROL_ADDED" then checkControlUntil=GetTime()+1.25;return end
  if event=="PLAYER_ENTERING_WORLD" then checkControlUntil=nil end
  if event=="UPDATE_MOUSEOVER_UNIT" or event=="GROUP_ROSTER_UPDATE" or event=="PLAYER_ENTERING_WORLD" then

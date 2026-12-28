@@ -171,6 +171,9 @@ local function entry(i,party)
         end
     end
     if not confirmed and (effects.debuffsComplete or effects.magic==false or not row.marker) then return end
+    -- Polymorph and Fire can overlap. Cleanse cannot select which Magic
+    -- effect to remove, even when this recipient has a dedicated shortcut.
+    if X.holdAnaraFire(unit,effects) then return end
     local function binding()
         if i>45 then return T.directPolymorphCode(unit) end
         return T.polymorphCode(i,party)
