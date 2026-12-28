@@ -1,9 +1,9 @@
 {
     "schemaVersion":  1,
-    "addonVersion":  "1.221.18",
+    "addonVersion":  "1.221.19",
     "interfaceVersion":  16001,
     "contract":  "feuxton-dense-v113",
-    "sourceRevision":  "9a3cf10093a7d24d820ed88d317fe789201d5902",
+    "sourceRevision":  "5bc5d0ae0fc26c0edce173a63b57716217e8f337",
     "files":  [
                   {
                       "path":  "Activity.lua",
@@ -112,8 +112,8 @@
                   },
                   {
                       "path":  "Features/ControlEffects.lua",
-                      "sha256":  "79221BD7C0362AB105872FBD7488C24A3BA9B6F6A0DC2E41101C3BC22FC6AC72",
-                      "size":  70863
+                      "sha256":  "23D1FB3CD1A84D8C02274F81304818EDD99796657F90F2D076B19B824EE7E5A5",
+                      "size":  74850
                   },
                   {
                       "path":  "Features/Equipment.lua",
@@ -192,8 +192,8 @@
                   },
                   {
                       "path":  "Features/PaladinPolymorph.lua",
-                      "sha256":  "8D9D2AA2368C0081CCB37C7BCCD9A07A5B26FE3F71A1664022604BC0B948B7D1",
-                      "size":  11268
+                      "sha256":  "80106BA30B36DCC008F423B39BF43FA5031ECC5DD411C649419B27AA377080F5",
+                      "size":  11470
                   },
                   {
                       "path":  "Features/PaladinTankSwap.lua",
@@ -277,12 +277,12 @@
                   },
                   {
                       "path":  "Feuxton.lua",
-                      "sha256":  "B3E5CB41E64D567CFD16298FFE6DB3F8A8680D655D35480909C39BBB5E1283C0",
+                      "sha256":  "39BB14D854AB29318F8527CE704D4E16F7B6CFAC0FFF2B0D6170479BCB68CCE4",
                       "size":  6975
                   },
                   {
                       "path":  "Feuxton.toc",
-                      "sha256":  "EE2FC8CFAB2A5C704C4732D29AFB32951B108F8387A5DCD407EC83D0B149ECFE",
+                      "sha256":  "D3F9AA8AB33F32CD57EB3BCC4030E079FBE84B4207E5031AB9BC7E5509762113",
                       "size":  1782
                   },
                   {
