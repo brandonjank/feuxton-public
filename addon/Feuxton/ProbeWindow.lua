@@ -62,7 +62,7 @@ function ns.initializeDenseBridge()
         end
         historyCells,historyPaint=cells,{colors={},blocks={},extent=0}
     end
-    -- FLC1 uses columns 32..41 of the spare row. FCR1 ends at 30.
+    -- FLC1 (Prot) or FRM1 (Ret) uses columns 32..41 of the spare row. FCR1 ends at 30.
     -- Use a separate paint state so a missing page cannot erase history.
     local controlCells,controlPaint,controlVisible
     local function configureControl(profile,pitch)

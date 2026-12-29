@@ -23,9 +23,9 @@ local function bindingAction(key,overrides)
 end
 local scanPlayerBindings,playerMappingCurrent,selectPlayerMapping
 
--- Pin a hostile mouseover macro to the learned rank. Binding it to an
--- ordinary action button would silently redirect it to the selected enemy.
-function S.hostileMouseoverCandidate(candidate,ranks,key,family)
+-- Use the learned rank for a managed recipient macro. An ordinary
+-- action slot would silently redirect it to the selected enemy.
+function S.pinnedMacroSpell(candidate,ranks)
     for rank,id in ipairs(ranks) do
         if id==candidate.id then
             local subtext=S.readableCall(S.spellAPI.GetSpellSubtext or GetSpellSubtext,id)
@@ -35,9 +35,15 @@ function S.hostileMouseoverCandidate(candidate,ranks,key,family)
                 subtext="Rank "..rank
             end
             if #subtext>48 or subtext:find("[%c%[%]();]") or candidate.name:find("[%c%[%]();]") then return end
-            return {id=id,name=candidate.name,abilityKey=key,unit="mouseover",managedName=family,
-                combatMouseoverSpell=candidate.name.."("..subtext..")"}
+            return candidate.name.."("..subtext..")"
         end
+    end
+end
+function S.hostileMouseoverCandidate(candidate,ranks,key,family)
+    local spell=S.pinnedMacroSpell(candidate,ranks)
+    if spell then
+        return {id=candidate.id,name=candidate.name,abilityKey=key,unit="mouseover",managedName=family,
+            combatMouseoverSpell=spell}
     end
 end
 function M.available()
@@ -339,6 +345,16 @@ local function playerHelpfulButtonEligible(mapping)
     return healing and healing.playerHelpfulButtonEligible and healing.playerHelpfulButtonEligible(mapping)==true
 end
 local function availableManagedKey(candidate,player)
+    -- Only HHK2 and DBM1 carry these extra chords. Both use compact codes.
+    -- Keep the optional Balance buttons out of the regular rotation, party
+    -- and recovery pools, even if the two new keys are both in use.
+    local ability=candidate.abilityKey
+    if candidate.groundAtPlayerSpell and ability=="druid.playerHurricane" then
+        return freeManagedKey(banks.playerGround)
+    end
+    if candidate.combatMouseoverSpell and (ability=="druid.mouseoverInsectSwarm" or ability=="druid.mouseoverMoonfire") then
+        return freeManagedKey(banks.compactSpell)
+    end
     -- A high function key can bind successfully without reaching WoW.
     -- In LBRS, both pinned Consecration ranks timed out on Shift+F19/F20.
     -- Exact player rank matches still win when choosing the delivery.
@@ -361,11 +377,16 @@ local function availableManagedKey(candidate,player)
     -- late class actions or direct Paladin spells with known delivery risks.
     -- A native conditional self route already has a primary key. Keep its
     -- managed standby in the normal pool so it cannot displace a primary.
-    if not player and key and (tonumber(key:match("%-F(%d+)$")) or 0)>12 then
-        local ability=candidate.abilityKey
+    local high=key and (tonumber(key:match("%-F(%d+)$")) or 0)>12
+    -- A late Ret switch can exhaust every ordinary and overflow key.
+    -- Preserve existing assignments and use a spare before F13-F24.
+    if not player and (high or not key) and (ability=="paladin.repentance" or ability=="paladin.mouseoverRepentance") then
+        return freeManagedKey(M.extendedKeys) or freeManagedKey(banks.compactSpell) or key
+    end
+    if not player and high then
         local lateClass=candidate.explicit and M.revision>0 and ability and not ability:match("^racial%.")
         if lateClass or isSelfSeal(candidate) or ability=="paladin.cleanse" or ability=="paladin.purify"
-            or ability=="paladin.holyStrike" or ability=="paladin.repentance" or ability=="paladin.autoAttack"
+            or ability=="paladin.holyStrike" or ability=="paladin.autoAttack"
             or candidate.unit=="player" and (damageRacial(candidate) or S.isPlayerAspectSpell and S.isPlayerAspectSpell(candidate.id)) then
             return freeManagedKey(M.extendedKeys) or key
         end
@@ -473,6 +494,7 @@ function M.refresh()
     for _,candidate in ipairs(candidates) do
         local family=class..":"..(candidate.managedName or candidate.name)
         local player=selectPlayerMapping(candidate,M.playerMappings,class);selected[family]=player
+        if candidate.groundAtPlayerSpell then signature[#signature+1]="ground:"..candidate.groundAtPlayerSpell end
         if candidate.feedItemID then signature[#signature+1]="feed:"..candidate.feedItemID end
         signature[#signature+1]=(candidate.managedName or candidate.name)..":"..candidate.id..":"..candidate.unit..":"..tostring(candidate.startAttack==true)..":"..tostring(candidate.petAttack==true)..":"..tostring(candidate.petCommand==true)..":"..tostring(candidate.petFollow==true)..":"..tostring(candidate.itemID or 0)..":"..tostring(candidate.cancelForm==true)..":"..tostring(candidate.noToggle==true)..":"..tostring(candidate.groundAtCursor==true)..":"..tostring(candidate.stopAttack==true)..":"..tostring(candidate.harmfulOnly==true)..":"..tostring(candidate.petActionSlot or 0)..":"..(candidate.petIdentity or "")..":"..(candidate.cancelAura or "")..":"..(candidate.combatMouseoverSpell or "")..":"..(player and (player.action..":"..player.slot..":"..player.id..":"..player.key..":"..player.kind) or "managed")
     end
@@ -526,6 +548,7 @@ function M.refresh()
                 entry.feedItemID=candidate.feedItemID
                 entry.petFollow=candidate.petFollow
                 entry.harmfulOnly=candidate.harmfulOnly
+                entry.groundAtPlayerSpell=candidate.groundAtPlayerSpell
                 entry.combatMouseoverKey=candidate.combatMouseoverSpell and candidate.abilityKey or nil
                 entry.actionTargetArcane=candidate.actionTargetSpell~=nil
                 entry.mouseoverDispel=candidate.mouseoverDispel==true
@@ -549,6 +572,7 @@ function M.refresh()
                     or candidate.harmfulOnly and ("/cast [@target,harm,nodead] "..(candidate.noToggle and "!" or "")..candidate.name)
                     or candidate.stopCasting and "/stopcasting" or candidate.cancelForm and "/cancelform"
                     or candidate.noToggle and not candidate.startAttack and not candidate.petAttack and ("/cast !"..candidate.name)
+                    or candidate.groundAtPlayerSpell and ("/cast [combat,@player] "..candidate.groundAtPlayerSpell)
                     or candidate.groundAtCursor and ("/cast [@cursor] "..candidate.name)
                     or candidate.startAttack and ((candidate.petAttack and "/petattack [@target,harm,nodead]\n" or "").."/startattack [harm,nodead]"..
                     (candidate.id~=6603 and "\n/cast [@target,harm,nodead] "..(candidate.noToggle and "!" or "")..candidate.name or ""))
@@ -616,7 +640,7 @@ function M.export(bindingTiles)
     for family,entry in pairs(M.deliveries) do
         if entry.playerContextSelf and not playerSelfTargetCurrent() then entry=M.entries[family] end
         local economy=family=="PALADIN:Consecration:26573" or family=="PALADIN:Consecration:20116"
-        if entry and not economy and not entry.hunterPet and not entry.mouseoverDispel and not entry.actionTargetArcane and entry.id>0 and M.deliveryCurrent(entry) then result[#result+1]=entry end
+        if entry and not economy and not entry.hunterPet and not entry.mouseoverDispel and not entry.actionTargetArcane and not entry.groundAtPlayerSpell and entry.id>0 and M.deliveryCurrent(entry) then result[#result+1]=entry end
     end
     table.sort(result,function(a,b) return a.slot<b.slot end)
     S.setupMappings=result
@@ -894,7 +918,7 @@ function S.refreshActionPage()
     if activePage.form then formPages[activePage.form]=activePage end
 end
 selectPlayerMapping=function(candidate,mappings,class)
-    if not candidate or candidate.id<=0 or candidate.combatMouseoverSpell then return nil end
+    if not candidate or candidate.id<=0 or candidate.combatMouseoverSpell or candidate.groundAtPlayerSpell then return nil end
     -- A native action slot can page to Stealth before the desktop sees it.
     -- The guarded secure macro is the only supported Rogue rotation route.
     if class=="ROGUE" and candidate.abilityKey and candidate.abilityKey:sub(1,6)=="rogue." then return nil end
@@ -943,7 +967,7 @@ selectPlayerMapping=function(candidate,mappings,class)
     local wrath=candidate.abilityKey=="paladin.hammerWrath"
     local selfMacroTarget=explicitSelf and "explicit-self" or (isSelfSeal(candidate) or isSelfBulwark(candidate)) and "self"
     if (candidate.unit~="target" and not selfAction and not explicitSelf) or candidate.healing or candidate.support or candidate.buff or candidate.pinnedSpellID or candidate.managedName or
-        candidate.itemID or candidate.startAttack and not wrath or candidate.petAttack or candidate.noToggle or candidate.groundAtCursor or candidate.stopAttack or candidate.petCommand or candidate.petAbility or candidate.petFollow then return nil end
+        candidate.itemID or candidate.startAttack and not wrath or candidate.petAttack or candidate.noToggle or candidate.groundAtCursor or candidate.groundAtPlayerSpell or candidate.stopAttack or candidate.petCommand or candidate.petAbility or candidate.petFollow then return nil end
     local chosen
     for _,mapping in ipairs(mappings or {})do
         if mapping.id==candidate.id and not mapping.specialIndex and playerMappingCurrent(mapping) and

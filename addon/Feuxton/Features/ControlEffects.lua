@@ -456,6 +456,23 @@ end
 -- withhold the individual recipient's delivery when Fire cannot be ruled out.
 local eclipse,encounter
 local function instance() return select(8,GetInstanceInfo()) end
+-- A group or map on its own cannot identify Valthalak. On a mid-pull
+-- reload require the exact, living enemy in combat in Blackrock Spire.
+function X.valthalak()
+ if encounter and encounter~=3070 or value(instance)~=229 then return false end
+ if encounter==3070 then return true end
+ for _,unit in ipairs({"boss1","target"}) do
+  local id=value(UnitCreatureID,unit)
+  local guid=value(UnitGUID,unit)
+  if guid~=nil then
+   local match=type(guid)=="string" and guid:match("^Creature%-%d+%-%d+%-229%-%d+%-(%d+)%-%x+$")
+   if not match or id~=nil and id~=0 and id~=tonumber(match) then id=nil else id=tonumber(match) end
+  end
+  if id==16042 and value(UnitIsDeadOrGhost,unit)==false and value(UnitAffectingCombat,unit)==true
+    and value(UnitCanAttack,"player",unit)==true then return true end
+ end
+ return false
+end
 local function eclipseNow()
  if encounter then return encounter==3341 end
  -- Reloading during an encounter can miss ENCOUNTER_START. Never use
@@ -817,11 +834,12 @@ function X.native(class,race)
   if paladin and not X.selfCripple then prepareGuardedAura(S,"selfCripple","playerCripple","HARMFUL",11443,154,118) end
   if paladin and not X.selfSpireStun then prepareGuardedAura(S,"selfSpireStun","playerSpireStun","HARMFUL",{[16497]=true,[15618]=true},162,118) end
   -- Separate from Snap Kick recovery. Only a current player debuff can
-  -- pause Protection. Never infer a stun from an enemy's cast.
+  -- pause Protection or Ret. Never infer a stun from an enemy's cast.
   if paladin and not X.selfProtectionStun then
    prepareGuardedAura(S,"selfProtectionStun","playerProtectionStun","HARMFUL",{
-    [15655]=true,[13005]=true,[11428]=true, -- Shield Slam, Hammer of Justice, Knockdown
+    [15655]=true,[13005]=true,[11428]=true,[16790]=true, -- Shield Slam, Hammer of Justice, both Knockdowns
     [18763]=true,[17286]=true,[18144]=true,[16869]=true, -- Freeze, Crusader's Hammer, Swoop, Ice Tomb
+    [27177]=true,[6253]=true, -- Spectral Assassin's Defile and Blackhand Elite's Backhand
    },162,122)
   end
   if paladin and not X.selfDispels then prepareSelfDispels(S) end
@@ -1198,10 +1216,14 @@ local events=CreateFrame("Frame")
 pcall(events.RegisterEvent,events,"LOSS_OF_CONTROL_ADDED")
 events:RegisterEvent("UNIT_SPELLCAST_SUCCEEDED");events:RegisterEvent("UNIT_SPELLCAST_FAILED");events:RegisterEvent("LOOT_CLOSED");events:RegisterEvent("SPELLS_CHANGED");events:RegisterEvent("PLAYER_ENTERING_WORLD")
 events:RegisterEvent("UPDATE_MOUSEOVER_UNIT");events:RegisterEvent("GROUP_ROSTER_UPDATE")
-for _,event in ipairs({"ENCOUNTER_START","ENCOUNTER_END","PLAYER_LEAVING_WORLD","ZONE_CHANGED_NEW_AREA"}) do
+for _,event in ipairs({"ENCOUNTER_START","ENCOUNTER_END","PLAYER_LEAVING_WORLD","ZONE_CHANGED_NEW_AREA","PLAYER_REGEN_ENABLED"}) do
  pcall(events.RegisterEvent,events,event)
 end
 events:SetScript("OnEvent",function(_,event,unit,cast,id)
+ if event=="PLAYER_REGEN_ENABLED" then
+  if encounter==3070 then encounter=nil end
+  return
+ end
  if event=="ENCOUNTER_START" then
   encounter=not ns.state.isSecret(unit) and type(unit)=="number" and unit>0 and unit or nil
   eclipse=encounter==3341;invalidateSupportStamp();return

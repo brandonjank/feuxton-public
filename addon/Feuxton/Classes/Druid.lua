@@ -15,12 +15,12 @@ local spellOverrides={
 -- presence/absence. Other builds/ranks retain first-presence verification.
 spellOverrides["druid.rake"]={nativeAuraIDs={["70938"]={[1822]=1822},["71309"]={[9904]=9904}}}
 spellOverrides["druid.rip"]={nativeAuraIDs={["70938"]={[9492]=9492}}}
--- Balance on 71542. The player's matching cast receipts and HARMFUL|PLAYER
--- indicators confirmed these three rank filters. The live indicator still
--- supplies the value. Other ranks and clients need independent evidence.
+-- The 71619 extension is limited to the two damage effects. Matching
+-- cast receipts and HARMFUL|PLAYER indicators confirmed the exact ranks.
+-- Keep Faerie Fire on its existing checks. New clients need new evidence.
 spellOverrides["druid.faerieFire"]={nativeAuraIDs={["71542"]={[9907]=9907}}}
-spellOverrides["druid.moonfire"]={nativeAuraIDs={["71542"]={[9835]=9835}}}
-spellOverrides["druid.insectSwarm"]={nativeAuraIDs={["71542"]={[24977]=24977}}}
+spellOverrides["druid.moonfire"]={nativeAuraIDs={["71542"]={[9835]=9835},["71619"]={[9835]=9835}}}
+spellOverrides["druid.insectSwarm"]={nativeAuraIDs={["71542"]={[24977]=24977},["71619"]={[24977]=24977}}}
 for _,spec in ipairs(H.specs) do for field,value in pairs(spellOverrides[spec.key] or {}) do spec[field]=value end end
 H.healingSpecs={H.specs[2],H.specs[25],H.specs[26],H.specs[27],H.specs[28],H.specs[38]}
 H.buffSpecs={H.specs[30],H.specs[31]}
@@ -68,12 +68,221 @@ function H.targetAurasReady(bridge,generation,now)
  else bridge.refreshRetryAt=now+.5 end
  return false
 end
+-- Two combat-only overrides share their selected spell's learned rank, mana
+-- cost and cooldown. Neither macro has a selected-target fallback.
+local spread={
+ {key="druid.mouseoverInsectSwarm",primary="druid.insectSwarm",ranks={5570,24974,24975,24976,24977},family="Feuxton Mouseover Insect Swarm",x=482,rangeX=454},
+ {key="druid.mouseoverMoonfire",primary="druid.moonfire",ranks={8921,8924,8925,8926,8927,8928,8929,9833,9834,9835},family="Feuxton Mouseover Moonfire",x=490,rangeX=468}
+}
+for _,action in ipairs(spread)do
+ for i,spec in ipairs(H.specs)do
+  if action.primary==spec.key then action.slot=i;action.spec=spec end
+ end
+end
+local selfStorm="Feuxton Hurricane at player"
+local stormRanks={16914,17401,17402}
+local stormSlot
+for i,spec in ipairs(H.specs)do
+ if spec.key=="druid.hurricane" then stormSlot=i end
+end
+function H.extraCandidates(candidates)
+ local result={}
+ for _,action in ipairs(spread)do
+  for _,candidate in ipairs(candidates)do
+   if candidate.abilityKey==action.primary and candidate.id==action.ranks[#action.ranks] then
+    result[#result+1]=ns.state.hostileMouseoverCandidate(candidate,action.ranks,action.key,action.family)
+    break
+   end
+  end
+ end
+ -- A distinct secure action. It is never exported as the regular
+ -- Hurricane, which must keep its original cursor macro.
+ for _,candidate in ipairs(candidates)do
+  if candidate.abilityKey=="druid.hurricane" and candidate.id==17402 and candidate.groundAtCursor then
+   local spell=ns.state.pinnedMacroSpell(candidate,stormRanks)
+   if spell then
+    result[#result+1]={id=17402,name=candidate.name,unit="player",abilityKey="druid.playerHurricane",
+     managedName=selfStorm,groundAtPlayerSpell=spell}
+   end
+   break
+  end
+ end
+ return result
+end
+
+-- Compact Druid tiles stop at x=388 on the last row. Recipient signals
+-- end at 451. This optional strip stays above the shared bars at y=72.
+-- Its checksum includes the current Druid checksum, so a missing or old
+-- strip cannot be used or invalidate any part of the ordinary class packet.
+local function createSpread(panel,dot)
+ local B,R=ns.features.SpellBridge,ns.features.RangeTracking
+ local h={panel=panel,onlySpecifiedAuras=true,localAuraOnly=true,verifiedAuras={},generation=1,cells={},specs={},ranges={},backgrounds={}}
+ -- Keep the whole checksum row above Clearcasting (460..467,58..65).
+ for i=1,9 do h.cells[i]=dot(454+(i-1)*5,52) end
+ for i,a in ipairs(spread)do
+  h.ranges[i]=dot(a.rangeX,58)
+  local bg=dot(a.x,58);bg:SetSize(6,6);R.paintColor(bg,0,.25,1,1);h.backgrounds[i]=bg
+  h.specs[i]={key=a.key,name=a.spec.name,aura="mouseover",auraFilter="HARMFUL|PLAYER",
+    nativeAuraIDs=a.spec.nativeAuraIDs,auraX=a.x,auraY=58,auraSize=6}
+ end
+ -- A 2px lane between rows 52..55 and 58..65. Only restricted
+ -- range results are painted here. Public counts live in the checksum.
+ h.melee={}
+ for i=1,7 do
+  local cell=dot(454+(i-1)*6,56);cell:SetSize(2,2);h.melee[i]=cell
+ end
+ h.health=B.createManaCost(panel,454,66,36)
+ local events=CreateFrame("Frame",nil,panel);events:RegisterEvent("UPDATE_MOUSEOVER_UNIT")
+ events:SetScript("OnEvent",function()h.generation=h.generation%4294967295+1 end)
+ h.events=events
+ return h
+end
+local function hoverIdentity(S)
+ local ok,value=pcall(UnitGUID,"mouseover")
+ if not ok then return end
+ -- Restricted identities use the mouseover generation only. In either
+ -- case, all hostile, visibility, engagement and distinctness tests must pass.
+ if S.isSecret(value) then return "" end
+ if type(value)=="string" and #value<=64 and value:match("^Creature%-%w[%w%-]*$") then return value end
+end
+local function hoverBody(h,readings,now,bool,gauge)
+ local S=ns.state
+ local B,G=ns.features.SpellBridge,ns.features.GroupContext
+ local read=S.readableCall
+ local values={}
+ for i,a in ipairs(spread)do
+  local r=readings[a.slot]
+  values[i]={id=r.id,learned=r.learned}
+ end
+ -- Create the dedicated filter container before lockdown. No target value
+ -- is used to initialize or refresh the other unit's auras.
+ if read(InCombatLockdown)==false or read(UnitExists,"mouseover")==true then B.auras(h,h.specs,values) end
+ if not S.bindingsValid or read(UnitExists,"mouseover")~=true then h.targetGeneration=nil;return end
+ local generation,identity=h.generation,hoverIdentity(S)
+ if not identity or read(UnitIsUnit,"mouseover","target")~=false or read(UnitAffectingCombat,"mouseover")~=true
+  or read(UnitCanAttack,"player","mouseover")~=true or read(UnitIsDeadOrGhost,"mouseover")~=false
+  or read(UnitIsVisible,"mouseover")~=true or read(UnitPlayerControlled,"mouseover")~=false
+  or ns.features.TankAggro.isSelectedTotem("mouseover") then h.targetGeneration=nil;return end
+ if identity~=h.previous then h.previous=identity;h.targetGeneration=nil end
+ h.targetContainer=h.containers and h.containers[1]
+ if now<(h.settledAt or math.huge) or not H.targetAurasReady(h,generation,now) then return end
+ if not gauge(h.health,UnitHealth("mouseover"),UnitHealthMax("mouseover"))then return end
+ local body=S.bytes(generation,4)..S.bytes(S.adler32(identity),4)
+ local any=false
+ for i,a in ipairs(spread)do
+  local v=values[i]
+  local entry=S.managedSpells.delivery("DRUID",a.family)
+  local code,flags=0,0
+  if v.id==a.ranks[#a.ranks] and v.learned.value==true and entry and entry.id==v.id and entry.combatMouseoverKey==a.key then
+   code=S.compactBindingCode(entry.key)
+   if code==S.managedSpells.deliveryCode("DRUID",a.spec.name)then code=0 end
+   if code>0 then
+    any=true
+    local ok,raw=pcall(S.spellAPI.IsSpellInRange,v.id,"mouseover")
+    if not ok then raw=nil elseif not S.isSecret(raw) and type(raw)=="number"then raw=raw==1 end
+    bool(h.ranges[i],raw)
+    flags=G.code(G.scalar(raw))+4*G.code(v.aura or {})+(h.configured and h.configured[i] and 16 or 0)+(h.absence and h.absence[i] and 32 or 0)
+   end
+  end
+  body=body..S.bytes(code,2)..S.bytes(flags,1)
+ end
+ if not any or generation~=h.generation or identity~=hoverIdentity(S) or read(UnitExists,"mouseover")~=true then return end
+ return body
+end
+local function groundCode(S,readings)
+ if not S.bindingsValid or not stormSlot then return 0 end
+ local spell=readings[stormSlot]
+ if spell.id~=17402 or spell.learned.value~=true then return 0 end
+ local M=S.managedSpells
+ local entry=M.delivery("DRUID",selfStorm)
+ if not entry or entry.id~=17402 or not entry.groundAtPlayerSpell or entry.unit~="player"
+  or entry.key~=ns.wire.managedKeys.playerGround[1] then return 0 end
+ local standard=M.deliveryCode("DRUID","Hurricane")
+ local code=S.compactBindingCode(entry.key)
+ if standard==0 or standard==code then return 0 end
+ return code
+end
+-- A Druid with hidden nameplates can still prove a pack using the
+-- group's explicit targets. Build an independent lower bound per update.
+-- No stored unit, world coordinates, or interaction with target selection.
+local partyTargets={"target","mouseover","focus","pettarget"}
+local raidTargets={"target","mouseover","focus","pettarget"}
+for i=1,4 do partyTargets[#partyTargets+1]="party"..i.."target" end
+for i=1,40 do raidTargets[#raidTargets+1]="raid"..i.."target" end
+local function currentEnemy(S,X,unit)
+ local read=S.readableCall
+ if read(UnitExists,unit)~=true or read(UnitIsDeadOrGhost,unit)~=false
+  or read(UnitCanAttack,"player",unit)~=true or read(UnitAffectingCombat,unit)~=true
+  or read(UnitIsVisible,unit)~=true or read(UnitPlayerControlled,unit)~=false or read(UnitIsPlayer,unit)~=false
+  or X.engaged(unit)~=true or ns.features.TankAggro.isSelectedTotem(unit) then return false end
+ local guid=read(UnitGUID,unit)
+ if guid and (type(guid)~="string" or not guid:match("^Creature%-%w[%w%-]*$"))then return false end
+ return true,guid
+end
+local function packAtPlayer(h,bool)
+ local S,X=ns.state,ns.features.ControlEffects
+ local read=S.readableCall
+ if read(UnitAffectingCombat,"player")~=true and read(InCombatLockdown)~=true then return 0 end
+ local probe,reach=X.nearbyProbe()
+ if probe~=6603 or reach~=5 then return 0 end
+ local tokens=read(IsInRaid)==true and raidTargets or partyTargets
+ local confirmed,native=0,0
+ local seen,used={},{}
+ for _,unit in ipairs(tokens)do
+  local valid,id=currentEnemy(S,X,unit)
+  if valid and not (id and used[id]) then
+   -- UnitIsUnit has to positively distinguish every counted token,
+   -- including cases where the client withholds the underlying GUID.
+   for _,other in ipairs(seen)do
+    if read(UnitIsUnit,unit,other)~=false then valid=false;break end
+   end
+   if valid then
+    local ok,result=X.readMeleeRange(unit,probe)
+    local restricted=ok and S.isSecret(result)
+    if ok and (restricted and native<#h.melee or not restricted and result==true) then
+     if restricted then
+      native=native+1;bool(h.melee[native],result)
+     else confirmed=confirmed+1 end
+     seen[#seen+1]=unit
+     if id then used[id]=true end
+     if confirmed>=5 then return 5*4 end
+    end
+   end
+  end
+ end
+ return confirmed*4+native*32
+end
+local function renderSpread(h,readings,sum,now,bool,gauge)
+ local S=ns.state
+ local hover=hoverBody(h,readings,now,bool,gauge)
+ local key=groundCode(S,readings)
+ if not hover and key==0 then return end
+ -- Low two bits are the exact rank. The next three carry a public
+ -- count (capped at five), and the top three the native sample size.
+ -- Failure of the extra sample cannot suppress a valid mouseover.
+ local flags=0
+ if key>0 then
+  local ok,value=pcall(packAtPlayer,h,bool)
+  flags=3+(ok and value or 0)
+  H.packError=not ok and S.describe(value) or nil
+ end
+ local body="DBM1"..(hover or string.rep(string.char(0),14))..S.bytes(S.auraGeneration,1)
+  ..S.bytes(hover and 1 or 0,1)..S.bytes(key,2)..S.bytes(flags,1)
+ local packet=body..S.bytes(S.adler32(body..S.bytes(sum,4)),4)
+ for i,c in ipairs(h.cells)do
+  local r,g,b=packet:byte(i*3-2,i*3)
+  c:SetColorTexture(r/255,g/255,b/255,1)
+ end
+end
+
 function H.initializePreview()
  local S=ns.state;local G=ns.features.GroupContext;local R=ns.features.RangeTracking;local B=ns.features.SpellBridge
  if G.text(G.read(UnitClass,2,"player"),16)~="DRUID" then return end
  local bridge=B.create(S.hud,H.specs,true,B.compactGeometry);H.bridge=bridge;S.druidNativePanel=bridge.panel;bridge.panel:SetHeight(124)
  local function dot(x,y)local d=bridge.panel:CreateTexture(nil,"OVERLAY");d:SetSize(4,4);d:SetPoint("TOPLEFT",x,-y);R.initialize(d,1,.65,0,1);return d end
  local combatDot=dot(474,58);H.combatDot=combatDot
+ local spreadReady,hover=pcall(createSpread,bridge.panel,dot)
+ H.spread=spreadReady and hover or nil
  local resources={};H.resources=resources
  local function resource(x,y)local widget=B.createManaCost(bridge.panel,x,y,128);R.initialize(widget.valid,1,.65,0,1);return widget end
  for i,power in ipairs({0,1,3})do resources[i]=resource(140,86+(i-1)*5);resources[i].powerType=power end
@@ -209,6 +418,13 @@ function H.initializePreview()
   local bite=readings[18];local minimum=H.biteMinimum(S,bite.id,formID==768 and bite.learned.status=="observed"and bite.learned.value)
   for point=1,5 do packet=packet..S.bytes(minimum and minimum[point]or 4294967295,4)end
   local sum=S.adler32(packet);for i,d in ipairs(bridge.stamp)do local value=math.floor(sum/256^(i-1))%256/255;d:SetColorTexture(value,value,value,1)end
+  if H.spread then
+   -- Every frame begins invalid. Optional telemetry cannot stop Druid
+   -- healing or damage if hover facts become restricted.
+   H.spread.cells[1]:SetColorTexture(0,0,0,1)
+   local ok,err=pcall(renderSpread,H.spread,readings,sum,now,bool,gauge)
+   H.spreadError=not ok and S.describe(err) or nil
+  end
   S.publishTransportPacket(ns.wire.ids.druidPreview,packet..S.bytes(sum,4))
  end
  bridge.panel:SetScript("OnUpdate",function(_,dt)elapsed=elapsed+dt;if elapsed<S.updateInterval()then return end;elapsed=0;local ok,err=pcall(render);H.lastError=not ok and S.describe(err)or nil;if not ok then S.publishTransportPacket(ns.wire.ids.druidPreview,nil)end end)

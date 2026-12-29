@@ -11,13 +11,34 @@ local function controlCode(S,read,id)
     local active=S.safeField(S.readableCall(read,id),"isActive")
     return active==true and 2 or active==false and 1 or 0
 end
+-- The ten optional control pixels are mutually exclusive by build. FRM1
+-- carries Ret pressure and a separate Valthalak self-save flag. Neither
+-- can authorize a target change, a taunt or a change of tank assignment.
 function paladin.controlCooldownPacket(outer)
     local S=ns.state
-    if not paladin.controlChecksum or not S.paladinProtectionActive or S.paladinProtectionPending
-        or not outer or #outer<23 or outer:byte(13)~=7 then return end
+    if S.paladinProtectionPending or not outer or #outer<23 or outer:byte(13)~=7 then return end
+    local protection=S.paladinProtectionActive==true
+    local stamp=protection and paladin.controlChecksum or not protection and paladin.pressureChecksum
+    if not stamp then return end
     local source=S.transportPackets[ns.wire.ids.paladinPreview]
     local packet=source and source.packet
-    if not packet or packet:sub(5,8)~=outer:sub(5,8) or packet:sub(-4)~=paladin.controlChecksum then return end
+    if not packet or packet:sub(5,8)~=outer:sub(5,8) or packet:sub(-4)~=stamp then return end
+    if not protection then
+        -- Omitting the enemy checks the highest threat even with a friendly
+        -- target. A readable 0/1 wins over incidental physical splash damage.
+        local pressure=ns.features.CastTracking.incomingMelee and ns.features.CastTracking.incomingMelee()
+        local status=S.readableCall(UnitThreatSituation,"player")
+        local boss=ns.features.ControlEffects and ns.features.ControlEffects.valthalak
+        local valthalak=boss and boss()==true
+        local code=0
+        if status==2 or status==3 then code=status
+        elseif status==nil and pressure==true then code=4
+        elseif valthalak and (status==0 or status==1) then code=1 end
+        if valthalak then code=code+8 end
+        if code==0 then return end
+        local page="FRM1"..outer:sub(5,13)..outer:sub(-4)..stamp..packet:sub(9,12)..S.bytes(code,1)
+        return page..S.bytes(S.adler32(page),4)
+    end
     local read=type(C_Spell)=="table" and C_Spell.GetSpellLossOfControlCooldownInfo
     if type(read)~="function" then return end
     local fury=paladin.controlFuryID
@@ -850,7 +871,7 @@ local function refreshNativeAuras(readings,wisdomID,bulwarkID,S)
     end
     paladin.auraConfiguration={revision=revision,complete=complete,retTiming=retTiming,echoes=echoes,protection=protection,
         wisdomID=wisdomID,bulwarkID=bulwarkID,readings=readings}
-    paladin.auraMask=0;paladin.auraAbsenceMask=0;paladin.wisdomAuraReady=false;paladin.forbearanceAuraReady=false;paladin.auraSettledAt=GetTime()+0.6
+    paladin.auraMask=0;paladin.auraAbsenceMask=0;paladin.wisdomAuraReady=false;paladin.auraSettledAt=GetTime()+0.6
     paladin.signalAuraRevision=((paladin.signalAuraRevision or 0)+1)%4294967296
     paladin.combatAuraPage=nil
     if ns.retireNativeSignalAuras then pcall(ns.retireNativeSignalAuras,paladin) end
@@ -860,7 +881,33 @@ local function refreshNativeAuras(readings,wisdomID,bulwarkID,S)
     end
     retire(paladin.nativeAuras);retire(paladin.nativeTailAuras)
     paladin.nativeAuras,paladin.nativeTailAuras=nil,nil
-    local top,tail,forbearance
+    -- This is the only harmful player aura in this panel. Give it its
+    -- own exact filter, independent of seal, echo and defensive pages.
+    -- No Lua code reads the restricted button or its visibility.
+    local panel=S.paladinNativePanel
+    if paladin.forbearancePanel~=panel or not paladin.forbearanceContainer then
+        retire(paladin.forbearanceContainer)
+        paladin.forbearanceContainer,paladin.forbearancePanel,paladin.forbearanceSettledAt=nil,nil,nil
+        local slot
+        local registered=pcall(function()
+            slot=CreateFrame("AuraContainer",nil,panel,"CustomAuraContainerTemplate")
+            slot:SetPoint("TOPLEFT",panel,"TOPLEFT",forbearanceX,-4);slot:SetSize(8,8)
+            slot:AddAuraSlot("paladin.forbearance","HARMFUL",{
+                candidateFilters={includeSpellIDs={[25771]=true}},initializeFrame=function(button)
+                    button:SetSize(8,8);button:SetPoint("TOPLEFT",slot,"TOPLEFT",0,0);button:EnableMouse(false)
+                    local signal=button:CreateTexture(nil,"OVERLAY")
+                    signal:SetAllPoints(button);signal:SetColorTexture(0,1,0,1)
+                end})
+            slot:SetUnit("player");slot:SetEnabled(true)
+        end)
+        if registered then
+            paladin.forbearanceContainer,paladin.forbearancePanel=slot,panel
+            -- A new page of helpful auras must not hide an already settled debuff.
+            paladin.forbearanceSettledAt=GetTime()+0.6
+        else retire(slot) end
+    end
+    paladin.forbearanceAuraReady=paladin.forbearanceContainer~=nil
+    local top,tail
     local function auraBand(y)
         local band,offset=nativeBand(S,y)
         local container
@@ -961,18 +1008,11 @@ local function refreshNativeAuras(readings,wisdomID,bulwarkID,S)
         -- before a pull even in Protection, without pinning cooldown pages.
         local bulwarkPage=protection and defensivePage or page
         if bulwarkID and type(bulwarkPage)=="number" and exactTimedAura(bulwarkKey,bulwarkID) then paladin.combatAuraPage=bulwarkPage end
-        -- Forbearance can outlast Bulwark or come from another protection.
-        -- Only a positive native match suppresses a self-protection request.
-        forbearance=pcall(root.AddAuraSlot,root,"paladin.forbearance","HARMFUL",{candidateFilters={includeSpellIDs={[25771]=true}},initializeFrame=function(button)
-            button:SetSize(8,8);button:SetPoint("TOPLEFT",root,"TOPLEFT",forbearanceX,-4);button:EnableMouse(false)
-            local icon=button:CreateTexture(nil,"ARTWORK");icon:SetAllPoints(button);button:SetIcon(icon)
-            local signal=button:CreateTexture(nil,"OVERLAY");signal:SetAllPoints(button);signal:SetColorTexture(0,1,0,1)
-        end})
         root:SetUnit("player");root:SetEnabled(true)
         if tail then tail:SetUnit("player");tail:SetEnabled(true) end
         paladin.auraMask=mask;paladin.auraAbsenceMask=absence
     end)
-    if ok then paladin.nativeAuras,paladin.nativeTailAuras=top,tail;paladin.wisdomAuraReady=wisdomID~=nil;paladin.forbearanceAuraReady=forbearance
+    if ok then paladin.nativeAuras,paladin.nativeTailAuras=top,tail;paladin.wisdomAuraReady=wisdomID~=nil
     else paladin.combatAuraPage=nil;retire(top);retire(tail) end
 end
 
@@ -1270,7 +1310,8 @@ function paladin.initializePreview()
         -- A blue/hidden/occluded cell is unknown, never inferred protection.
         local shieldReady=math.floor(auraMask/262144)%2==1
         paladin.shieldSource:SetColorTexture(0,shieldReady and 1 or 0,0,1)
-        local forbearanceReady=paladin.forbearanceAuraReady and GetTime()>=(paladin.auraSettledAt or math.huge)
+        local forbearanceReady=paladin.forbearanceAuraReady and paladin.forbearancePanel==S.paladinNativePanel
+            and GetTime()>=(paladin.forbearanceSettledAt or math.huge)
         paladin.forbearanceSource:SetColorTexture(0,forbearanceReady and 1 or 0,forbearanceReady and 1 or 0,1)
         -- Absence is available only for a native filter built with an actual
         -- public player aura identity for this bound spell rank.
@@ -1399,6 +1440,7 @@ function paladin.initializePreview()
         packet=packet..S.bytes(checksum,4);assert(#packet<=(ossuary and 392 or 367)+(offer and 12 or 0))
         paladin.controlFuryID=controlFuryID
         paladin.controlChecksum=protection and combatCode==2 and packet:sub(-4) or nil
+        paladin.pressureChecksum=retTiming and combatCode==2 and packet:sub(-4) or nil
         S.publishTransportPacket(ns.wire.ids.paladinPreview,packet)
         if (retClocks or paladin.combatAuraPage) and ns.setPaladinCombatSignalPage then ns.setPaladinCombatSignalPage(paladin.combatAuraPage,retClocks) end
     end
