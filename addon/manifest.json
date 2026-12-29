@@ -1,9 +1,9 @@
 {
     "schemaVersion":  1,
-    "addonVersion":  "1.221.19",
+    "addonVersion":  "1.221.20",
     "interfaceVersion":  16001,
     "contract":  "feuxton-dense-v113",
-    "sourceRevision":  "5bc5d0ae0fc26c0edce173a63b57716217e8f337",
+    "sourceRevision":  "45622282464b81eb1efaee28bb9a35fbf683c14a",
     "files":  [
                   {
                       "path":  "Activity.lua",
@@ -12,13 +12,13 @@
                   },
                   {
                       "path":  "Bindings.lua",
-                      "sha256":  "BD2C283FD3BD326BDC8C166912E4CCC13B428CEC97F68B4B61980D4CC15443C4",
-                      "size":  74349
+                      "sha256":  "B6DDC59AE8C9391B11D0F30F356C867018EAB5C034ECB84F87F32F6F4F212ADA",
+                      "size":  75800
                   },
                   {
                       "path":  "Classes/Druid.lua",
-                      "sha256":  "60E7B9FFF773A9A86983369976BB136A3164DC5797AE4C4F82FCAC61F51C4400",
-                      "size":  17816
+                      "sha256":  "2BDD3E754B509B8CF4E23C21D10F9877C8728FD83D1D730E47F6DF268FF66480",
+                      "size":  28275
                   },
                   {
                       "path":  "Classes/Hunter.lua",
@@ -32,8 +32,8 @@
                   },
                   {
                       "path":  "Classes/Paladin.lua",
-                      "sha256":  "32F02E59BA08F159976B712581D938E2D8A915EF7014104E499E7E0EE16F7892",
-                      "size":  87813
+                      "sha256":  "C0A1061F616F6143CE0D4DFBFB478B0F8F4A4CF5A00879F40A07311A7BB559E5",
+                      "size":  90060
                   },
                   {
                       "path":  "Classes/Priest.lua",
@@ -112,8 +112,8 @@
                   },
                   {
                       "path":  "Features/ControlEffects.lua",
-                      "sha256":  "23D1FB3CD1A84D8C02274F81304818EDD99796657F90F2D076B19B824EE7E5A5",
-                      "size":  74850
+                      "sha256":  "2456106D388BD628A14A9CC4CED5A9B7735762AF47B5739B357D330A2DDC3A10",
+                      "size":  75927
                   },
                   {
                       "path":  "Features/Equipment.lua",
@@ -247,8 +247,8 @@
                   },
                   {
                       "path":  "Features/SpellBridge.lua",
-                      "sha256":  "9F866262468D83C0994AE7426B6A3A2D8C50F178CBA9124F15EAC4D1E114F7D6",
-                      "size":  18131
+                      "sha256":  "33A80EC1ABA15A7587C08F98B432F11E34760664CC9ED1E2DD065B9FACED8B4C",
+                      "size":  18189
                   },
                   {
                       "path":  "Features/Tangleclaw.lua",
@@ -277,12 +277,12 @@
                   },
                   {
                       "path":  "Feuxton.lua",
-                      "sha256":  "39BB14D854AB29318F8527CE704D4E16F7B6CFAC0FFF2B0D6170479BCB68CCE4",
+                      "sha256":  "3970F5F0CB85351E09BAE903872707A6CFBBE5D8329D88FBE8E920FE5A35050B",
                       "size":  6975
                   },
                   {
                       "path":  "Feuxton.toc",
-                      "sha256":  "D3F9AA8AB33F32CD57EB3BCC4030E079FBE84B4207E5031AB9BC7E5509762113",
+                      "sha256":  "0CB7143FEDD65F1C008E31ABE55CC8E79C84F7F6BA6F8E44902E6A699E606181",
                       "size":  1782
                   },
                   {
@@ -317,8 +317,8 @@
                   },
                   {
                       "path":  "ProbeWindow.lua",
-                      "sha256":  "DC3837499E15034B895D60562BC4FC13ABE43D6C2A31A0A3587853A389F0C955",
-                      "size":  56412
+                      "sha256":  "C6A99F7C782E7F3030090A25140A87CF4E851AA61D9B4AC74109BA4A3405D64D",
+                      "size":  56433
                   },
                   {
                       "path":  "ResourceGauges.lua",
@@ -357,8 +357,8 @@
                   },
                   {
                       "path":  "WireMetadata.lua",
-                      "sha256":  "293F362379A50352E00EEAC167FD3F870B4A4FB1348B327739B84874684AF780",
-                      "size":  9610
+                      "sha256":  "A347514B10D1EC598AD65152F17BDC5870DDA3CDDA0BBBCD2D1D00C3BF8E7C12",
+                      "size":  9722
                   }
               ]
 }
