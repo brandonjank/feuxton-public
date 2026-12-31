@@ -71,6 +71,34 @@ end
 
 local function flag(value) return value==true and 2 or value==false and 1 or 0 end
 
+-- The on-use spell can succeed before GetItemCooldown catches up.
+-- Leave only a contradictory ready reading unknown. The next ordinary
+-- class spell can still proceed. Never infer a cooldown duration.
+local function rememberSuccess(unit,spellID)
+    local S=ns.state
+    if S.isSecret(unit) or unit~="player" or S.isSecret(spellID) or not integer(spellID) then return end
+    for slot=13,14 do
+        local row=T.slots[slot]
+        if row and row.spellID==spellID and S.readableCall(GetInventoryItemID,"player",slot)==row.itemID then
+            local now=S.readableCall(GetTime)
+            if type(now)=="number" and now>=0 and now<math.huge then
+                row.usedAt=now
+                row.usedSession=S.setupSession
+            end
+        end
+    end
+end
+
+local function settling(row,S)
+    if not row.usedAt or row.usedSession~=S.setupSession then return false end
+    local now=S.readableCall(GetTime)
+    if type(now)~="number" or not (now>=0 and now<math.huge) then return true end
+    if now>=row.usedAt and now-row.usedAt<1.5 then return true end
+    row.usedAt=nil
+    row.usedSession=nil
+    return false
+end
+
 function T.packet(tick, available)
     local S=ns.state
     if not T.slots[13] and not T.slots[14] or ns.features.GroupContext.player("combat").value==false then return end
@@ -89,6 +117,7 @@ function T.packet(tick, available)
                 local binding=S.compactBindingCode(key)
                 local ready,usable,spellID=ns.features.Consumables.itemState(row.itemID)
                 if binding>0 and spellID==row.spellID then
+                    if ready==true and settling(row,S) then ready=nil end
                     firstItem=row.itemID
                     mask=mask+2^(slot-13)
                     rows[#rows+1]=S.bytes(row.itemID,4)..S.bytes(row.spellID,4)..S.bytes(row.mask+16*flag(ready),1)..S.bytes(binding+4096*flag(usable),2)
@@ -105,7 +134,9 @@ local events=CreateFrame("Frame")
 for _, event in ipairs({"PLAYER_EQUIPMENT_CHANGED","ITEM_DATA_LOAD_RESULT","GET_ITEM_INFO_RECEIVED","SPELL_DATA_LOAD_RESULT"}) do
     pcall(events.RegisterEvent,events,event)
 end
-events:SetScript("OnEvent",function(_,event,id)
+pcall(events.RegisterEvent,events,"UNIT_SPELLCAST_SUCCEEDED")
+events:SetScript("OnEvent",function(_,event,id,castGUID,spellID)
+    if event=="UNIT_SPELLCAST_SUCCEEDED" then rememberSuccess(id,spellID);return end
     if ns.state.isSecret(id) or type(id)~="number" then return end
     if event=="PLAYER_EQUIPMENT_CHANGED" then
         if id~=13 and id~=14 then return end

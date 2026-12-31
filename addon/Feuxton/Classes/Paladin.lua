@@ -50,6 +50,7 @@ local buildOK,_,buildID,_,interface=pcall(GetBuildInfo)
 local clientBuild=buildOK and interface==16001 and tonumber(buildID)
 -- The launch rules replaced the self reset with a targeted Seal attack.
 local swiftUnleashesSeal=type(clientBuild)=="number" and clientBuild>=70938
+paladin.swiftUnleashesSeal=swiftUnleashesSeal
 -- Forever can bind/cast 1239570 while the ranked Holy Shield aura uses a
 -- classic ID. A verified member needs a filter for the whole family.
 local holyShieldRanks={[20925]=true,[20927]=true,[20928]=true,[1239570]=true}

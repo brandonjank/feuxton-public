@@ -247,7 +247,24 @@ function H.initializePreview()
     local goreIndex=hoverIndex+1
     auraSpecs[goreIndex]={name="Gore Drinker",key="warrior.goreDrinker",aura="player",exactAuraID=1323969,
         auraX=454,auraY=58,auraSize=4}
+    -- The last spell row ends by y=52. These optional two-pixel
+    -- cells sit above the eight independent native dots at y=58.
+    local evidence={}
+    for i=1,7 do
+        local c=bridge.panel:CreateTexture(nil,"OVERLAY")
+        c:SetPoint("TOPLEFT",460+(i-1)*6,-54)
+        c:SetSize(2,2)
+        c:SetColorTexture(0,0,0,1)
+        evidence[i]=c
+    end
+    bridge.rendCells=evidence
     local generation=1
+    local function renderEnemies(sum,gen,mouse)
+        local selected=S.publicCreature("target") or 0
+        local hover=S.publicCreature("mouseover") or 0
+        if gen~=S.auraGeneration or mouse~=generation then return end
+        S.paintEnemyStrip(evidence,"WRE1",sum,gen,mouse,selected,hover,0)
+    end
     local events=CreateFrame("Frame")
     events:RegisterEvent("UPDATE_MOUSEOVER_UNIT")
     events:SetScript("OnEvent",function()generation=generation%4294967295+1 end)
@@ -342,6 +359,9 @@ function H.initializePreview()
             local value=math.floor(sum/256^(i-1))%256/255
             d:SetColorTexture(value,value,value,1)
         end
+        evidence[1]:SetColorTexture(0,0,0,1)
+        local good,err=pcall(renderEnemies,sum,packet:byte(16),generation)
+        H.enemyError=not good and S.describe(err) or nil
         S.publishTransportPacket(ns.wire.ids.warriorPreview,packet..bytes(sum,4))
     end
     bridge.panel:SetScript("OnUpdate",function()

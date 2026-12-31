@@ -114,6 +114,14 @@ local function packedSource(id,packet,classID)
     -- integrity and native stamp witnesses; never manufacture one on receipt.
     return packet:sub(9)
 end
+local function trinketChunk(classID,tick,budget)
+    local trinkets=ns.features.Trinkets
+    if not trinkets or budget<25 or not wire.sourceSchema(classID,source.trinkets) then return end
+    local ok,page=pcall(trinkets.packet,tick,budget)
+    if not ok or not page then return end
+    local packed,body=pcall(packedSource,source.trinkets,page,classID)
+    if packed and #body+5<=budget then return sourceChunk(source.trinkets,0,body) end
+end
 local setupLead,setupChecksumPayload,setupChecksum
 local setupFragmentPayload,setupFragmentTick,setupFragmentOffset,setupFragmentLength=nil,nil,0,0
 local setupFragmentLeadOffset,setupFragmentLeadEnd,setupFragmentTurns=0,nil,0
@@ -478,8 +486,29 @@ function S.denseStatePacket(now,tick)
             end
         end
     end
+    -- The setup stream can fill every spare byte for an entire fight.
+    -- Reserve a real current offer only. Never displace an existing combat
+    -- page, a verified assist or the last byte of setup progress.
+    -- Keep the Hunter path in its original order. Its hover reads the
+    -- actual remaining space, including the variable-size unit identity.
+    local hunterHover=coreIndex and hunter and hunter.mouseoverStingPacket and source.hunterMouseoverSting
+        and wire.sourceSchema(classID,source.hunterMouseoverSting)
+    local setupSpace=2304-liveBytes-(auraChunk and #auraChunk or 0)
+    local targetSpace=0
+    if targetReady and not packedAssist then
+        if mode==actionTarget.inactive then targetSpace=actionTarget.tankAssistPackedSize
+        elseif mode==actionTarget.active then targetSpace=actionTarget.packedSize end
+    end
+    local later=(auraChunk and 1 or 0)+(setupChunk and 1 or 0)+(targetSpace>0 and 1 or 0)
+    local itemBudget=setupSpace-(setupChunk and 27 or 0)-targetSpace
+    local item=not hunterHover and count+later<24 and trinketChunk(classID,tick,itemBudget)
+    if item then
+        chunks[#chunks+1]=item;count=count+1;liveBytes=liveBytes+#item
+        setupSpace=setupSpace-#item-targetSpace
+        if setupChunk and #setupChunk>setupSpace then fragmentSetup=true end
+    end
     if fragmentSetup then
-        selectedSetup=setupFragmentChunk(S.transportPackets[source.setup],tick,2304-liveBytes-(auraChunk and #auraChunk or 0))
+        selectedSetup=setupFragmentChunk(S.transportPackets[source.setup],tick,setupSpace)
     end
     if selectedSetup then chunks[#chunks+1]=selectedSetup;count=count+1;liveBytes=liveBytes+#selectedSetup end
     if auraChunk then chunks[#chunks+1]=auraChunk;count=count+1;liveBytes=liveBytes+#auraChunk end
@@ -499,8 +528,7 @@ function S.denseStatePacket(now,tick)
     -- Confirm Feign Death and sample the hover after gameplay, social and
     -- setup capacity has been reserved. Both use the Hunter core wrapper.
     local nativeFeign=false
-    if coreIndex and hunter and hunter.mouseoverStingPacket and source.hunterMouseoverSting
-        and wire.sourceSchema(classID,source.hunterMouseoverSting) then
+    if hunterHover then
         local remaining=2304-liveBytes
         local codes=hunter.mouseoverStingStatus
         local feigning,restrictedFeign=hunter.feignDeath()
@@ -532,13 +560,9 @@ function S.denseStatePacket(now,tick)
         local chunk=chunks[coreIndex]
         chunks[coreIndex]=chunk:sub(1,2)..char(chunk:byte(3)%16+status*16)..chunk:sub(4)
     end
-    local trinkets=ns.features.Trinkets
-    if trinkets and wire.sourceSchema(classID,source.trinkets) and 2304-liveBytes>=25 and count<24 then
-        local ok,page=pcall(trinkets.packet,tick,2304-liveBytes)
-        if ok and page then
-            local chunk=sourceChunk(source.trinkets,0,packedSource(source.trinkets,page,classID))
-            chunks[#chunks+1]=chunk;count=count+1;liveBytes=liveBytes+#chunk
-        end
+    if hunterHover and count<24 then
+        local late=trinketChunk(classID,tick,2304-liveBytes)
+        if late then chunks[#chunks+1]=late;count=count+1;liveBytes=liveBytes+#late end
     end
     if actionTarget then
         local sentry=mode==actionTarget.inactive

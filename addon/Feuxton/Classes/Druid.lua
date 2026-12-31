@@ -8,7 +8,7 @@ H.specs=ns.spellCatalog.DRUID.specs
 -- aura slot feeds Starfire. Never infer charges from a cast or a talent.
 local spellOverrides={
  ["druid.wrath"]={aura="player",auraName="Eclipse",exactAuraID=408255,nativeAuraCandidates={408255}},
- ["druid.starfire"]={["nativeAuraCandidates"]={48517},["auraName"]="Eclipse (Solar)",["aura"]="player"},["druid.moonkinForm"]={["noToggle"]=true},["druid.bearForm"]={["noToggle"]=true},["druid.direBearForm"]={["noToggle"]=true},["druid.catForm"]={["noToggle"]=true},["druid.prowl"]={["noToggle"]=true,["aura"]="player"},["druid.faerieFireFeral"]={["auraName"]="Faerie Fire"},["druid.markOfTheWild"]={["aura"]="player"},["druid.thorns"]={["aura"]="player"},["druid.barkskin"]={["aura"]="player"},["druid.frenziedRegeneration"]={["aura"]="player"},["druid.enrage"]={["aura"]="player"},["druid.innervate"]={["aura"]="player"},["druid.naturesSwiftness"]={["aura"]="player"},["druid.healingTouchEfficient"]={["pinnedSpellID"]=5188}}
+ ["druid.starfire"]={["nativeAuraCandidates"]={48517},["auraName"]="Eclipse (Solar)",["aura"]="player"},["druid.moonkinForm"]={["noToggle"]=true},["druid.bearForm"]={["noToggle"]=true},["druid.direBearForm"]={["noToggle"]=true},["druid.catForm"]={["noToggle"]=true},["druid.prowl"]={["noToggle"]=true,["aura"]="player"},["druid.faerieFireFeral"]={["auraName"]="Faerie Fire"},["druid.markOfTheWild"]={["aura"]="player"},["druid.thorns"]={["aura"]="player"},["druid.barkskin"]={["aura"]="player"},["druid.frenziedRegeneration"]={["aura"]="player"},["druid.enrage"]={["aura"]="player"},["druid.innervate"]={aura="player",nativeAuraIDs={["71619"]={[29166]=29166}}},["druid.naturesSwiftness"]={["aura"]="player"},["druid.healingTouchEfficient"]={["pinnedSpellID"]=5188}}
 -- Mike's 70938 recordings show native positives for these Rake and Rip
 -- ranks. The 71309 recording also shows rank 9904 Rake present and expiring.
 -- This certifies the filter identity only; current native pixels still own
@@ -118,20 +118,41 @@ local function createSpread(panel,dot)
  local B,R=ns.features.SpellBridge,ns.features.RangeTracking
  local h={panel=panel,onlySpecifiedAuras=true,localAuraOnly=true,verifiedAuras={},generation=1,cells={},specs={},ranges={},backgrounds={}}
  -- Keep the whole checksum row above Clearcasting (460..467,58..65).
- for i=1,9 do h.cells[i]=dot(454+(i-1)*5,52) end
+ -- Native boolean dots start with orange vertex color. A public RGB
+ -- payload needs a neutral vertex color or the client filters its bytes.
+ local function payload(x,y,size)
+  local cell=dot(x,y)
+  cell:SetSize(size,size)
+  R.paintColor(cell,1,1,1,1)
+  cell:SetColorTexture(0,0,0,1)
+  return cell
+ end
+ for i=1,9 do h.cells[i]=payload(454+(i-1)*5,52,4) end
  for i,a in ipairs(spread)do
   h.ranges[i]=dot(a.rangeX,58)
   local bg=dot(a.x,58);bg:SetSize(6,6);R.paintColor(bg,0,.25,1,1);h.backgrounds[i]=bg
   h.specs[i]={key=a.key,name=a.spec.name,aura="mouseover",auraFilter="HARMFUL|PLAYER",
     nativeAuraIDs=a.spec.nativeAuraIDs,auraX=a.x,auraY=58,auraSize=6}
  end
- -- A 2px lane between rows 52..55 and 58..65. Only restricted
- -- range results are painted here. Public counts live in the checksum.
- h.melee={}
+ -- A 2px lane between rows 52..55 and 58..65. Public counts live
+ -- in the checksum. Restricted range results use native widgets.
+ -- Each six-pixel block holds the original range, the optional
+ -- checksummed evidence and an independent restricted range result.
+ h.melee={};h.enemyCells={};h.packRange={}
  for i=1,7 do
-  local cell=dot(454+(i-1)*6,56);cell:SetSize(2,2);h.melee[i]=cell
+  local x=454+(i-1)*6
+  local function compact(offset)
+   local cell=dot(x+offset,56);cell:SetSize(2,2);return cell
+  end
+  h.melee[i]=compact(0);h.enemyCells[i]=payload(x+2,56,2);h.packRange[i]=compact(4)
  end
  h.health=B.createManaCost(panel,454,66,36)
+ -- No overlap with the hover (66..69) or shared power bars (72+).
+ h.priceCells={}
+ for i=1,8 do h.priceCells[i]=payload(454+(i-1)*5,70,2) end
+ local reset=CreateFrame("Frame",nil,panel)
+ reset:RegisterEvent("PLAYER_REGEN_ENABLED");reset:RegisterEvent("PLAYER_LEAVING_WORLD")
+ reset:SetScript("OnEvent",function()h.sinceCombat=nil;h.lastCombat=nil end)
  local events=CreateFrame("Frame",nil,panel);events:RegisterEvent("UPDATE_MOUSEOVER_UNIT")
  events:SetScript("OnEvent",function()h.generation=h.generation%4294967295+1 end)
  h.events=events
@@ -219,7 +240,7 @@ local function currentEnemy(S,X,unit)
  if guid and (type(guid)~="string" or not guid:match("^Creature%-%w[%w%-]*$"))then return false end
  return true,guid
 end
-local function packAtPlayer(h,bool)
+local function packAtPlayer(h,bool,rejected)
  local S,X=ns.state,ns.features.ControlEffects
  local read=S.readableCall
  if read(UnitAffectingCombat,"player")~=true and read(InCombatLockdown)~=true then return 0 end
@@ -230,6 +251,7 @@ local function packAtPlayer(h,bool)
  local seen,used={},{}
  for _,unit in ipairs(tokens)do
   local valid,id=currentEnemy(S,X,unit)
+  if not valid then rejected[unit]=true end
   if valid and not (id and used[id]) then
    -- UnitIsUnit has to positively distinguish every counted token,
    -- including cases where the client withholds the underlying GUID.
@@ -239,6 +261,7 @@ local function packAtPlayer(h,bool)
    if valid then
     local ok,result=X.readMeleeRange(unit,probe)
     local restricted=ok and S.isSecret(result)
+    if not ok or not restricted and result~=true then rejected[unit]=true end
     if ok and (restricted and native<#h.melee or not restricted and result==true) then
      if restricted then
       native=native+1;bool(h.melee[native],result)
@@ -252,24 +275,150 @@ local function packAtPlayer(h,bool)
  end
  return confirmed*4+native*32
 end
-local function renderSpread(h,readings,sum,now,bool,gauge)
+-- DBE1 adds exact creature evidence to Balance without changing DRS2,
+-- the DBM1 mouseover, or the shared targeting and nameplate observations.
+-- A restricted number is never converted to bytes. A readable Creature
+-- GUID may independently supply the entry. Public disagreement is unknown.
+local function natureBlocked(id)
+ -- Only verified encounters. A bleed immunity is independent of Nature.
+ return id==5709 or id==5719 or id==5720 or id==5721 or id==5722
+  or id==272561 or id==262081 or id==8317
+end
+-- Stratholme Wailing Banshees can cast a short, dispellable shield.
+-- A miss is not a shield. Read the exact helpful effect on this unit.
+local shieldName
+local function magicShield(S,unit)
+ local api=C_UnitAuras and C_UnitAuras.GetAuraDataBySpellName
+ if type(api)~="function" then return end
+ local name=shieldName or S.readableCall(S.spellAPI.GetSpellName,19645)
+ if type(name)~="string" or name=="" then return end
+ shieldName=name
+ local ok,aura=pcall(api,unit,name,"HELPFUL")
+ if not ok or S.isSecret(aura) then return end
+ if aura==nil then return false end
+ local id=S.safeField(aura,"spellId") or S.safeField(aura,"spellID")
+ if type(id)=="number" and id>0 then return id==19645 end
+end
+
+local plates={}
+for i=1,40 do plates[i]="nameplate"..i end
+
+-- A single bounded set. Confirm every alias comparison even with two
+-- public GUIDs. A missing nameplate or an unreadable range adds nothing.
+local function hurricanePack(h,bool,rejected)
+ local S,X=ns.state,ns.features.ControlEffects
+ local read=S.readableCall
+ if read(UnitAffectingCombat,"player")~=true then return 0 end
+ local probe,reach=X.nearbyProbe()
+ if probe~=6603 or reach~=5 then return 0 end
+ local public,native=0,0
+ local seen,used={},{}
+ local function add(unit)
+  if rejected[unit] then return end
+  local id,guid=S.publicCreature(unit)
+  if not id or natureBlocked(id) or guid and used[guid] then return end
+  if not currentEnemy(S,X,unit) then return end
+  local ok,value=X.readMeleeRange(unit,probe)
+  if not ok then return end
+  local restricted=S.isSecret(value)
+  if restricted and native>=#h.packRange or not restricted and value~=true then return end
+  for _,other in ipairs(seen)do
+   if read(UnitIsUnit,unit,other)~=false then return end
+  end
+  if S.fullImmunity(unit,true)~=false then return end
+  local shield=magicShield(S,unit)
+  if shield or id==10464 and shield~=false then return end
+  local again,identity=S.publicCreature(unit)
+  if again~=id or identity~=guid then return end
+  if restricted then native=native+1;bool(h.packRange[native],value)
+  else public=public+1 end
+  seen[#seen+1]=unit
+  if guid then used[guid]=true end
+ end
+ local targets=read(IsInRaid)==true and raidTargets or partyTargets
+ for i=1,2 do
+  for _,unit in ipairs(i==1 and targets or plates)do
+   add(unit)
+   if public>=5 then return 5 end
+  end
+ end
+ return public+native*8
+end
+
+local function renderEnemies(h,readings,sum,bool,rejected)
  local S=ns.state
- local hover=hoverBody(h,readings,now,bool,gauge)
- local key=groundCode(S,readings)
+ local gen,hoverGen=S.auraGeneration,h.generation
+ local target=S.publicCreature("target") or 0
+ local hover=S.publicCreature("mouseover") or 0
+ local count=0
+ -- Ordinary cursor delivery in explicit Multi is independent of the
+ -- optional player key. Measure the pack even when that key is absent.
+ local spell=stormSlot and readings[stormSlot]
+ if spell and spell.id==17402 and spell.learned.value==true then count=hurricanePack(h,bool,rejected) end
+ if target>0 and magicShield(S,"target") then count=count+64 end
+ if hover>0 and magicShield(S,"mouseover") then count=count+128 end
+ if gen~=S.auraGeneration or hoverGen~=h.generation then return end
+ S.paintEnemyStrip(h.enemyCells,"DBE1",sum,gen,hoverGen,target,hover,count)
+end
+
+-- DBC1 uses only public prices from this paint. No secondary spell
+-- queries and no conversion of restricted numbers. Zero means use the
+-- original tile, including its native free-cast indicator.
+local priced={["druid.wrath"]=true,["druid.starfire"]=true,["druid.insectSwarm"]=true,["druid.moonfire"]=true,["druid.hurricane"]=true}
+local function budgetFlags(h,S,now)
+ local read=S.readableCall
+ if read(UnitAffectingCombat,"player")~=true then
+  h.sinceCombat=nil;h.lastCombat=nil;return 0
+ end
+ if not h.lastCombat or now<h.lastCombat or now-h.lastCombat>.75 then h.sinceCombat=now end
+ h.lastCombat=now
+ if not S.publicCreature("target") or read(UnitAffectingCombat,"target")~=true then return 0 end
+ local flags=now-h.sinceCombat>=8 and 1 or 0
+ if read(IsEncounterInProgress)~=true or read(IsInInstance)~=true then return flags end
+ local G=ns.features.GroupContext
+ local kind=G.text(G.read(IsInInstance,2),16)
+ if kind~="party" and kind~="raid" then return flags end
+ if read(UnitIsBossMob,"target")==true then return flags+2 end
+ for i=1,5 do
+  if read(UnitIsUnit,"target","boss"..i)==true then return flags+2 end
+ end
+ return flags
+end
+local function renderPrices(h,prices,sum,now)
+ local S=ns.state
+ local gen=S.auraGeneration
+ local flags=budgetFlags(h,S,now)
+ local function cost(key)return S.bytes(prices[key] or 0,2) end
+ local body="DBC1"..cost("druid.wrath")..cost("druid.starfire")..cost("druid.insectSwarm")
+  ..S.bytes(gen,1)..S.bytes(flags,1)..cost("druid.moonfire")..S.bytes(prices.maximum or 0,2)..S.bytes(1,1)
+  ..cost("druid.hurricane")..S.bytes(0,1)
+ if gen==S.auraGeneration then S.paintCheckedStrip(h.priceCells,body,sum) end
+end
+
+local function renderSpread(h,readings,sum,now,bool,gauge,rejected)
+ local S=ns.state
+ local hoverOK,hover=pcall(hoverBody,h,readings,now,bool,gauge)
+ H.hoverError=not hoverOK and S.describe(hover) or nil
+ if not hoverOK then h.targetGeneration=nil;hover=nil end
+ local keyOK,key=pcall(groundCode,S,readings)
+ H.groundError=not keyOK and S.describe(key) or nil
+ if not keyOK then key=0 end
  if not hover and key==0 then return end
  -- Low two bits are the exact rank. The next three carry a public
  -- count (capped at five), and the top three the native sample size.
  -- Failure of the extra sample cannot suppress a valid mouseover.
  local flags=0
  if key>0 then
-  local ok,value=pcall(packAtPlayer,h,bool)
+  local ok,value=pcall(packAtPlayer,h,bool,rejected)
   flags=3+(ok and value or 0)
   H.packError=not ok and S.describe(value) or nil
  end
  local body="DBM1"..(hover or string.rep(string.char(0),14))..S.bytes(S.auraGeneration,1)
   ..S.bytes(hover and 1 or 0,1)..S.bytes(key,2)..S.bytes(flags,1)
  local packet=body..S.bytes(S.adler32(body..S.bytes(sum,4)),4)
- for i,c in ipairs(h.cells)do
+ -- Commit the header only once all other cells are ready.
+ for i=#h.cells,1,-1 do
+  local c=h.cells[i]
   local r,g,b=packet:byte(i*3-2,i*3)
   c:SetColorTexture(r/255,g/255,b/255,1)
  end
@@ -360,14 +509,22 @@ function H.initializePreview()
   if not S.executionBytes then return end
   local F=ns.features.Healing;tick=(tick+1)%4294967296
   local level=integer(S,G.player("level").value,1,100);if not level then error("Level unavailable")end
-  local readings,castTimes={},{};for i,spec in ipairs(H.specs)do
+  local readings,castTimes,prices={},{},{};for i,spec in ipairs(H.specs)do
    local r,rangeOK,rangeRaw,usableOK,usableRaw,manaRaw,rangeSource,usableSource=F.spell(spec,spec.unit or"target");readings[i]=r
    local known=r.learned.status=="observed"and r.learned.value
    local _,info=B.render(bridge,i,r.id,known,spec,rangeOK,rangeRaw,usableOK,usableRaw,manaRaw,rangeSource,usableSource)
    -- The tile just queried this exact resolved rank. Reuse only its public
    -- cast time for this update; native values and metadata failures stay fresh.
    castTimes[i]=integer(S,S.safeField(info,"castTime"),0,10000)
-   B.renderPowerCost(bridge.tiles[i].manaCost,r.id,known==true,spec.powerType or 0)
+   local widget=bridge.tiles[i].manaCost
+   local price=B.renderPowerCost(widget,r.id,known==true,spec.powerType or 0)
+   if priced[spec.key] and known==true and widget.feuxtonPowerType==0 and integer(S,price,1,65535) then
+    local max=integer(S,widget.feuxtonPowerMaximum,1,65535)
+    if max and price<=max then
+     prices.maximum=prices.maximum and prices.maximum~=max and 0 or max
+     prices[spec.key]=price
+    end
+   end
   end
   local auraReads={};for i,spec in ipairs(H.specs)do auraReads[i]=readings[i]end
   auraReads[40]={id=16870,learned={status="observed",value=true}}
@@ -394,7 +551,8 @@ function H.initializePreview()
   local settled=now>=(bridge.settledAt or math.huge)
   local targetReady=H.targetAurasReady(bridge,S.auraGeneration,now)
   for i,spec in ipairs(H.specs)do
-   local r=readings[i];local key=S.managedSpells and S.managedSpells.deliveryCode("DRUID",spec.managedName or spec.name) or 0
+   -- A managed key can outlive a failed rank lookup. Keep the rest of DRS2 valid.
+   local r=readings[i];local key=r.id>0 and S.managedSpells and S.managedSpells.deliveryCode("DRUID",spec.managedName or spec.name) or 0
    local flags=0;for j,value in ipairs({r.learned,r.usable,r.mana,r.range,r.ready,r.aura or{}})do flags=flags+G.code(value)*4^(j-1)end
    local ms=castTimes[i]
    if ms==nil then local info=S.readableCall(S.spellAPI.GetSpellInfo,r.id);ms=integer(S,S.safeField(info,"castTime"),0,10000)end
@@ -422,8 +580,18 @@ function H.initializePreview()
    -- Every frame begins invalid. Optional telemetry cannot stop Druid
    -- healing or damage if hover facts become restricted.
    H.spread.cells[1]:SetColorTexture(0,0,0,1)
-   local ok,err=pcall(renderSpread,H.spread,readings,sum,now,bool,gauge)
+   -- The legacy pack and the stricter one inspect the same group tokens.
+   -- Share only exclusions within this paint. A candidate still needs
+   -- its own identity, engagement, range, immunity and alias checks.
+   local rejected={}
+   local ok,err=pcall(renderSpread,H.spread,readings,sum,now,bool,gauge,rejected)
    H.spreadError=not ok and S.describe(err) or nil
+   H.spread.enemyCells[1]:SetColorTexture(0,0,0,1)
+   local valid,issue=pcall(renderEnemies,H.spread,readings,sum,bool,rejected)
+   H.enemyError=not valid and S.describe(issue) or nil
+   H.spread.priceCells[1]:SetColorTexture(0,0,0,1)
+   local painted,err=pcall(renderPrices,H.spread,prices,sum,now)
+   H.priceError=not painted and S.describe(err) or nil
   end
   S.publishTransportPacket(ns.wire.ids.druidPreview,packet..S.bytes(sum,4))
  end

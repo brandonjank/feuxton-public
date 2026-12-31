@@ -5,6 +5,41 @@ local group = ns.features.GroupContext
 local aspects = ns.spellCatalog.HUNTER.aspects
 local emptyBinding = string.rep("\0",8)
 
+-- Optional encounter strips for Balance and Warrior Rend. The GUID
+-- and creature number are independent public sources. A disagreement
+-- or a non-creature identity invalidates the reading.
+function S.publicCreature(unit)
+ local read=S.readableCall
+ if read(UnitExists,unit)~=true or read(UnitIsPlayer,unit)~=false
+  or read(UnitPlayerControlled,unit)~=false then return end
+ local guid=read(UnitGUID,unit)
+ local entry=type(guid)=="string" and #guid<=64 and tonumber(guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-%x+$")) or nil
+ if guid~=nil and not entry then return end
+ local id=read(UnitCreatureID,unit)
+ if id~=nil and id~=0 then
+  if type(id)~="number" or entry and entry~=id then return end
+  entry=id
+ end
+ if entry and entry>=1 and entry<16777216 and math.floor(entry)==entry then return entry,guid end
+end
+
+function S.paintEnemyStrip(cells,tag,sum,gen,mouse,selected,hover,count)
+    local body=tag..S.bytes(selected,3)..S.bytes(hover,3)..S.bytes(gen,1)..S.bytes(count,1)
+        ..S.bytes(mouse,4)..S.bytes(1,1)
+    S.paintCheckedStrip(cells,body,sum)
+end
+
+function S.paintCheckedStrip(cells,body,sum)
+    local packet=body..S.bytes(S.adler32(body..S.bytes(sum,4)),4)
+    -- The caller invalidates the header first. Commit it last so that
+    -- a failed pixel write cannot leave a mixed or old packet readable.
+    for i=#cells,1,-1 do
+        local c=cells[i]
+        local r,g,b=packet:byte(i*3-2,i*3)
+        c:SetColorTexture(r/255,g/255,b/255,1)
+    end
+end
+
 -- Match the exact full-immunity aura, including rank, after the localized
 -- name lookup. A school immunity or failed spell is not target immunity.
 local immunityAuras={
@@ -13,20 +48,32 @@ local immunityAuras={
     {spell=11958,filter="HELPFUL",ids={[11958]=true}},
     {spell=710,filter="HARMFUL",ids={[710]=true,[18647]=true,[457569]=true}},
 }
-local function targetImmune()
+-- Strict callers need a current negative reading for every check.
+-- The ordinary target path still consumes only positive aura evidence.
+function S.fullImmunity(unit,strict)
     local api=C_UnitAuras and C_UnitAuras.GetAuraDataBySpellName
-    if type(api)~="function" or S.readableCall(UnitAffectingCombat,"player")~=true
-        or S.readableCall(UnitExists,"target")~=true or S.readableCall(UnitIsDeadOrGhost,"target")~=false then return false end
+    if type(api)~="function" then return nil end
+    local complete=true
     for _,effect in ipairs(immunityAuras) do
         local name=effect.name or S.readableCall(S.spellAPI.GetSpellName,effect.spell)
         if type(name)=="string" and name~="" then
             effect.name=name
-            local aura=S.readableCall(api,"target",name,effect.filter)
-            local id=S.safeField(aura,"spellId") or S.safeField(aura,"spellID")
-            if id and effect.ids[id] then return true end
-        end
+            local ok,aura=pcall(api,unit,name,effect.filter)
+            if not ok or S.isSecret(aura) then complete=false
+            elseif aura~=nil then
+                local id=S.safeField(aura,"spellId") or S.safeField(aura,"spellID")
+                if id and effect.ids[id] then return true end
+                if type(id)~="number" then complete=false end
+            end
+        else complete=false end
+        if strict and not complete then return nil end
     end
     return false
+end
+local function targetImmune()
+    return S.readableCall(UnitAffectingCombat,"player")==true
+        and S.readableCall(UnitExists,"target")==true and S.readableCall(UnitIsDeadOrGhost,"target")==false
+        and S.fullImmunity("target",false)==true
 end
 
 local function targetFlags(classID)

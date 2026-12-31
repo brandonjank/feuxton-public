@@ -201,7 +201,7 @@ function H.initializePreview()
      entry=M.delivery("WARLOCK",family)
     end
    end
-   local key=entry and S.compactBindingCode(entry.key) or 0
+   local key=r.id>0 and entry and S.compactBindingCode(entry.key) or 0
    if spec.key=="warlock.lifeTap" and outOfCombat and key>0 and r.learned.value==true and entry.id==r.id and r.id>0 and r.id<=16777215 then
     local amount=lifeTapRestore(r.id)
     if amount then tapRestore,tapID=amount,r.id end

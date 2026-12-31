@@ -71,7 +71,9 @@ local function queueRequest()
         print("Feuxton: select a living enemy before requesting a taunt.")
         return
     end
-    if currentRequest(now,targetState)~=0 then return end
+    -- A success only permits another deliberate press. It never issues a
+    -- second request, extends the first one or claims the enemy switched.
+    if currentRequest(now,targetState)~=0 and not request.judged then return end
     requestSequence=nextSequence(requestSequence)
     request={sequence=requestSequence,created=now,generation=S.auraGeneration,
         session=S.setupSession,guid=unitGUID("target")}
@@ -146,7 +148,18 @@ events:RegisterEvent("PLAYER_LEAVING_WORLD")
 events:RegisterEvent("PLAYER_DEAD")
 events:RegisterEvent("GROUP_ROSTER_UPDATE")
 pcall(events.RegisterEvent,events,"PLAYER_ROLES_ASSIGNED")
-events:SetScript("OnEvent",function(_,event)
+pcall(events.RegisterEvent,events,"UNIT_SPELLCAST_SUCCEEDED")
+events:SetScript("OnEvent",function(_,event,unit,castGUID,spellID)
+    if event=="UNIT_SPELLCAST_SUCCEEDED" then
+        if not request or not request.sampled or request.judged or S.isSecret(unit) or unit~="player"
+                or S.isSecret(spellID) or (spellID~=20271 and spellID~=1310994) then return end
+        if spellID==1310994 and not ns.classes.PALADIN.swiftUnleashesSeal then return end
+        local now=read(GetTime)
+        if type(now)=="number" and now>request.created and currentRequest(now,hostileTarget())~=0 then
+            request.judged=true
+        end
+        return
+    end
     if event=="GROUP_ROSTER_UPDATE" or event=="PLAYER_ROLES_ASSIGNED" then
         raidTankUnits=nil
         return
@@ -277,6 +290,7 @@ function T.packet(now,tick)
         end
     end
     if generation~=S.auraGeneration then return end
+    if manual~=0 then request.sampled=true end
     local packet=ns.wire.schemas.paladinTankSwap..S.bytes(S.setupSession,4)..S.bytes(tick,4)
         ..string.char(generation,context,owner,threat,tri(own),tri(other))
         ..S.bytes(manual,4)..S.bytes(episode,4)..S.bytes(spellId,4)
