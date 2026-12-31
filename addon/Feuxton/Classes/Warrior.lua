@@ -6,6 +6,9 @@ local H={
     denseBridgeLayout=ns.spellPanelLayout("warrior-500-v1",{1,100/255,76/255})
 }
 ns.classes.WARRIOR=H
+-- WRS1 is shared by already installed desktops. Keep its original table
+-- order, length and checksum. The final four icons have a separate strip.
+local mainCount=27
 
 -- On build 71346 a successful rank 3 Rend matched this owned filter
 -- across advancing frames. Only current native pixels can report its state.
@@ -71,7 +74,7 @@ local yes,no={0,1,0,1},{1,0,0,1}
 -- These learned spells can have an empty power-cost result. Bloodrage
 -- and Reckless Swings cost health, so zero refers only to the rage pool.
 local noRage={["warrior.attack"]=true,["warrior.charge"]=true,["warrior.bloodrage"]=true,["warrior.victoryRush"]=true,
-    ["warrior.berserkerRage"]=true,["warrior.recklessSwings"]=true,
+    ["warrior.recklessness"]=true,["warrior.berserkerRage"]=true,["warrior.recklessSwings"]=true,
     ["warrior.battleStance"]=true,["warrior.defensiveStance"]=true,["warrior.berserkerStance"]=true}
 local function paint(dot,raw)
     local R=ns.features.RangeTracking
@@ -109,6 +112,19 @@ local function missingSwing(S,spec)
         return {status="observed",value=false}
     end
     return {}
+end
+
+local function targetKind(S)
+    local read=S.readableCall
+    if read(UnitExists,"target")~=true then return 0 end
+    local player=read(UnitIsPlayer,"target")
+    if player==true then return 4 end
+    if player~=false or read(UnitPlayerControlled,"target")~=false then return 0 end
+    local rank=read(UnitClassification,"target")
+    if rank=="worldboss" or read(UnitIsBossMob,"target")==true then return 3 end
+    if rank=="elite" or rank=="rareelite" then return 2 end
+    if rank=="normal" or rank=="rare" or rank=="trivial" or rank=="minus" then return 1 end
+    return 0
 end
 
 -- A target's UNIT_COMBAT dodge can belong to somebody else's swing. Watch
@@ -223,14 +239,36 @@ function H.initializePreview()
     local G,B,X=ns.features.GroupContext,ns.features.SpellBridge,ns.features.ControlEffects
     if G.text(G.read(UnitClass,2,"player"),16)~="WARRIOR" then return end
     local observeOverpower=watchOverpower(S)
+    local overpowerBase
+    for _,spec in ipairs(H.specs) do
+        if spec.key=="warrior.overpower" then overpowerBase=spec.rankIDs[1];break end
+    end
     local bridge=B.create(S.hud,H.specs,true,B.compactGeometry)
     H.bridge=bridge;S.warriorNativePanel=bridge.panel
-    bridge.panel:SetHeight(64)
+    bridge.panel:SetHeight(76)
+    -- Third-row icons end at x108. This strip occupies x120..225,
+    -- y80..83, above the resource bars that begin at y102.
+    local supplement={}
+    for i=1,18 do
+        local c=bridge.panel:CreateTexture(nil,"OVERLAY")
+        c:SetPoint("TOPLEFT",120+(i-1)*6,-54)
+        c:SetSize(4,4)
+        c:SetColorTexture(0,0,0,1)
+        supplement[i]=c
+    end
+    bridge.supplement=supplement
     local function dot(x)
         local d=bridge.panel:CreateTexture(nil,"OVERLAY")
         d:SetSize(4,4);d:SetPoint("TOPLEFT",x,-58)
         ns.features.RangeTracking.initialize(d,1,.65,0,1)
         return d
+    end
+    local rankGlow,baseGlow=dot(236),dot(242)
+    local function paintGlow(signal,id)
+        local api=S.safeField(C_SpellActivationOverlay,"IsSpellOverlayed") or IsSpellOverlayed
+        local ok,value
+        if id and type(api)=="function" then ok,value=pcall(api,id) end
+        if ok then paint(signal,value) else paint(signal,nil) end
     end
     local combat,heroic,cleave,attack,melee=dot(460),dot(466),dot(472),dot(478),dot(484)
     local hoverAura,hoverRange=dot(490),dot(496)
@@ -327,14 +365,16 @@ function H.initializePreview()
         local tick=(S.denseBridge.tick+1)%4294967296
         local bytes=S.bytes
         local parts={ns.wire.schemas.warriorPreview,bytes(S.setupSession,4),bytes(tick,4),bytes(level,1),
-            bytes(S.updateRateMs,2),bytes(S.auraGeneration,1),bytes(#H.specs,1),bytes(S.bindingsValid and 2 or 0,1)}
+            bytes(S.updateRateMs,2),bytes(S.auraGeneration,1),bytes(mainCount,1),bytes(S.bindingsValid and 2 or 0,1)}
+        local addition={"WAX1",bytes(S.auraGeneration,1),bytes(0,1)}
         local settled=GetTime()>=(bridge.settledAt or math.huge)
         for i,spec in ipairs(H.specs) do
             local r=readings[i]
             local flags=G.code(r.learned)+4*G.code(r.usable)+16*G.code(r.mana)+64*G.code(r.range)+256*G.code(r.ready)+1024*G.code(r.aura)
             local usage=S.spellUseCode(spec.key)+(settled and bridge.absence and bridge.absence[i] and 4 or 0)
                 +(settled and bridge.configured and bridge.configured[i] and 8 or 0)
-            parts[#parts+1]=bytes(r.id,4)..bytes(binding(S,spec,r),2)..bytes(flags,2)..bytes(usage,1)..bytes(r.castTime,2)
+            local slots=i<=mainCount and parts or addition
+            slots[#slots+1]=bytes(r.id,4)..bytes(binding(S,spec,r),2)..bytes(flags,2)..bytes(usage,1)..bytes(r.castTime,2)
         end
         local id,reach=X.nearbyProbe()
         local range
@@ -360,6 +400,21 @@ function H.initializePreview()
             d:SetColorTexture(value,value,value,1)
         end
         evidence[1]:SetColorTexture(0,0,0,1)
+        supplement[1]:SetColorTexture(0,0,0,1)
+        if #H.specs==mainCount+4 and S.auraGeneration==packet:byte(16) then
+            local good,err=pcall(function()
+                local op=byKey["warrior.overpower"]
+                local id=op.learned.value==true and op.id>0 and op.id or nil
+                local base=overpowerBase
+                paintGlow(rankGlow,id)
+                paintGlow(baseGlow,id and id~=base and base or nil)
+                addition[3]=bytes(targetKind(S),1)
+                if S.auraGeneration==packet:byte(16) then
+                    S.paintCheckedStrip(supplement,table.concat(addition),sum)
+                end
+            end)
+            H.supplementError=not good and S.describe(err) or nil
+        end
         local good,err=pcall(renderEnemies,sum,packet:byte(16),generation)
         H.enemyError=not good and S.describe(err) or nil
         S.publishTransportPacket(ns.wire.ids.warriorPreview,packet..bytes(sum,4))

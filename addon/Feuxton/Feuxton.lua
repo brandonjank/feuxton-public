@@ -1,7 +1,7 @@
 -- Shared addon namespace. Keep this file first in the TOC.
 local addonName, ns = ...
 ns.addonName = addonName
-ns.version = "1.221.21"
+ns.version = "1.221.22"
 ns.state = {bridgeLabels={}}
 
 -- The shared spell atlas has room for three 24px rows before the gauges.
