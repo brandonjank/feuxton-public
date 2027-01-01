@@ -1,9 +1,9 @@
 {
     "schemaVersion":  1,
-    "addonVersion":  "1.221.22",
+    "addonVersion":  "1.221.23",
     "interfaceVersion":  16001,
     "contract":  "feuxton-dense-v113",
-    "sourceRevision":  "49dda9599f492372b687557edbe635ba540fb756",
+    "sourceRevision":  "b61b48c8ab077e48f886968c4f9d62db3e286f6b",
     "files":  [
                   {
                       "path":  "Activity.lua",
@@ -32,8 +32,8 @@
                   },
                   {
                       "path":  "Classes/Paladin.lua",
-                      "sha256":  "CE6C4EAEC62DF4EEEDC4394AC51B0E443D1F7EA1E007CDC7192F616857590662",
-                      "size":  90107
+                      "sha256":  "9D32FD763451A573DFA93B622C4A36254A4D8D08B556C8564BDCBAAC3AFB4A98",
+                      "size":  91548
                   },
                   {
                       "path":  "Classes/Priest.lua",
@@ -277,12 +277,12 @@
                   },
                   {
                       "path":  "Feuxton.lua",
-                      "sha256":  "5EEA4D1C86BB18AE91BA4E0B6F233902C2D6B5F4ECA1882834AED1F5866D9E8A",
+                      "sha256":  "E77FA5ABAABBDEDF8B22A6AF68A3C617B94C1C6B770D8A9AF29A9141184F6EB8",
                       "size":  6975
                   },
                   {
                       "path":  "Feuxton.toc",
-                      "sha256":  "8FB20B6C8E4D58586FCDB3C89171B875F88521BBE952063C07D9E62B5705A485",
+                      "sha256":  "3E20C1ED954F9D3A4D8BFCB8686B30CF114622D8526CEC65218160D8452C2FC8",
                       "size":  1782
                   },
                   {
@@ -317,8 +317,8 @@
                   },
                   {
                       "path":  "ProbeWindow.lua",
-                      "sha256":  "C6A99F7C782E7F3030090A25140A87CF4E851AA61D9B4AC74109BA4A3405D64D",
-                      "size":  56433
+                      "sha256":  "026483B85EDE0ADC0DF6D509F2A503B63A3E04B7E3F09436D21C945CBDF11C73",
+                      "size":  56888
                   },
                   {
                       "path":  "ResourceGauges.lua",
