@@ -62,26 +62,39 @@ function ns.initializeDenseBridge()
         end
         historyCells,historyPaint=cells,{colors={},blocks={},extent=0}
     end
-    -- FLC1 (Prot) or FRM1 (Ret) uses columns 32..41 of the spare row. FCR1 ends at 30.
-    -- Use a separate paint state so a missing page cannot erase history.
+    -- FCR1 ends at x30, FLC1 or FRM1 uses x32..41. Leave the charm
+    -- page and signals at x44..81 alone. FAL1 uses x88..104.
     local controlCells,controlPaint,controlVisible
-    local function configureControl(profile,pitch)
-        if pitch~=1 or not profile.narrowPaladin or controlCells then return end
+    local attackCells,attackPaint,attackVisible
+    local function optionalRow(left,count)
         local cells={}
-        for i=1,10 do
-            local p=patch(frame,31+i,2)
+        for i=1,count do
+            local p=patch(frame,left+i-1,2)
             p:SetSize(1,1);p:SetColorTexture(1,1,1,1);p:SetVertexColor(0,0,0,1)
             cells[i]=p
         end
-        controlCells,controlPaint=cells,{colors={},blocks={},extent=0}
+        return cells,{colors={},blocks={},extent=0}
+    end
+    local function configureControl(profile,pitch)
+        if pitch~=1 or not profile.narrowPaladin or controlCells then return end
+        controlCells,controlPaint=optionalRow(32,10)
+        attackCells,attackPaint=optionalRow(88,17)
     end
     local function publishControl(packet)
         local profile=bridge.profile
         if not controlCells or not profile or not profile.narrowPaladin or bridge.pitch~=1 then return end
-        local page=ns.classes.PALADIN.controlCooldownPacket(packet)
-        if not page and not controlVisible then return end
-        R.paintRGB(controlPaint,controlCells,page or "")
-        controlVisible=page~=nil
+        local paladin=ns.classes.PALADIN
+        local page=paladin.controlCooldownPacket(packet)
+        if page or controlVisible then
+            R.paintRGB(controlPaint,controlCells,page or "")
+            controlVisible=page~=nil
+        end
+        if not attackCells then return end
+        local attacks=paladin.attackControlPacket(page)
+        if attacks or attackVisible then
+            R.paintRGB(attackPaint,attackCells,attacks or "")
+            attackVisible=attacks~=nil
+        end
     end
     function bridge.configure(profile)
         bridge.profile=profile

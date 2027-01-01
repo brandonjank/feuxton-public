@@ -46,6 +46,28 @@ function paladin.controlCooldownPacket(outer)
     local page="FLC1"..outer:sub(5,13)..outer:sub(-4)..paladin.controlChecksum..S.bytes(fury,4)..S.bytes(flags,1)
     return page..S.bytes(S.adler32(page),4)
 end
+-- FAL1 is an optional companion to FLC1. Publish the actual learned,
+-- bound ranks, including a downranked Consecration. Never infer another
+-- spell's loss of control or read protected times.
+local attackIndex={judgement=1,swiftJudgement=2,holyStrike=3,holyShield=4,consecration=5,sealRighteousness=6}
+function paladin.attackControlPacket(control)
+    local ids=paladin.controlAttacks
+    if not ids or not control or #control~=30 or control:sub(1,4)~="FLC1"
+        or control:sub(18,21)~=paladin.controlChecksum or ns.state.paladinProtectionPending
+        or ns.state.paladinProtectionActive~=true then return end
+    local read=type(C_Spell)=="table" and C_Spell.GetSpellLossOfControlCooldownInfo
+    if type(read)~="function" then return end
+    local S=ns.state
+    local flags,ranks=0,""
+    for i=1,6 do
+        local id=ids[i] or 0
+        flags=flags+controlCode(S,read,id)*4^(i-1)
+        ranks=ranks..S.bytes(id,4)
+    end
+    if flags==0 then return end
+    local page="FAL1"..control:sub(5,21)..S.bytes(flags,2)..ranks
+    return page..S.bytes(S.adler32(page),4)
+end
 local buildOK,_,buildID,_,interface=pcall(GetBuildInfo)
 local clientBuild=buildOK and interface==16001 and tonumber(buildID)
 -- The launch rules replaced the self reset with a targeted Seal attack.
@@ -1202,6 +1224,7 @@ function paladin.initializePreview()
         local healing=ns.features.Healing
         local divineShieldRecord
         local controlFuryID=0
+        local controlAttacks=protection and {} or nil
         local retTiming=retSignalContext(S)
         local retClocks=retTiming and {} or nil
         local records=protection and protectionKeys or retTiming and retKeys or ordinaryKeys
@@ -1224,6 +1247,10 @@ function paladin.initializePreview()
             local utilityIndex=utilitySlots[shortKey]
             local isLearned=learned.status=="observed" and learned.value==true
             if protection and shortKey=="sealFury" and isLearned and chosen and bound<2147483648 then controlFuryID=bound end
+            local slot=controlAttacks and attackIndex[shortKey]
+            if slot and isLearned and chosen and bound<2147483648 and S.spellRankMatches(spec,bound) then
+                controlAttacks[slot]=bound
+            end
             if not utilityIndex or isLearned and utilitySpellIDs[shortKey][bound] then
             local usable,mana,usableRead,usableRaw,manaRaw,usableSource
             if bound>0 then usable,mana,usableRead,usableRaw,manaRaw,usableSource=readUsability(api.IsSpellUsable or IsUsableSpell,bound) end
@@ -1440,6 +1467,7 @@ function paladin.initializePreview()
         for i,dot in ipairs(paladin.nativeStamp) do local value=math.floor(checksum/256^(i-1))%256/255;dot:SetColorTexture(value,value,value,1) end
         packet=packet..S.bytes(checksum,4);assert(#packet<=(ossuary and 392 or 367)+(offer and 12 or 0))
         paladin.controlFuryID=controlFuryID
+        paladin.controlAttacks=controlAttacks
         paladin.controlChecksum=protection and combatCode==2 and packet:sub(-4) or nil
         paladin.pressureChecksum=retTiming and combatCode==2 and packet:sub(-4) or nil
         S.publishTransportPacket(ns.wire.ids.paladinPreview,packet)
