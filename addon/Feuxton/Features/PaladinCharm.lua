@@ -17,7 +17,7 @@ local green,red={0,1,0,1},{1,0,0,1}
 local function read(fn,...) return S.readableCall(fn,...) end
 local function invalidate(newHover)
     if newHover then
-        generation=generation%4294967295+1
+        generation=ns.mouseover.advance(generation)
         offered=nil
     end
     if visible then

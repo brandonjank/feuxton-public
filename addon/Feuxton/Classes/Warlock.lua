@@ -118,11 +118,10 @@ function H.initializePreview()
   return value.status=="observed" and type(value.value)=="number" and value.value>=0 and value.value<65535 and value.value==math.floor(value.value) and value.value or 65535
  end
  H.mouseoverGeneration=0
- local mouseEvents=CreateFrame("Frame",nil,bridge.panel)
- mouseEvents:RegisterEvent("UPDATE_MOUSEOVER_UNIT");mouseEvents:RegisterEvent("PLAYER_ENTERING_WORLD");mouseEvents:RegisterEvent("UNIT_PET")
- mouseEvents:SetScript("OnEvent",function(_,event)
-  if event=="UNIT_PET" then pcall(SetPortraitTexture,petIcon,"pet") else H.mouseoverGeneration=(H.mouseoverGeneration+1)%4294967296 end
+ local mouseEvents=ns.mouseover.watch(bridge.panel,function(_,event)
+  if event=="UNIT_PET" then pcall(SetPortraitTexture,petIcon,"pet") else H.mouseoverGeneration=ns.mouseover.advance(H.mouseoverGeneration,true) end
  end)
+ mouseEvents:RegisterEvent("PLAYER_ENTERING_WORLD");mouseEvents:RegisterEvent("UNIT_PET")
  local lastIdentity=""
  local armorExpiry,armorSeen
  local function observeArmor(unit,name,aura,id)
@@ -142,7 +141,7 @@ function H.initializePreview()
  end
  local function mouseover()
   local identity=G.text(G.read(UnitGUID,1,"mouseover"),40)
-  if identity~=lastIdentity then lastIdentity=identity;H.mouseoverGeneration=(H.mouseoverGeneration+1)%4294967296 end
+  if identity~=lastIdentity then lastIdentity=identity;H.mouseoverGeneration=ns.mouseover.advance(H.mouseoverGeneration,true) end
   local flags=0
   for index,observation in ipairs({G.read(UnitExists,1,"mouseover"),G.read(UnitIsDeadOrGhost,1,"mouseover"),G.read(UnitCanAttack,1,"player","mouseover"),G.read(UnitIsUnit,1,"mouseover","player"),G.read(UnitIsVisible,1,"mouseover"),G.read(UnitIsUnit,1,"mouseover","target")}) do flags=flags+G.code(observation)*4^(index-1) end
   local onPlayer=G.read(UnitExists,1,"mouseovertarget").value==true and G.read(UnitIsUnit,1,"mouseovertarget","player") or {}

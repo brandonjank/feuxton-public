@@ -153,18 +153,8 @@ local function createSpread(panel,dot)
  local reset=CreateFrame("Frame",nil,panel)
  reset:RegisterEvent("PLAYER_REGEN_ENABLED");reset:RegisterEvent("PLAYER_LEAVING_WORLD")
  reset:SetScript("OnEvent",function()h.sinceCombat=nil;h.lastCombat=nil end)
- local events=CreateFrame("Frame",nil,panel);events:RegisterEvent("UPDATE_MOUSEOVER_UNIT")
- events:SetScript("OnEvent",function()h.generation=h.generation%4294967295+1 end)
- h.events=events
+ h.events=ns.mouseover.watch(panel,function()h.generation=ns.mouseover.advance(h.generation) end)
  return h
-end
-local function hoverIdentity(S)
- local ok,value=pcall(UnitGUID,"mouseover")
- if not ok then return end
- -- Restricted identities use the mouseover generation only. In either
- -- case, all hostile, visibility, engagement and distinctness tests must pass.
- if S.isSecret(value) then return "" end
- if type(value)=="string" and #value<=64 and value:match("^Creature%-%w[%w%-]*$") then return value end
 end
 local function hoverBody(h,readings,now,bool,gauge)
  local S=ns.state
@@ -179,11 +169,8 @@ local function hoverBody(h,readings,now,bool,gauge)
  -- is used to initialize or refresh the other unit's auras.
  if read(InCombatLockdown)==false or read(UnitExists,"mouseover")==true then B.auras(h,h.specs,values) end
  if not S.bindingsValid or read(UnitExists,"mouseover")~=true then h.targetGeneration=nil;return end
- local generation,identity=h.generation,hoverIdentity(S)
- if not identity or read(UnitIsUnit,"mouseover","target")~=false or read(UnitAffectingCombat,"mouseover")~=true
-  or read(UnitCanAttack,"player","mouseover")~=true or read(UnitIsDeadOrGhost,"mouseover")~=false
-  or read(UnitIsVisible,"mouseover")~=true or read(UnitPlayerControlled,"mouseover")~=false
-  or ns.features.TankAggro.isSelectedTotem("mouseover") then h.targetGeneration=nil;return end
+ local generation,identity=h.generation,ns.mouseover.engagedCreature()
+ if not identity then h.targetGeneration=nil;return end
  if identity~=h.previous then h.previous=identity;h.targetGeneration=nil end
  h.targetContainer=h.containers and h.containers[1]
  if now<(h.settledAt or math.huge) or not H.targetAurasReady(h,generation,now) then return end
@@ -207,7 +194,7 @@ local function hoverBody(h,readings,now,bool,gauge)
   end
   body=body..S.bytes(code,2)..S.bytes(flags,1)
  end
- if not any or generation~=h.generation or identity~=hoverIdentity(S) or read(UnitExists,"mouseover")~=true then return end
+ if not any or not ns.mouseover.stillPresent(identity) or generation~=h.generation then return end
  return body
 end
 local function groundCode(S,readings)

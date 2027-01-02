@@ -372,16 +372,14 @@ end
 local hover
 local function changeHover(identity)
     hover.identity=identity
-    hover.generation=hover.generation%4294967295+1
+    hover.generation=ns.mouseover.advance(hover.generation)
     H.mouseoverStingGeneration=hover.generation
 end
 
 local function currentHover(identity)
     if not hover then
         hover={generation=0}
-        local events=CreateFrame("Frame")
-        events:RegisterEvent("UPDATE_MOUSEOVER_UNIT")
-        events:SetScript("OnEvent",function() changeHover(nil) end)
+        ns.mouseover.watch(nil,function() changeHover(nil) end)
     end
     if hover.identity~=identity then changeHover(identity) end
     return hover.generation

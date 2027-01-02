@@ -1,8 +1,45 @@
 -- Shared addon namespace. Keep this file first in the TOC.
 local addonName, ns = ...
 ns.addonName = addonName
-ns.version = "1.221.23"
+ns.version = "1.221.24"
 ns.state = {bridgeLabels={}}
+
+-- The active class owns its counter and any state it must clear when the
+-- pointer moves. Keep the existing wire conventions for counters that
+-- reserve zero (no observation) and counters that use the full uint range.
+ns.mouseover = {}
+function ns.mouseover.watch(parent,listener)
+    local frame=CreateFrame("Frame",nil,parent)
+    frame:RegisterEvent("UPDATE_MOUSEOVER_UNIT")
+    frame:SetScript("OnEvent",listener)
+    return frame
+end
+function ns.mouseover.advance(previous,allowZero)
+    if allowZero then return (previous+1)%4294967296 end
+    return previous%4294967295+1
+end
+
+-- Rend and Balance use the same off-target NPC proof. A restricted GUID
+-- permits only a generation-scoped reading. Missing or malformed values
+-- never identify an enemy. The caller rechecks the token after sampling.
+function ns.mouseover.creature()
+    local ok,guid=pcall(UnitGUID,"mouseover")
+    if not ok then return end
+    if ns.state.isSecret(guid) then return "" end
+    if type(guid)=="string" and #guid<=64 and guid:match("^Creature%-%w[%w%-]*$") then return guid end
+end
+function ns.mouseover.engagedCreature()
+    local read=ns.state.readableCall
+    local guid=ns.mouseover.creature()
+    if not guid or read(UnitIsUnit,"mouseover","target")~=false or read(UnitAffectingCombat,"mouseover")~=true
+        or read(UnitCanAttack,"player","mouseover")~=true or read(UnitIsDeadOrGhost,"mouseover")~=false
+        or read(UnitIsVisible,"mouseover")~=true or read(UnitPlayerControlled,"mouseover")~=false
+        or ns.features.TankAggro.isSelectedTotem("mouseover") then return end
+    return guid
+end
+function ns.mouseover.stillPresent(guid)
+    return guid~=nil and ns.mouseover.creature()==guid and ns.state.readableCall(UnitExists,"mouseover")==true
+end
 
 -- The shared spell atlas has room for three 24px rows before the gauges.
 -- Each class owns its marker and the unused space after its last spell.

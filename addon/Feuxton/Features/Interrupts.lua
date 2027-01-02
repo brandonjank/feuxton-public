@@ -120,7 +120,7 @@ local function extraState()
     local frame=CreateFrame("Frame",nil,panel)
     for _,event in ipairs({"UPDATE_MOUSEOVER_UNIT","UNIT_SPELLCAST_START","UNIT_SPELLCAST_STOP","UNIT_SPELLCAST_FAILED","UNIT_SPELLCAST_INTERRUPTED","UNIT_SPELLCAST_CHANNEL_START","UNIT_SPELLCAST_CHANNEL_STOP"}) do pcall(frame.RegisterEvent,frame,event) end
     frame:SetScript("OnEvent",function(_,event,unit,castGUID,spellID)
-        if event=="UPDATE_MOUSEOVER_UNIT" then extra.identity=nil;extra.generation=(extra.generation+1)%4294967296;extra.active=nil;extra.channel=nil;extra.activity=nil;extra.eventID=nil;return end
+        if event=="UPDATE_MOUSEOVER_UNIT" then extra.identity=nil;extra.generation=ns.mouseover.advance(extra.generation,true);extra.active=nil;extra.channel=nil;extra.activity=nil;extra.eventID=nil;return end
         if S.isSecret(unit) or unit~="mouseover" then return end
         extra.activity=extra.activity or ns.features.CastTracking.newActivityState()
         local accepted=ns.features.CastTracking.activityEvent(extra.activity,event,castGUID,spellID)
@@ -269,7 +269,7 @@ function I.extraPacket(tick)
     if hover.id~=target.id or hover.learned.value~=true then return nil end
     local state=extraState();if not state then return nil end
     local identity=G.text(G.read(UnitGUID,1,"mouseover"),40) or ""
-    if identity~=state.identity then state.identity=identity;state.generation=(state.generation+1)%4294967296;state.sequence=(state.sequence+1)%65536;state.active=nil;state.channel=nil;state.activity=nil;state.eventID=nil end
+    if identity~=state.identity then state.identity=identity;state.generation=ns.mouseover.advance(state.generation,true);state.sequence=(state.sequence+1)%65536;state.active=nil;state.channel=nil;state.activity=nil;state.eventID=nil end
     local function flag(fn,...)return G.code(G.read(fn,1,...))end
     local selectedType,typeConflict=humanoid(state,"target",1,S.auraGeneration,tick)
     local flags=flag(UnitExists,"mouseover")+flag(UnitIsDeadOrGhost,"mouseover")*4+flag(UnitCanAttack,"player","mouseover")*16+flag(UnitIsUnit,"mouseover","player")*64+flag(UnitIsVisible,"mouseover")*256+flag(UnitIsUnit,"mouseover","target")*1024+humanoid(state,"mouseover",2,state.generation,tick)*4096

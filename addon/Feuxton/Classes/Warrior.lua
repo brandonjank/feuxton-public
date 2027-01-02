@@ -303,26 +303,15 @@ function H.initializePreview()
         if gen~=S.auraGeneration or mouse~=generation then return end
         S.paintEnemyStrip(evidence,"WRE1",sum,gen,mouse,selected,hover,0)
     end
-    local events=CreateFrame("Frame")
-    events:RegisterEvent("UPDATE_MOUSEOVER_UNIT")
-    events:SetScript("OnEvent",function()generation=generation%4294967295+1 end)
-    local function identity()
-        local ok,guid=pcall(UnitGUID,"mouseover")
-        if not ok then return end
-        if S.isSecret(guid) then return "" end -- Only the current hover generation is available.
-        if type(guid)=="string" and #guid<=64 and guid:match("^Creature%-%w[%w%-]*$") then return guid end
-    end
+    ns.mouseover.watch(nil,function()generation=ns.mouseover.advance(generation) end)
     -- Only emit an extension for a separate, visible, living and engaged NPC.
     -- Its binding and range belong to this hover, never the selected enemy.
     local function hoverPacket(r,observation,settled)
         local read=S.readableCall
         if not S.bindingsValid or r.learned.value~=true or G.player("combat").value==false
             or read(UnitExists,"mouseover")~=true then return end
-        local start,guid=generation,identity()
-        if not guid or read(UnitIsUnit,"mouseover","target")~=false or read(UnitAffectingCombat,"mouseover")~=true
-            or read(UnitCanAttack,"player","mouseover")~=true or read(UnitIsDeadOrGhost,"mouseover")~=false
-            or read(UnitIsVisible,"mouseover")~=true or read(UnitPlayerControlled,"mouseover")~=false
-            or ns.features.TankAggro.isSelectedTotem("mouseover") or H.rendExclusion(S,"mouseover")~=0 then return end
+        local start,guid=generation,ns.mouseover.engagedCreature()
+        if not guid or H.rendExclusion(S,"mouseover")~=0 then return end
         local entry=S.managedSpells.delivery("WARRIOR",hoverFamily)
         if not entry or entry.id~=r.id or entry.combatMouseoverKey~=hoverKey then return end
         local code=S.compactBindingCode(entry.key)
@@ -332,7 +321,7 @@ function H.initializePreview()
         if not S.isSecret(raw) and type(raw)=="number" then raw=raw==1 end
         local flags=paint(hoverRange,raw)+4*G.code(observation.aura)
         if settled and bridge.configured and bridge.configured[hoverIndex] then flags=flags+16 end
-        if generation~=start or identity()~=guid or read(UnitExists,"mouseover")~=true then return end
+        if not ns.mouseover.stillPresent(guid) or generation~=start then return end
         return S.bytes(start,4)..S.bytes(code,2)..S.bytes(flags,1)..S.bytes(#guid,1)..guid
     end
     local function render()
